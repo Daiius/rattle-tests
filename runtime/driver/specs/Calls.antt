@@ -1,6 +1,6 @@
 -- 接続 1 本で行った system call と、履歴の関係。**まず `Talks` を読む。**
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.driver.specs.History use Allows, Order, Talk, at_first, limit_of, nothing, reading, writing
+from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, limit_of, nothing, reading, writing
 from Rattle.driver.specs.Passing use Seat, after, order_of, settled
 from Rattle.driver.specs.Timing use Time, Timed, Wait, IsWaiting, first, free, is_late, stamped, waiting
 from Rattle.driver.types use Answer, Errand
@@ -18,8 +18,8 @@ from std.Path use ◌≡◌
 abbrev pub IsFor : (descriptor : ℕ) → Order → Exchange → Type 0
 IsFor _ nothing _ = ⊥
 IsFor descriptor (reading _) call =
-    (call.request.name ≡ "read") × (call.request.arguments ≡ [ descriptor, 64 ])
-    × (count_of call ≤ 64) × (length (bytes_read call) ≡ count_of call)
+    (call.request.name ≡ "read") × (call.request.arguments ≡ [ descriptor, chunk ])
+    × (count_of call ≤ chunk) × (length (bytes_read call) ≡ count_of call)
 IsFor descriptor (writing bytes _) call =
     (call.request.name ≡ "write") × (call.request.arguments ≡ [ descriptor, length bytes ]) × (call.request.sent ≡ [ bytes ])
     × (count_of call ≤ length bytes)

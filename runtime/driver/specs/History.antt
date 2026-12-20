@@ -26,6 +26,10 @@ pub record Talk : Type 0 where
 abbrev pub at_first : Talk
 at_first = record { pending = nothing; received = []; sent = []; stopped = false; late = false }
 
+-- 1 回に読み書きする大きさの上限
+abbrev pub chunk : ℕ
+chunk = 512
+
 -- 「この履歴のとき、この処理を頼んでよい」
 abbrev pub Allows : Type 1
 Allows = Talk → Order → Type 0

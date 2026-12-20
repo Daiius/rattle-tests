@@ -1,0 +1,17 @@
+-- 会話の決まり。**どの接続との会話も、これに従う。** 中身は、server を使う側（`echo/` や `web/`）が決める。
+from Prim.Native.Nat use ℕ
+from Rattle.driver.specs use Allows, End, Talk, nothing, settled
+from std.List use List
+from std.Path use ◌≡◌
+
+-- `allows` は、この履歴のとき、この読み書きを頼んでよいか。`ends` は、この履歴のとき、会話を終えて閉じてよいか。
+pub record Rules : Type 1 where
+  pub allows : Allows
+  pub ends : Talk → Type 0
+
+abbrev pub rule_of : Allows → (Talk → Type 0) → Rules
+rule_of allows ends = record { allows = allows; ends = ends }
+
+-- 会話の `async fn` が終わったときの Stream。頼みっぱなしの処理はなく、閉じてよい。
+abbrev pub Finishes : (ends : Talk → Type 0) (id : ℕ × ℕ) → End → Type 0
+Finishes ends id stream = (stream.id ≡ id) × (stream.talk.pending ≡ nothing) × ends (settled stream.talk)

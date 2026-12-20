@@ -1,0 +1,280 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Meaning
+pub mod Pieces
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.web.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use is_ready, persists, request_timeout, respond
+from Rattle.driver.contracts use impl-Stream-R-2-read-future-Hidden, impl-Stream-R-2-write-future-Hidden
+from Rattle.driver.specs use Talk, nothing
+from Rattle.std.specs.Lemmas.Io use take-drop
+from Rattle.web.contracts use receive-future-Hidden, send-future-Hidden
+from Rattle.web.crate.proofs.Pieces use length_take_is, placed, split_length, take_all, take_more
+from Rattle.web.specs.Steps use Came, MayAnswer, Sent
+from Rattle.web.specs.Talking use Concluded, Dialogue, Responds, WebEnds, fresh, may_be_late, replied, too_late, whole
+from Rattle.web.types use Gone, Late, Received, Whole
+from native.Bool use eqb
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- ---- 応答の決め方
+
+-- 受け取ったものに、`response` を返してよい。`stays` は続けるかどうか
+abbrev Decided : (talk : Talk) (stays : Bool) (response : List ℕ) → Type 0
+Decided talk stays response = (answer : MayAnswer talk response) × (answer.stays ≡ stays)
+
+-- 全部届いたとき
+for_whole : {before after : Talk} {place : List ℕ} {result : Received} {size : ℕ} {stays : Bool} {response request : List ℕ}
+    → Dialogue before.received before.sent → after.sent ≡ before.sent → Came result before after place → result ≡ Whole size
+    → request ≡ take size place → stays ≡ persists request → response ≡ respond stays request → Decided after stays response
+for_whole {before} {after} {place} {stays = stays} past same came is request_is stays_is response_is =
+    let (_, received, ready) = subst (λ it. Came it before after place) is came in
+    (record {
+        past = before.received; input = take _ place; stays = stays; received = sym received;
+        before = subst (Dialogue before.received) (sym same) past;
+        responds = subst (Responds stays after.late (take _ place)) (sym (response_is ∙ ap (respond stays) request_is))
+          (whole ready λ yes. ap persists (sym request_is) ∙ sym stays_is ∙ yes);
+      }, refl)
+
+-- 途中で時間切れになったとき
+for_late : {before after : Talk} {place : List ℕ} {result : Received} {response : List ℕ}
+    → Dialogue before.received before.sent → after.sent ≡ before.sent → Came result before after place → result ≡ Late
+    → response ≡ request_timeout → Decided after false response
+for_late {before} {after} {place} past same came is response_is =
+    let (input, received, some, unready, late) = subst (λ it. Came it before after place) is came in
+    (record {
+        past = before.received; input = input; stays = false; received = sym received;
+        before = subst (Dialogue before.received) (sym same) past;
+        responds = subst (Responds false after.late input) (sym response_is) (too_late refl late some unready);
+      }, refl)
+
+-- 応答を送り終えて続けるなら、やりとりが 1 つ済んだことになる
+goes_on : {before after : Talk} {stays : Bool} {response : List ℕ} → Decided before stays response → stays ≡ true
+    → Sent true before after response → after.received ≡ before.received → Dialogue after.received after.sent
+goes_on {before} {after} {response = response} (answer, same) goes sent received =
+    transport (λ i. Dialogue ((answer.received ∙ sym received) i) (sym sent i)) (go answer.responds (same ∙ goes))
+  where
+    go : {stays late : Bool} {response : List ℕ} → Responds stays late answer.input response → stays ≡ true
+        → Dialogue (answer.past ++ answer.input) (before.sent ++ response)
+    go (whole _ persisting) is = subst (λ stays. Dialogue (answer.past ++ answer.input) (before.sent ++ respond stays answer.input)) (sym is)
+        (replied answer.past before.sent answer.input answer.before (persisting is))
+    go (too_late never _ _ _) is = absurd (cc only (never, is))
+
+-- 閉じると伝えて送り終えた
+concludes : {before after : Talk} {stays : Bool} {response : List ℕ} → Decided before stays response → stays ≡ false
+    → Sent true before after response → after.received ≡ before.received → Concluded after
+concludes {before} {response = response} (answer, same) stops sent received = record {
+  past = answer.past; input = answer.input; said = before.sent; response = response; before = answer.before;
+  received = answer.received ∙ sym received; sent = sym sent; late = before.late;
+  responds = subst (λ stays. Responds stays before.late answer.input response) (same ∙ stops) answer.responds;
+}
+
+-- ---- converse
+
+pub converse-loop-stream-init {𝓁} :
+    ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-loop-stream-init-goal {𝓁}
+converse-loop-stream-init known =
+    (ap (λ (it : Talk). it.pending) known.requires, refl, subst (λ (it : Talk). Dialogue it.received it.sent) (sym known.requires) fresh)
+
+pub converse-returns-in-Gone {𝓁} :
+    ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-returns-in-Gone-goal {𝓁}
+converse-returns-in-Gone known =
+    let now = known.await-receive.ensures.lower in
+    record { lower = (now.same.0 ∙ known.loop-stream.invariant.1, now.same.1,
+      inl (subst (λ it. Came it known.loop-stream.stream.talk known.borrow-receive.new.talk known.borrow-receive-2.new) known.in-Gone.is now.came)) }
+
+pub converse-send-requires-clause-allowed {𝓁} :
+    ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-send-requires-clause-allowed-goal {𝓁}
+converse-send-requires-clause-allowed known =
+    let now = known.await-receive.ensures.lower in
+    let past = known.loop-stream.invariant.2 in
+    let decided : Decided known.borrow-receive.new.talk known.match.stays known.match.value.now = elim known.match.branch [
+          | inl way ↦ subst (λ stays. Decided known.borrow-receive.new.talk stays known.match.value.now) (sym way.stays-is)
+              (for_whole {before = known.loop-stream.stream.talk} past now.same.2 now.came way.in-Whole.is way.split_at-request.ensures.front
+                way.persists-stays.ensures.value (ap (λ (it : _). it.now) way.value-is ∙ way.respond-response.ensures.value))
+          | inr way ↦ subst (λ stays. Decided known.borrow-receive.new.talk stays known.match.value.now) (sym way.stays-is)
+              (for_late {before = known.loop-stream.stream.talk} past now.same.2 now.came way.in-Late.is (ap (λ (it : _). it.now) way.value-is))
+        ] in
+    decided.0
+
+pub converse-returns-then-not-stays {𝓁} :
+    ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-returns-then-not-stays-goal {𝓁}
+converse-returns-then-not-stays known =
+    let now = known.await-receive.ensures.lower in
+    let past = known.loop-stream.invariant.2 in
+    let decided : Decided known.borrow-receive.new.talk known.match.stays known.match.value.now = elim known.match.branch [
+          | inl way ↦ subst (λ stays. Decided known.borrow-receive.new.talk stays known.match.value.now) (sym way.stays-is)
+              (for_whole {before = known.loop-stream.stream.talk} past now.same.2 now.came way.in-Whole.is way.split_at-request.ensures.front
+                way.persists-stays.ensures.value (ap (λ (it : _). it.now) way.value-is ∙ way.respond-response.ensures.value))
+          | inr way ↦ subst (λ stays. Decided known.borrow-receive.new.talk stays known.match.value.now) (sym way.stays-is)
+              (for_late {before = known.loop-stream.stream.talk} past now.same.2 now.came way.in-Late.is (ap (λ (it : _). it.now) way.value-is))
+        ] in
+    let then = known.await-is_sent.ensures.lower in
+    let sent = λ (it : Bool) (is : known.await-is_sent.result ≡ it).
+          subst (λ it. Sent it known.borrow-receive.new.talk known.borrow-send.new.talk known.match.value.now) is then.sent in
+    let ends : WebEnds known.borrow-send.new.talk = elim known.after-if-not-is_sent-2.branch [
+          | inl way ↦ inl (sent false way.if-not-is_sent.is)
+          | inr way ↦ inr (concludes {after = known.borrow-send.new.talk} decided way.if-not-stays.is (sent true way.if-not-is_sent.is) then.same.2)
+        ] in
+    record { lower = (then.same.0 ∙ now.same.0 ∙ known.loop-stream.invariant.1, then.same.1, settles ends) }
+  where
+    settles : {talk : Talk} → WebEnds talk → WebEnds (record talk { pending = nothing })
+    settles (inl is) = inl is
+    settles (inr it) = inr (record {
+      past = it.past; input = it.input; said = it.said; response = it.response; before = it.before; received = it.received; sent = it.sent;
+      late = it.late; responds = it.responds;
+    })
+
+pub converse-loop-stream-preserved {𝓁} :
+    ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-loop-stream-preserved-goal {𝓁}
+converse-loop-stream-preserved known =
+    let now = known.await-receive.ensures.lower in
+    let past = known.loop-stream.invariant.2 in
+    let decided : Decided known.borrow-receive.new.talk known.match.stays known.match.value.now = elim known.match.branch [
+          | inl way ↦ subst (λ stays. Decided known.borrow-receive.new.talk stays known.match.value.now) (sym way.stays-is)
+              (for_whole {before = known.loop-stream.stream.talk} past now.same.2 now.came way.in-Whole.is way.split_at-request.ensures.front
+                way.persists-stays.ensures.value (ap (λ (it : _). it.now) way.value-is ∙ way.respond-response.ensures.value))
+          | inr way ↦ subst (λ stays. Decided known.borrow-receive.new.talk stays known.match.value.now) (sym way.stays-is)
+              (for_late {before = known.loop-stream.stream.talk} past now.same.2 now.came way.in-Late.is (ap (λ (it : _). it.now) way.value-is))
+        ] in
+    let then = known.await-is_sent.ensures.lower in
+    let sent = subst (λ it. Sent it known.borrow-receive.new.talk known.borrow-send.new.talk known.match.value.now) known.if-not-is_sent.is then.sent in
+    (then.same.1, then.same.0 ∙ now.same.0 ∙ known.loop-stream.invariant.1, goes_on {after = known.borrow-send.new.talk} decided known.if-not-stays.is sent then.same.2)
+
+-- ---- receive
+
+pub receive-loop-size-init {𝓁} :
+    ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-loop-size-init-goal {𝓁}
+receive-loop-size-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, known.requires.room)
+
+pub receive-read-requires-clause-allowed {𝓁} :
+    ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-read-requires-clause-allowed-goal {𝓁}
+receive-read-requires-clause-allowed known =
+    let (_, _, sent, received, few, all) = known.loop-size.invariant in
+    let input = take known.loop-size.size known.loop-size.place in
+    (refl, known.args.stream.old.talk.received, input, sym received, subst (Dialogue known.args.stream.old.talk.received) (sym sent) known.requires.before,
+      ap is_ready (sym known.split_at.ensures.front) ∙ sym known.is_ready.ensures.value ∙ known.if-not-is_ready.is,
+      omega only (length_take_is known.loop-size.size known.loop-size.place (omega only (few, all)), known.if-size-lt4096.is))
+
+pub receive-returns-then-count-eq0 {𝓁} :
+    ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-returns-then-count-eq0-goal {𝓁}
+receive-returns-then-count-eq0 known =
+    let (_, same, sent, received, few, all) = known.loop-size.invariant in
+    let now = known.await-answer.ensures.lower in
+    let stream = known.end-stream in
+    let talk = ap (λ (it : _). it.talk) stream ∙ now.talk in
+    let size = known.loop-size.size in
+    let place = known.loop-size.place in
+    let none = known.if-count-eq0.is in
+    let input = take size place in
+    let unready = ap is_ready (sym known.split_at.ensures.front) ∙ sym known.is_ready.ensures.value ∙ known.if-not-is_ready.is in
+    let came : Came known.after-if-is_late.value known.args.stream.old.talk known.args.stream.new.talk known.args.place.new =
+          elim known.after-if-is_late.branch [
+            | inl way ↦ subst (λ it. Came it known.args.stream.old.talk known.args.stream.new.talk known.args.place.new) (sym way.value-is)
+                (input, ap (λ (it : Talk). it.received) talk ∙ ap (λ n. known.loop-size.stream.talk.received ++ take n known.await-answer.result.bytes) none
+                    ∙ append-nil _ ∙ received,
+                  (λ is. absurd (omega only (way.if-size-gt0.is, ap length is, length_take_is size place (omega only (few, all))))),
+                  unready, ap (λ (it : Talk). it.late) talk ∙ way.if-is_late.is)
+            | inr way ↦ subst (λ it. Came it known.args.stream.old.talk known.args.stream.new.talk known.args.place.new) (sym way.value-is)
+                (ap (λ (it : Talk). it.stopped) talk ∙ ap (λ n. eqb n 0) none)
+          ] in
+    record { lower = record {
+      same = (ap (λ (it : _). it.id) stream ∙ now.id ∙ same, ap (λ (it : Talk). it.pending) talk, ap (λ (it : Talk). it.sent) talk ∙ sent);
+      came = came } }
+
+pub receive-loop-size-preserved {𝓁} :
+    ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-loop-size-preserved-goal {𝓁}
+receive-loop-size-preserved known =
+    let (_, same, sent, received, few, all) = known.loop-size.invariant in
+    let now = known.await-answer.ensures.lower in
+    let size = known.loop-size.size in
+    let count = known.await-answer.result.count in
+    let bytes = known.await-answer.result.bytes in
+    let (kept, joined) = known.keep.ensures.value in
+    let front = known.split_at-then-not-is_ready.ensures.front in
+    let how_many : length known.split_at-then-not-is_ready.result.0.now ≡ count =
+          ap length front ∙ length_take_is count bytes (omega only (now.at_most, known.await-answer.range-bytes-length)) in
+    let after : take known.size.result known.borrow-keep.new ≡ take size known.loop-size.place ++ take count bytes =
+          ap (λ n. take n known.borrow-keep.new) (known.size.is ∙ ap (size +◌) (sym how_many)) ∙ joined ∙ ap (take size known.loop-size.place ++◌) front in
+    (ap (λ (it : Talk). it.pending) now.talk, now.id ∙ same, ap (λ (it : Talk). it.sent) now.talk ∙ sent,
+      ap (λ (it : Talk). it.received) now.talk ∙ ap (◌++ take count bytes) received
+        ∙ append_assoc known.args.stream.old.talk.received (take size known.loop-size.place) (take count bytes)
+        ∙ ap (known.args.stream.old.talk.received ++◌) (sym after),
+      omega only (known.size.is, known.if-size-lt4096.is, now.at_most), kept ∙ all)
+
+-- ---- send
+
+pub send-loop-start-init {𝓁} :
+    ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-loop-start-init-goal {𝓁}
+send-loop-start-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, λ _. refl)
+
+-- 書き始めたあとなら、直前の処理が時間切れだったかどうかは問わない
+still_responds : {stays early late : Bool} {input response : List ℕ} (start : ℕ) → start ≤ length response → (start ≡ zero → late ≡ early)
+    → Responds stays early input response → Responds stays (may_be_late (take start response) late) input response
+still_responds {stays} {input = input} {response = response} zero _ same it = subst (λ late. Responds stays late input response) (sym (same refl)) it
+still_responds {response = []} (suc _) few _ _ = absurd (omega only few)
+still_responds {response = _ ∷ _} (suc _) _ _ it = begun it
+  where
+    begun : {stays early : Bool} {input response : List ℕ} → Responds stays early input response → Responds stays true input response
+    begun (whole ready persisting) = whole ready persisting
+    begun (too_late is_no _ some unready) = too_late is_no refl some unready
+
+pub send-write-requires-clause-allowed {𝓁} :
+    ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-write-requires-clause-allowed-goal {𝓁}
+send-write-requires-clause-allowed known =
+    let (_, _, received, sent, few, late) = known.loop-start.invariant in
+    let answer = known.requires.allowed in
+    let start = known.loop-start.start in
+    let response = known.args.response.now in
+    let parts : take start response ++ (known.split_at.result.1.now ++ []) ≡ response =
+          ap (take start response ++◌) (append-nil _ ∙ known.split_at.ensures.rest) ∙ take-drop start response in
+    (refl, record {
+      past = answer.past; input = answer.input; said = known.args.stream.old.talk.sent; part = take start response; rest = []; stays = answer.stays;
+      before = answer.before; received = answer.received ∙ sym received; sent = sym sent;
+      responds = subst (Responds answer.stays (may_be_late (take start response) known.loop-start.stream.talk.late) answer.input) (sym parts)
+        (still_responds start few late answer.responds);
+    })
+
+pub send-loop-start-preserved {𝓁} :
+    ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-loop-start-preserved-goal {𝓁}
+send-loop-start-preserved known =
+    let (_, same, received, sent, few, _) = known.loop-start.invariant in
+    let now = known.await-count.ensures.lower in
+    let start = known.loop-start.start in
+    let count = known.await-count.result.count in
+    let response = known.args.response.now in
+    let rest = known.split_at.ensures.rest in
+    (ap (λ (it : Talk). it.pending) now.talk, now.id ∙ same, ap (λ (it : Talk). it.received) now.talk ∙ received,
+      ap (λ (it : Talk). it.sent) now.talk ∙ ap (◌++ take count known.split_at.result.1.now) sent
+        ∙ append_assoc known.args.stream.old.talk.sent (take start response) (take count known.split_at.result.1.now)
+        ∙ ap (known.args.stream.old.talk.sent ++◌) (ap (λ it. take start response ++ take count it) rest
+          ∙ sym (take_more start count response) ∙ ap (λ n. take n response) (sym known.start.is)),
+      omega only (known.start.is, now.at_most, ap length rest, split_length start response, length_take_is start response few),
+      λ is. absurd (known.if-count-eq0.is (omega only (is, known.start.is))))
+
+pub send-returns {𝓁} :
+    ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-returns-goal {𝓁}
+send-returns known =
+    let (idle, same, received, sent, _, _) = known.loop-start.invariant in
+    let stream = known.end-stream in
+    record { lower = record {
+      same = (ap (λ (it : _). it.id) stream ∙ same, ap (λ (it : _). it.talk.pending) stream ∙ idle, ap (λ (it : _). it.talk.received) stream ∙ received);
+      sent = ap (λ (it : _). it.talk.sent) stream ∙ sent ∙ ap (known.args.stream.old.talk.sent ++◌)
+        (take_all known.loop-start.start known.args.response.now (omega only (known.loop-start-test.is, known.len.ensures.value))) } }
+
+-- ---- keep
+
+pub keep-returns {𝓁} : needs.keep-returns-goal {𝓁}
+keep-returns known =
+    let outer = known.split_at_mut-_before in
+    let inner = known.split_at_mut-front in
+    let written = known.end-place ∙ outer.ensures.writes_back
+          ∙ (λ i. (known.end-_before ∙ outer.ensures.front) i ++ (known.end-after ∙ inner.ensures.writes_back) i)
+          ∙ ap (λ it. take known.args.size known.args.place.old ++ (it ++ inner.result.1.new)) (known.end-front ∙ known.copy_from_slice.ensures.value) in
+    placed known.args.size known.args.arrived.now known.args.place.old inner.result.1.new known.args.place.new
+      (omega only known.requires) known.ranges.place-last_length written

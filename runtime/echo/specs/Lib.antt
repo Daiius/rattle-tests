@@ -1,14 +1,18 @@
--- 約束の全体。
+-- 約束の全体。**`EchoServing` が、どの時点でも成り立つ。** 複数の接続をどう進めるかは `../server/specs/Server.antt` にある。
 --   Talking.antt  **まずここを読む。** 接続 1 本との会話の規則と、待つ長さの上限
---   Server.antt   複数の接続を並行に進める server 全体の約束
---   Calls.antt    system call 1 回ずつの形
---   Steps.antt    内部の関数の約束。読まなくてよい
-pub mod Calls
-pub mod Server
-pub mod Steps
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌
+from Rattle.echo.specs.Talking use EchoEnds, EchoRule
+from Rattle.server.specs use Address, Serving, rule_of
+from Rattle.std.specs.System.Io use Exchange
+from std.List use List, [], ◌∷◌
 pub mod Talking
-pub from Rattle.clock.specs use Asked, Asking
-pub from Rattle.driver.specs use Continuing, Own, at_first, free
-pub from Rattle.echo.specs.Talking use EchoRule, Finishes
-pub from Rattle.echo.specs.Server use Listening, Preparing, Serving, Underway
-pub from Rattle.echo.specs.Steps use Advances, After, Greeting, IsAny, IsOver, Opened, Remains, Sorts, Taken, Taking, Watched, Welcomed, state_of
+pub from Rattle.driver.specs use Own, at_first
+pub from Rattle.echo.specs.Talking use EchoEnds, EchoRule
+pub from Rattle.server.specs use Finishes
+
+-- 待ち受ける場所は 127.0.0.1:18083 に固定。外からは届かない。
+abbrev pub address : Address
+address = [ 2, 0, 18083 / 256, 18083 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub EchoServing : List Exchange → Type 0
+EchoServing = Serving address (rule_of EchoRule EchoEnds)

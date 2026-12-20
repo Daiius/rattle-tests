@@ -1,0 +1,78 @@
+-- 接続 1 本との会話。下から読むとよい。
+--   WebRule    いつ、何を読み書きしてよいか
+--   WebEnds    いつ会話を終えて閉じてよいか
+--   Responds   返してよい応答
+--   Dialogue   済んだやりとり
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.answers.specs use is_ready, persists, request_timeout, respond
+from Rattle.driver.specs use Allows, Order, Talk, nothing, reading, writing
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- 読み書きが 1 回進むまで、待つのは 10 秒まで
+abbrev pub time_limit : ℕ
+time_limit = 10
+
+-- これだけ届けば応答してよい。4096 bytes 届いても終わらないヘッダーには、431 を返す
+abbrev pub IsReady : (input : List ℕ) → Type 0
+IsReady input = (is_ready input ≡ true) ⊎ (4096 ≤ length input)
+
+-- 済んだやりとり。**受け取ったのはリクエストの列で、送ったのは、それぞれへの応答を同じ順に並べたもの。**
+-- 続けられるのは、ちょうど 1 リクエスト分だけ届いていて、client も続けてよいと言っているとき（`persists`）だけ。
+pub data Dialogue : (received sent : List ℕ) → Type 0 where
+  fresh : Dialogue [] []
+  replied : (received sent input : List ℕ) → Dialogue received sent → persists input ≡ true
+      → Dialogue (received ++ input) (sent ++ respond true input)
+
+-- `input` に返してよい応答。`stays` が false なら、応答の中で `Connection: close` と伝えている。
+pub data Responds (stays : Bool) (late : Bool) (input : List ℕ) : (response : List ℕ) → Type 0 where
+  whole : IsReady input → (stays ≡ true → persists input ≡ true) → Responds stays late input (respond stays input)
+  -- 408。リクエストの途中で時間切れになったときだけ。何も届いていなければ、黙って閉じる
+  too_late : stays ≡ false → late ≡ true → (input ≡ [] → ⊥) → is_ready input ≡ false → Responds stays late input request_timeout
+
+-- 書き始めてしまえば、残りを書くときには、直前の処理が時間切れだったかどうかは問わない
+abbrev pub may_be_late : (part : List ℕ) (late : Bool) → Bool
+may_be_late [] late = late
+may_be_late (_ ∷ _) _ = true
+
+-- 次に書く `bytes` は、`input` への応答の、まだ送っていない部分の先頭である。
+-- `said` はそれまでの応答の全部、`part` は、今の応答のうち、もう送った部分。
+pub record Continuation (talk : Talk) (bytes : List ℕ) : Type 0 where
+  pub past : List ℕ
+  pub input : List ℕ
+  pub said : List ℕ
+  pub part : List ℕ
+  pub rest : List ℕ
+  pub stays : Bool
+  pub before : Dialogue past said
+  pub received : past ++ input ≡ talk.received
+  pub sent : said ++ part ≡ talk.sent
+  pub responds : Responds stays (may_be_late part talk.late) input (part ++ (bytes ++ rest))
+
+-- **読んでよいのは、前の応答を全部送り終えていて、今のリクエストがまだそろっていないときだけ。**
+-- **書いてよいのは、そろったリクエストへの正しい応答の、まだ送っていない部分の先頭だけ。**
+abbrev pub WebRule : Allows
+WebRule _ nothing = ⊥
+WebRule talk (reading limit) =
+    (limit ≡ time_limit) × (past input : List ℕ) × (past ++ input ≡ talk.received) × Dialogue past talk.sent
+    × (is_ready input ≡ false) × (length input < 4096)
+WebRule talk (writing bytes limit) = (limit ≡ time_limit) × Continuation talk bytes
+
+-- `Connection: close` と伝えた応答を、最後まで送った
+pub record Concluded (talk : Talk) : Type 0 where
+  pub past : List ℕ
+  pub input : List ℕ
+  pub said : List ℕ
+  pub response : List ℕ
+  pub before : Dialogue past said
+  pub received : past ++ input ≡ talk.received
+  pub sent : said ++ response ≡ talk.sent
+  pub late : Bool
+  pub responds : Responds false late input response
+
+-- **終えてよいのは、最後の処理が 1 byte も進まなかったとき（切断か失敗か時間切れ）か、閉じると伝えた応答を送り終えたときだけ。**
+abbrev pub WebEnds : Talk → Type 0
+WebEnds talk = (talk.stopped ≡ true) ⊎ Concluded talk

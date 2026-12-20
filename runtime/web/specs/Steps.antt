@@ -1,0 +1,40 @@
+-- 内部の関数の約束。
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use is_ready
+from Rattle.driver.specs use Talk
+from Rattle.web.specs.Talking use Dialogue, IsReady, Responds
+from Rattle.web.types use Gone, Late, Received, Whole
+from native.List use length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌
+from std.Path use ◌≡◌
+
+-- 受け取ったものを置く場所の大きさ。4095 bytes 届いたあとに、もう 1 回読める
+abbrev pub room : ℕ
+room = 4608
+
+-- `size` bytes のあとに `arrived` を置いた
+abbrev pub Keeps : (size : ℕ) (arrived before after : List ℕ) → Type 0
+Keeps size arrived before after =
+    (length after ≡ length before) × (take (size + length arrived) after ≡ take size before ++ arrived)
+
+-- 受信の結果。`place` の先頭が、新しく届いたもの。
+abbrev pub Came : Received → (before after : Talk) (place : List ℕ) → Type 0
+Came (Whole size) before after place =
+    (size ≤ room) × (after.received ≡ before.received ++ take size place) × IsReady (take size place)
+Came Late before after _ =
+    (input : List ℕ) × (after.received ≡ before.received ++ input) × (input ≡ [] → ⊥) × (is_ready input ≡ false) × (after.late ≡ true)
+Came Gone _ after _ = after.stopped ≡ true
+
+-- いま `response` を送り始めてよい
+pub record MayAnswer (talk : Talk) (response : List ℕ) : Type 0 where
+  pub past : List ℕ
+  pub input : List ℕ
+  pub stays : Bool
+  pub before : Dialogue past talk.sent
+  pub received : past ++ input ≡ talk.received
+  pub responds : Responds stays talk.late input response
+
+abbrev pub Sent : Bool → (before after : Talk) (response : List ℕ) → Type 0
+Sent true before after response = after.sent ≡ before.sent ++ response
+Sent false _ after _ = after.stopped ≡ true

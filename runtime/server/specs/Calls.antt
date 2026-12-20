@@ -1,5 +1,5 @@
 -- system call 1 回ずつの形。`Serving` を書くための言葉で、ここだけでは何も約束していない。httpd/epoll から写した。
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.std.specs.System.Io use Exchange, count_of
 from Rattle.std.specs.System.Linux use request
 from RattleIntegers.Integer use negsuc, pos
@@ -22,10 +22,6 @@ slots = 32
 abbrev pub most : ℕ
 most = 67
 
--- 待ち受ける場所は 127.0.0.1:18083 に固定。外からは届かない。
-abbrev pub address : List ℕ
-address = [ 2, 0, 18083 / 256, 18083 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
-
 -- socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0)
 abbrev pub Opens : Exchange → Type 0
 Opens call = call.request ≡ request "socket" [ 2, 0x80801, 0 ] []
@@ -34,8 +30,9 @@ Opens call = call.request ≡ request "socket" [ 2, 0x80801, 0 ] []
 abbrev pub Reuses : (listener : ℕ) → Exchange → Type 0
 Reuses listener call = call.request ≡ request "setsockopt_reuseaddr" [ listener, 1, 2, 1, 4 ] [ [ 1, 0, 0, 0 ] ]
 
-abbrev pub Binds : (listener : ℕ) → Exchange → Type 0
-Binds listener call = call.request ≡ request "bind" [ listener, 1, 16 ] [ address ]
+-- `address` は、`sockaddr_in` の 16 byte
+abbrev pub Binds : (address : List ℕ) (listener : ℕ) → Exchange → Type 0
+Binds address listener call = call.request ≡ request "bind" [ listener, 1, 16 ] [ address ]
 
 abbrev pub Listens : (listener : ℕ) → Exchange → Type 0
 Listens listener call = call.request ≡ request "listen" [ listener, 128 ] []

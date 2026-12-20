@@ -96,7 +96,7 @@ error: only `core`, `alloc`, `os` and `std` can declare this
 |---|---|
 | std に手を入れず、接続ごとの約束まで証明できた | `driver/` の受け渡しと ghost state を自分で作り、証明した |
 | `async fn` が頼める処理を、規則（`Rule`）で縛れる | bytes を 1 回余分に写す。往復への影響は約 0.1 μs（`runtime/README.md`） |
-| timeout も、返事の 1 つとして足せた | 処理を増やすたびに、`Errand` と `Driver` の両方を広げる |
+| timeout も、返事の 1 つとして足せた。HTTP の会話も同じ土台に載った（`runtime/web/`） | 処理を増やすたびに、`Errand` と `Driver` の両方を広げる |
 
 「std にない保証でも、外側で組み立てられることがある」という例になった。ただし回り道であり、案 A があれば要らなかった部分も多い。
 

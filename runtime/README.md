@@ -31,7 +31,7 @@ std の `fs::logged::Logged` がその形で、契約の `MayDo` は「ほかの
   （system call を宣言できるのは `core`・`alloc`・`os`・`std` だけ）。socket では次の `driver/` の方法を使う。
   経緯は [`docs/library-contracts.md`](../docs/library-contracts.md)。
 
-## socket では、IO を実行器に任せる（`driver/`・`echo/`）
+## socket では、IO を実行器に任せる（`driver/`・`server/`・`echo/`・`web/`）
 
 `async fn` は処理を頼むだけで、system call は普通の関数である実行器が行う。実行器には `ensures io` を付けられる。
 
@@ -46,13 +46,15 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 | `driver/specs/Passing.antt` | 要の `Linked`。両側の履歴のずれは、mailbox にある分だけ |
 | `driver/specs/Calls.antt` | 外に見せる約束 `Talks`。どの system call も、そのときの履歴で規則が許したもの |
 | `driver/src/share.rt` | 2 者が持ち合って必ず一致する ghost state。実行時には何も残らない |
-| `echo/` | 受け取ったものをそのまま返す server（127.0.0.1:18083）。1 スレッドで、32 本までの接続を epoll で並行に進める |
+| `server/` | `serve(address, begin)`。1 スレッドで、32 本までの接続を epoll で並行に進める。会話の中身は知らない |
+| `echo/` | 受け取ったものをそのまま返す server（127.0.0.1:18083）。会話の `async fn` と規則だけ |
+| `web/` | HTTP の server（127.0.0.1:18084）。keep-alive に対応し、決まったページを返す。会話の `async fn` と規則だけ |
 
 つなぎ方: `Stream` と `Driver` は、接続の履歴（頼んでいる処理、受け取った bytes、送った bytes）をそれぞれ ghost state として持つ。
 `Stream` の `read`・`write` には「規則（`Rule`）が今の履歴で許す処理であること」という `requires` がある。
 そのため実行器は、`async fn` の中身を知らなくても「行う system call は、どれも規則どおり」と `always io` で約束できる。
 
-### 並行に進める仕組み（`echo/src/main.rt`）
+### 並行に進める仕組み（`server/src/lib.rt`）
 
 - slot ごとに `Running { descriptor, driver, future }` を持つ。future は動かせないので `Pin<Box<F>>` で heap に置く。
 - `advance`: `work`（system call を 1 回）→ `poll` → `take`（次の頼みごとを引き受ける）を繰り返す。
@@ -65,29 +67,87 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 
 - **数え始め**: その処理が最初に EAGAIN になった時刻。`Driver` が覚えていて、途中で空振りの知らせが来ても数え直さない。
 - **打ち切り**: `limit` 秒を超えていたら、もう 1 回だけ system call を試し、それも EAGAIN なら打ち切る。届いたばかりの bytes を捨てない。
-- **気付き方**: `main` は 1 周に 1 回だけ時計を読む（nginx と同じ）。時間切れの slot には、epoll の知らせがなくても番を回す。
+- **気付き方**: `serve` は 1 周に 1 回だけ時計を読む（nginx と同じ）。時間切れの slot には、epoll の知らせがなくても番を回す。
   眠るのは長くて 1 秒なので、黙っている接続だけでも、1 秒に 1 回は調べる。
 - **時刻と記録**: 時計を読むのは接続の外なので、記録の system call 1 つずつに、その周の時刻の印を付けた（`Timed`）。
   「いつから待ち、いつ打ち切ったか」が、接続の記録だけで言える。
 
 時計は秒未満を切り捨てて使い、「10 秒を**超えた**」ときに打ち切る。そのため実際には 10〜12 秒になる（試験では 11.0 秒）。
+打ち切る前の最後の 1 回が少しでも進めば、そこから計り直す。受け取らない相手への `write` で、24 本のうち 2 本がそうなり、22 秒で閉じた。
 
-### `echo` が保証すること（`echo/specs/` の `EchoRule` と `Serving`）
+### どの会話でも保証すること（`server/specs/Server.antt` の `Serving`）
+
+`serve` は、会話の `async fn` と規則について generic である。この節の約束は、どの会話を渡しても成り立つ。
 
 - 接続ごとに、ほかの接続の記録を除いてつなぐと、`accept` → epoll への登録 → `read`・`write` → `close`（1 回だけ）になっている。
+- `read`・`write` は、どれもそのときの履歴で `Rule` の `allows` が許したもの。閉じるのは、`ends` が許す履歴になったときだけ。
+- **時間切れの接続は残らない。** 時計を読んだ周のうちに必ず番が回り、system call を試したうえで、進むか、会話に時間切れを知らせる。
+- 眠るのは、開いている接続の最後の system call がどれも EAGAIN のとき。epoll の知らせがあった slot、前の周で譲った slot、時間切れの slot には、次の `epoll_wait` までに必ず番が回る。
+- 1 つの番で行う system call は 67 回まで。1 つの接続が、ほかを待たせ続けることはない。
+
+### `echo` が保証すること（`echo/specs/Talking.antt`）
+
 - **いつ見ても**、書いた bytes は読んだ bytes の先頭部分（`echo/proofs/Meaning.antt` の `in_order`）。読むのは、全部を返し終えたときだけ。
 - 閉じるのは、最後の `read` か `write` が 1 byte も進まずに終わったとき（切断か失敗か時間切れ）だけ。
 - **時間切れになるのは**、ある時刻からずっと EAGAIN が続き、最後の system call の時刻がその 10 秒より後だったときだけ（`Meaning.antt` の `timed_out`）。
-- **時間切れの接続は残らない。** 時計を読んだ周のうちに必ず番が回り、system call を試したうえで、進むか、閉じる。
-- 眠るのは、開いている接続の最後の system call がどれも EAGAIN のとき。epoll の知らせがあった slot、前の周で譲った slot、時間切れの slot には、次の `epoll_wait` までに必ず番が回る。
-- 1 つの番で行う system call は 67 回まで。1 つの接続が、ほかを待たせ続けることはない。
+
+### `web`: HTTP の会話を `async fn` で書く
+
+`httpd/connection` では、同じ会話を手書きの状態機械で書いていた。「いまどこまで進んだか」を struct の field に入れ、呼ばれるたびに続きを選ぶ形である。
+`web` では、上から順に読める。受け取る `receive` と送る `send` も、ふつうの関数のように分けられた。
+
+```rust
+loop {
+    let mut input = [0; ROOM];
+    let mut stays = false;
+    let response: &'static [u8] = match receive(&mut stream, &mut input).await {
+        Received::Whole(size) => {
+            let request = input.split_at(size).0;
+            stays = persists(request);
+            respond(stays, request)
+        }
+        Received::Late => &REQUEST_TIMEOUT,
+        Received::Gone => return stream,
+    };
+    let is_sent = send(&mut stream, response).await;
+    if !is_sent || !stays {
+        return stream;
+    }
+}
+```
+
+保証すること（`web/specs/Talking.antt` の `WebRule`・`WebEnds`）:
+
+- **いつ見ても、送った bytes は、届いたリクエストへの正しい応答を順に並べたものと、今のリクエストへの応答の先頭部分である**（`web/proofs/Meaning.antt` の `in_turn`）。
+  どのリクエストにどの応答が正しいかは、`httpd/answers` の仕様をそのまま使う。
+- 読むのは、前の応答を全部送り終えていて、今のリクエストがまだそろっていないときだけ。応答を書き始めるのは、そろってから。
+- 次のリクエストへ進むのは、ちょうど 1 リクエスト分だけ届いていて、client も続けてよいと言っているときだけ（request smuggling の入り込む場所がない）。
+- 408 を送るのは、リクエストの途中で時間切れになったときだけ。待っているだけの接続は、黙って閉じる。
+- 閉じるのは、処理が進まなくなったときか、`Connection: close` と伝えた応答を送り終えたときだけ。
+
+`httpd/` にあって `web` にまだないもの: file の配信、アクセスログ、受信全体の上限、リクエスト数の上限、SIGTERM での終了。
+
+大きさの比較（会話の部分だけ。どちらも空行と注釈を含む。できることが違うので、目安にとどまる）:
+
+| | コード | 仕様と証明 |
+|---|---|---|
+| `httpd/connection`（状態機械。file・ログ・受信全体の上限を含む） | 244 行 | 約 1,300 行 |
+| `web`（`async fn`） | 122 行 | 約 550 行 |
+
+### server を会話から切り離せた理由
+
+- 会話は closure で渡す（`serve(ADDRESS, &|stream: Stream<Web>| converse(stream))`）。契約は、Rattle が本体から導く。
+- `serve` が会話に求めるのは 1 つだけで、「終わったとき、頼みっぱなしの処理がなく、規則の `ends` が成り立つこと」。途中の読み書きは、`Stream` の `requires` が見張っている。
+- `echo` を書き直すと、コードは 290 行あまりから 54 行になった。server の証明（約 1,400 行）は、1 回書けばどの会話にも使える。
 
 ### 保証しないこと
 
 - いつか終わること、実時間での速さ、相手に届いたこと（`write` が受け付けた数までしか分からない）。
-- 番の中で必ず system call を行うこと。`async fn` が何も頼まずに待つと、`BUDGET` を空回りで使う（`echo` はそうしないが、証明には入れていない）。
+- 番の中で必ず system call を行うこと。`async fn` が何も頼まずに待つと、`BUDGET` を空回りで使う（`echo` と `web` はそうしないが、証明には入れていない）。
 - 33 本目の接続が待つ長さ。黙っている接続で埋まっただけなら 10 秒ほどで空くが、話し続ける 32 本があれば、空くまで待つ。
 - 会話全体の長さ。上限は `read`・`write` 1 回ごとなので、9 秒に 1 byte ずつ送る相手は切られない（`httpd/` には、受信全体の上限がある）。
+- `web`: 途中で時間切れになったとき、必ず 408 を送ること。黙って閉じても、約束は破れない（履歴からは、408 の送信が時間切れになった場合と区別できないため）。
+- `web`: 大きすぎるリクエスト（4096 bytes 超）への応答を、相手が必ず読めること。読み残しがあるまま閉じるので、応答のあとに RST が届く。`httpd/` と同じ。
 - 時刻の正確さ。印はその周の初めの時刻なので、実際の system call より少し早い。時計が正しく進むことも前提である。
 - kernel と epoll 自体の正しさ。「EAGAIN のあと、読めるようになれば知らせが来る」は前提である。
 
@@ -98,8 +158,9 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 上限を仕様とコードに加えたあとは、同じ条件で中央値 65 μs、最大 205 μs になった。
 
 動かして確かめる: `python3 runtime/try_echo.py bazel-bin/runtime/echo/echo`（約 10 秒）と、
-`python3 runtime/try_timeout.py bazel-bin/runtime/echo/echo`（timeout。約 20 秒）。port が同じなので、順に動かす。
-壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 13 件、`echo` 16 件。すべて拒否される）。
+`python3 runtime/try_timeout.py bazel-bin/runtime/echo/echo`（timeout。約 20〜30 秒）。port が同じなので、この 2 つは順に動かす。
+`web` は `python3 runtime/try_web.py bazel-bin/runtime/web/web`（約 15 秒）。
+壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 13 件、`server` 10 件、`echo` 6 件、`web` 10 件。すべて拒否される）。
 
 ### 速さ（2026-12-20、loopback、32 bytes の往復、1 本）
 
@@ -110,3 +171,14 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 | epoll 版 | 約 15 μs |
 
 epoll 版では、1 往復ごとに `epoll_wait`、`clock_gettime`、EAGAIN になる `read` が 1 回ずつ増える。timeout を加えても、往復の中央値は変わらなかった（14.9 μs と 15.0 μs）。多数の接続での性能は測っていない。
+
+会話と server を分け、1 回に読み書きする大きさの上限を 64 bytes から 512 bytes にしたあとも、`echo` の往復の中央値は 15.2〜15.4 μs だった。
+
+HTTP の 1 往復（`GET /`、keep-alive、1 本。交互に 2 回ずつ計測）:
+
+| | 中央値 |
+|---|---|
+| `httpd/epoll`（状態機械。アクセスログを `/dev/null` へ書く） | 14.6〜15.2 μs |
+| `web`（`async fn`。ログなし） | 14.7 μs |
+
+`async fn` にしても、測れるほど遅くはならなかった。ただし `web` は機能が少ないので、同じ仕事の比較ではない。

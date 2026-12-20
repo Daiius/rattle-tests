@@ -2,15 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 use Rattle.echo.crate.given as given
 from Prim.Native.Nat use ◌≤◌
-from Rattle.driver.contracts use
-    Driver-read-Hidden, Stream-kept_invariants-Hidden, Stream-read-Hidden, impl-Stream-R-2-read-future-Hidden, impl-Stream-R-2-write-future-Hidden
+from Rattle.driver.contracts use impl-Stream-R-2-read-future-Hidden, impl-Stream-R-2-write-future-Hidden
 from Rattle.driver.specs use nothing
-from Rattle.echo.contracts use echo-future-Hidden
-from Rattle.echo.crate.proofs.Table use InRound, Standing
-from Rattle.echo.specs use Finishes, Sorts
-from Rattle.echo.specs.Steps use NoneOf, Remains
-from Rattle.echo.crate.proofs.Steps use SoFar
-from RattleGenerated.Prelude use Poll
 from native.List use drop, length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -26,32 +19,4 @@ echo = record {
   loop-start = λ now.
       (now.stream.talk.pending ≡ nothing) × (now.stream.id ≡ now.args.stream.id) × (now.start ≤ length now.arrived.now)
       × (now.stream.talk.sent ++ drop now.start now.arrived.now ≡ now.stream.talk.received);
-}
-
--- future はまだ終わっておらず、ここまでの system call は、どれも規則どおり
-abbrev pub impl-Running-F-advance {𝓁} :
-    ⦃the-Stream-read : Stream-read-Hidden {𝓁}⦄ → ⦃the-Stream-kept_invariants : Stream-kept_invariants-Hidden {𝓁}⦄
-    → ⦃the-Driver-read : Driver-read-Hidden {𝓁}⦄ → (generics : _) → given.impl-Running-F-advance-given {𝓁, _} generics
-impl-Running-F-advance generics = record {
-  loop-used = λ now.
-      ((start : generics.F.Value) × generics.F-Future.reaches start now.future Poll.Pending
-        × ((last : generics.F.Value) (stream : _) → generics.F-Future.reaches start last (Poll.Ready stream) → Finishes now.driver.id stream))
-      × ((so_far : SoFar now.args.self.descriptor now.args.now now.args.self.driver now.driver now.io.old now.io.now)
-        × (length so_far.0 ≤ now.used));
-}
-
--- 知らせの読み取りでは、見た分だけが振り分けてある
-abbrev pub read_news {𝓁} : given.read_news-given {𝓁, _}
-read_news = record {
-  loop-index = λ now. Sorts now.events.now now.count now.ready now.arrived now.index × Remains now.paused now.ready;
-}
-
-abbrev pub is_any {𝓁} : given.is_any-given {𝓁, _}
-is_any = record { loop-number = λ now. NoneOf now.paused.now now.number }
-
--- loop の頭ではいつも「合間」にいて、slot の中身は記録と合っている
-abbrev pub main {𝓁} : ⦃the-echo-future : echo-future-Hidden {𝓁}⦄ → given.main-given {𝓁, _}
-main = record {
-  loop-again = λ now. Standing now.listener now.epoll now.slots now.paused now.pending now.again now.io.now;
-  loop-number = λ now. InRound now.listener now.epoll now.number now.number now.news.ready now.paused now.pending now.trying now.again now.slots now.now now.io.now;
 }

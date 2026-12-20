@@ -1,0 +1,122 @@
+//! 127.0.0.1:18084 で待ち受け、HTTP のリクエストに、決まったページを返す server。keep-alive に対応する。
+//!
+//! 接続 1 本との会話は、上から順に読める `async fn converse` に書いてある。どのリクエストに何を返すかは `httpd/answers` が決め、
+//! 複数の接続を並行に進めるのは `server` の `serve` の仕事である。
+//!
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![targets("x86_64-linux")]
+
+use answers::pages::REQUEST_TIMEOUT;
+use answers::{is_ready, persists, respond};
+use driver::{Rule, SIZE, Stream};
+use server::serve;
+
+/// 読み書きが 1 回進むまで、待つ長さの上限（秒）
+const LIMIT: u64 = 10;
+/// リクエストの大きさの上限
+const MOST: usize = 4096;
+/// 受け取ったものを置く場所の大きさ
+const ROOM: usize = MOST + SIZE;
+
+/// AF_INET、ポート 18084、127.0.0.1
+const ADDRESS: [u8; 16] = [2, 0, 70, 164, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// HTTP の会話の規則
+#[derive(Drop)]
+struct Web;
+
+impl Rule for Web {
+    ghost allows = { specs.WebRule };
+    ghost ends = { specs.WebEnds };
+}
+
+/// リクエストを受け取った結果。
+#[derive(Clone, Copy)]
+enum Received {
+    /// 応答できるだけ届いた。その大きさ
+    Whole(usize),
+    /// 途中まで届いて、時間切れになった
+    Late,
+    /// 相手が閉じたか、失敗したか、何も届かないまま時間切れになった
+    Gone,
+}
+
+/// リクエストに応答することを、どちらかがやめるまで繰り返す。
+async fn converse(mut stream: Stream<Web>) -> Stream<Web>
+    requires { stream.talk ≡ specs.at_first }
+    ensures { specs.Finishes specs.WebEnds stream.id result }
+{
+    loop {
+        let mut input = [0; ROOM];
+        let mut stays = false;
+        let response: &'static [u8] = match receive(&mut stream, &mut input).await {
+            Received::Whole(size) => {
+                let request = input.split_at(size).0;
+                stays = persists(request);
+                respond(stays, request)
+            }
+            Received::Late => &REQUEST_TIMEOUT,
+            Received::Gone => return stream,
+        };
+        let is_sent = send(&mut stream, response).await;
+        if !is_sent || !stays {
+            return stream;
+        }
+    }
+}
+
+/// リクエスト 1 つを、応答できるだけ届くまで受け取り、`place` の先頭に置く。
+async fn receive(stream: &mut Stream<Web>, place: &mut [u8]) -> Received
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires before { specs.Dialogue stream.old.talk.received stream.old.talk.sent }
+    requires room { length place.old ≡ specs.room }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.sent ≡ stream.old.talk.sent) }
+    ensures came { specs.Came result stream.old.talk stream.new.talk place.new }
+{
+    let mut size = 0;
+    while size < MOST && !is_ready(place.split_at(size).0) {
+        let answer = stream.read(LIMIT).await;
+        if answer.count == 0 {
+            return if answer.is_late && size > 0 { Received::Late } else { Received::Gone };
+        }
+        keep(place, size, answer.bytes.split_at(answer.count).0);
+        size += answer.count;
+    }
+    Received::Whole(size)
+}
+
+/// 応答を最後まで送る。途中で進めなくなったら `false`。
+async fn send(stream: &mut Stream<Web>, response: &[u8]) -> bool
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires allowed { specs.MayAnswer stream.old.talk response.now }
+    requires short { length response.now ≤ specs.chunk }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.received ≡ stream.old.talk.received) }
+    ensures sent { specs.Sent result stream.old.talk stream.new.talk response.now }
+{
+    let mut start = 0;
+    while start < response.len() {
+        let count = stream.write(response.split_at(start).1, LIMIT).await.count;
+        if count == 0 {
+            return false;
+        }
+        start += count;
+    }
+    true
+}
+
+/// `place` の `size` bytes 目からに、`arrived` を置く。
+fn keep(place: &mut [u8], size: usize, arrived: &[u8])
+    requires { size + length arrived.now ≤ length place.old }
+    ensures { specs.Keeps size arrived.now place.old place.new }
+{
+    let (_before, after) = place.split_at_mut(size);
+    let (front, _rest) = after.split_at_mut(arrived.len());
+    front.copy_from_slice(arrived);
+}
+
+fn main()
+    always io { specs.Own specs.WebServing io.log }
+{
+    serve(ADDRESS, &|stream: Stream<Web>| converse(stream));
+}

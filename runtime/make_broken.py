@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""driver/ と echo/ を写し、コードを数か所だけ壊した版を broken/ に作り直す。考え方は httpd/make_broken.py と同じ。
+"""driver/・server/・echo/・web/ を写し、コードを数か所だけ壊した版を broken/ に作り直す。考え方は httpd/make_broken.py と同じ。
 
 元を変えたら実行し、../check.sh runtime で、すべて拒否されることを確かめる。
 `--check` を付けると、broken/ が今の元から作ったものと同じかどうかだけを調べる（check.sh が呼ぶ）。
@@ -39,6 +39,23 @@ DRIVER = {
     "restarts_clock": ("やり直すたびに、待ち始めた時刻を今に戻す。時間切れにならない。", [("            self.since = Some(since);", "            self.since = Some(now);")]),
     "hides_late": ("時間切れで打ち切ったのに、そうではないと返事をする。", [("count: 0, is_late: true", "count: 0, is_late: false")]),
 }
+# 複数の接続を進める部分
+SERVER = {
+    "other_connection": ("頼まれた接続とは別の file descriptor を読み書きする。", [("driver.work(descriptor, now)", "driver.work(1, now)")]),
+    "greedy": ("1 つの番で、1000 回まで読み書きする。送り続ける接続が、ほかを待たせる。", [("const BUDGET: usize = 64;", "const BUDGET: usize = 1000;")]),
+    "hides_pause": ("譲っただけなのに、待ちになったと言う。知らせはもう来ないので、その接続が止まる。", [("    is_paused\n}", "    false\n}")]),
+    "sleeps_anyway": ("譲った接続が残っているのに、残っていないことにして眠る。", [("        if paused[number] {\n            return true;", "        if paused[number] {\n            return false;")]),
+    "ignores_news": ("epoll の知らせに応じない。", [("                ready[number] = true;", "                ready[number] = false;")]),
+    "wrong_mark": ("どの接続も slot 0 の目印で epoll に登録する。知らせが別の接続のものになる。", [("welcome(listener, epoll, number as u8, now, begin)", "welcome(listener, epoll, 0, now, begin)")]),
+    "leaks": ("終わった接続を閉じずに、別の file descriptor を閉じる。", [("        unsafe { linux::close(descriptor) };\n    }\n    is_paused", "        unsafe { linux::close(0) };\n    }\n    is_paused")]),
+    "closes_waiting": ("待っているだけの接続を、終わったことにして閉じる。",
+                       [("return (Some(Running { descriptor, driver, future }), false);", "return (None, false);")]),
+    "ignores_late": ("時間切れになった接続に、番を回さない。知らせが来ないので、いつまでも残る。",
+                     [("Some(running) => running.driver.is_over(now),", "Some(_running) => false,")]),
+    "wrong_time": ("この周に読んだ時刻ではなく、時計が読めなかったことにして番を回す。待っている接続が、すぐに時間切れになる。",
+                   [("turn(&mut slots[number], is_ready, now)", "turn(&mut slots[number], is_ready, None)")]),
+}
+# 会話の部分
 ECHO = {
     "skips": ("実際に書けた数より 1 byte 多く進める。1 byte 抜ける。", [("start += count;", "start += count + 1;")]),
     "repeats": ("書けた分を進めずに、先頭から書き直す。同じ bytes を 2 回返す。",
@@ -48,20 +65,22 @@ ECHO = {
     "reads_ahead": ("受け取ったものを返さずに、次を読む。", [("        let answer = stream.read(LIMIT).await;", "        stream.read(LIMIT).await;\n        let answer = stream.read(LIMIT).await;")]),
     "hangs_up": ("1 回返しただけで、相手が続けて送るかもしれないのに閉じる。",
                  [("            start += count;\n        }\n", "            start += count;\n        }\n        return stream;\n")]),
-    "other_connection": ("頼まれた接続とは別の file descriptor を読み書きする。", [("driver.work(descriptor, now)", "driver.work(1, now)")]),
-    "greedy": ("1 つの番で、1000 回まで読み書きする。送り続ける接続が、ほかを待たせる。", [("const BUDGET: usize = 64;", "const BUDGET: usize = 1000;")]),
-    "hides_pause": ("譲っただけなのに、待ちになったと言う。知らせはもう来ないので、その接続が止まる。", [("    is_paused\n}", "    false\n}")]),
-    "sleeps_anyway": ("譲った接続が残っているのに、残っていないことにして眠る。", [("        if paused[number] {\n            return true;", "        if paused[number] {\n            return false;")]),
-    "ignores_news": ("epoll の知らせに応じない。", [("                ready[number] = true;", "                ready[number] = false;")]),
-    "wrong_mark": ("どの接続も slot 0 の目印で epoll に登録する。知らせが別の接続のものになる。", [("welcome(listener, epoll, number as u8, now)", "welcome(listener, epoll, 0, now)")]),
-    "leaks": ("終わった接続を閉じずに、別の file descriptor を閉じる。", [("        unsafe { linux::close(descriptor) };\n    }\n    is_paused", "        unsafe { linux::close(0) };\n    }\n    is_paused")]),
-    "closes_waiting": ("待っているだけの接続を、終わったことにして閉じる。",
-                       [("return (Some(Running { descriptor, driver, future }), false);", "return (None, false);")]),
-    "ignores_late": ("時間切れになった接続に、番を回さない。知らせが来ないので、いつまでも残る。",
-                     [("Some(running) => running.driver.is_over(now),", "Some(_running) => false,")]),
     "waits_long": ("決めた 10 秒ではなく、1 時間まで待つ。", [("const LIMIT: u64 = 10;", "const LIMIT: u64 = 3600;")]),
-    "wrong_time": ("この周に読んだ時刻ではなく、時計が読めなかったことにして番を回す。待っている接続が、すぐに時間切れになる。",
-                   [("turn(&mut slots[number], is_ready, now)", "turn(&mut slots[number], is_ready, None)")]),
+}
+WEB = {
+    "impatient": ("リクエストがそろう前に応答する。", [("while size < MOST && !is_ready(place.split_at(size).0)", "while size < 1 && !is_ready(place.split_at(size).0)")]),
+    "keeps_talking": ("閉じると伝えたのに、次のリクエストを待つ。", [("respond(stays, request)", "respond(false, request)")]),
+    "ignores_rest": ("届いたものの前半だけを見て、続けてよいかを決める。余分に届いていても続け、次のリクエストの始まりを取り違える。",
+                     [("stays = persists(request);", "stays = persists(request.split_at(size / 2).0);")]),
+    "wrong_request": ("届いたものとは別のものに応答する。", [("respond(stays, request)", "respond(stays, &[])")]),
+    "repeats_response": ("応答を 2 回送る。2 つ目は、次のリクエストへの応答に見えてしまう。",
+                         [("let is_sent = send(&mut stream, response).await;", "send(&mut stream, response).await;\n        let is_sent = send(&mut stream, response).await;")]),
+    "skips": ("実際に書けた数より 1 byte 多く進める。応答が 1 byte 抜ける。", [("start += count;", "start += count + 1;")]),
+    "misplaces": ("2 回目以降に届いたものを、先頭に上書きする。", [("keep(place, size, ", "keep(place, 0, ")]),
+    "pretends_whole": ("相手が途中で閉じたのに、リクエストがそろったことにして応答する。",
+                       [("{ Received::Late } else { Received::Gone }", "{ Received::Late } else { Received::Whole(size) }")]),
+    "hangs_up": ("続けると伝えたら閉じ、閉じると伝えたら続ける。", [("if !is_sent || !stays {", "if !is_sent || stays {")]),
+    "waits_long": ("決めた 10 秒ではなく、1 時間まで待つ。", [("const LIMIT: u64 = 10;", "const LIMIT: u64 = 3600;")]),
 }
 
 
@@ -81,16 +100,22 @@ def made(source, short, why, changes):
     return files
 
 
+SOURCES = {"driver": DRIVER, "server": SERVER, "echo": ECHO, "web": WEB}
 files = {}
-for source, table in {"driver": DRIVER, "echo": ECHO}.items():
+for source, table in SOURCES.items():
     for short, (why, changes) in table.items():
         files |= made(source, short, why, changes)
+# 前に作った版の残り。残しておくと、壊した場所ではなく、その file のせいで拒否されてしまう
+extra = [path for source in SOURCES for path in (ROOT / "broken").glob(f"{source}_*/**/*") if path.is_file() and path not in files]
 if ONLY_CHECK:
     old = [str(path.relative_to(ROOT)) for path, text in files.items() if not path.exists() or path.read_text() != text]
+    old += [str(path.relative_to(ROOT)) for path in extra]
     if old:
         sys.exit(f"broken/ が古い（{len(old)} 件。{old[0]} など）。runtime/make_broken.py で作り直す")
     sys.exit()
+for path in extra:
+    path.unlink()
 for path, text in files.items():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-print(f"作り直した: driver {len(DRIVER)} 件、echo {len(ECHO)} 件")
+print("作り直した: " + "、".join(f"{source} {len(table)} 件" for source, table in SOURCES.items()))

@@ -7,9 +7,9 @@ from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.clock.specs use AsksClock, seconds
 from Rattle.driver.specs use
     Blocked, EndsBlocked, IsWaiting, Talk, Talks, Time, Timed, Wait, free, is_over, stamped
-from Rattle.echo.specs.Calls use
+from Rattle.server.specs.Calls use
     Accepts, Binds, Closes, Failed, Listens, Opens, OpensEpoll, Reports, Reuses, Succeeded, Waits, WatchesClient, WatchesListener, most, slots
-from Rattle.echo.specs.Talking use EchoRule
+from Rattle.server.specs.Talking use Rules
 from Rattle.std.specs.System.Io use Exchange
 from RattleIntegers.Integer use pos
 from native.List use get_or, length, replicate, set
@@ -21,45 +21,45 @@ from std.Path use ◌≡◌
 
 -- ---- 準備
 
-abbrev pub Bound : (listener : ℕ) → List Exchange → Type 0
-Bound listener calls =
+abbrev pub Bound : (address : List ℕ) (listener : ℕ) → List Exchange → Type 0
+Bound address listener calls =
     (opening reusing binding : Exchange) × ([ opening, reusing, binding ] ≡ calls)
     × Opens opening × (opening.result ≡ pos listener)
-    × Reuses listener reusing × Succeeded reusing × Binds listener binding × Succeeded binding
+    × Reuses listener reusing × Succeeded reusing × Binds address listener binding × Succeeded binding
 
-abbrev pub Listening : (listener : ℕ) → List Exchange → Type 0
-Listening listener calls =
+abbrev pub Listening : (address : List ℕ) (listener : ℕ) → List Exchange → Type 0
+Listening address listener calls =
     (before : List Exchange) × (listening : Exchange) × (before ++ [ listening ] ≡ calls)
-    × Bound listener before × Listens listener listening × Succeeded listening
+    × Bound address listener before × Listens listener listening × Succeeded listening
 
-abbrev pub Watching : (listener epoll : ℕ) → List Exchange → Type 0
-Watching listener epoll calls =
+abbrev pub Watching : (address : List ℕ) (listener epoll : ℕ) → List Exchange → Type 0
+Watching address listener epoll calls =
     (before : List Exchange) × (creating watching : Exchange) × (before ++ [ creating, watching ] ≡ calls)
-    × Listening listener before × OpensEpoll creating × (creating.result ≡ pos epoll)
+    × Listening address listener before × OpensEpoll creating × (creating.result ≡ pos epoll)
     × WatchesListener epoll listener watching × Succeeded watching
 
 -- 準備の途中。前の呼び出しがうまくいったときだけ、次へ進む。
-pub data Preparing : List Exchange → Type 0 where
-  opens : (call : Exchange) → Opens call → Preparing [ call ]
+pub data Preparing (address : List ℕ) : List Exchange → Type 0 where
+  opens : (call : Exchange) → Opens call → Preparing address [ call ]
   reuses : (listener : ℕ) (opening call : Exchange)
-      → Opens opening → opening.result ≡ pos listener → Reuses listener call → Preparing [ opening, call ]
+      → Opens opening → opening.result ≡ pos listener → Reuses listener call → Preparing address [ opening, call ]
   binds : (listener : ℕ) (opening reusing call : Exchange)
       → Opens opening → opening.result ≡ pos listener → Reuses listener reusing → Succeeded reusing
-      → Binds listener call → Preparing [ opening, reusing, call ]
+      → Binds address listener call → Preparing address [ opening, reusing, call ]
   listens : (listener : ℕ) (before : List Exchange) (call : Exchange)
-      → Bound listener before → Listens listener call → Preparing (before ++ [ call ])
+      → Bound address listener before → Listens listener call → Preparing address (before ++ [ call ])
   creates : (listener : ℕ) (before : List Exchange) (call : Exchange)
-      → Listening listener before → OpensEpoll call → Preparing (before ++ [ call ])
+      → Listening address listener before → OpensEpoll call → Preparing address (before ++ [ call ])
   watches : (listener epoll : ℕ) (before : List Exchange) (creating call : Exchange)
-      → Listening listener before → OpensEpoll creating → creating.result ≡ pos epoll
-      → WatchesListener epoll listener call → Preparing (before ++ [ creating, call ])
+      → Listening address listener before → OpensEpoll creating → creating.result ≡ pos epoll
+      → WatchesListener epoll listener call → Preparing address (before ++ [ creating, call ])
 
 -- ---- 接続 1 本
 
 -- slot `number` で受け付けた接続の、閉じる直前までの記録と時刻。`client` は、この accept が返した file descriptor である。
--- **`talks` の中身は、どれも `client` への read か write で、`EchoRule` が許したもの。** `talk` は、その結果の履歴。
+-- **`talks` の中身は、どれも `client` への read か write で、`rule.allows` が許したもの。** `talk` は、その結果の履歴。
 -- `wait` は、いま待っているものと、待ち始めた時刻。
-pub record Visit (listener epoll number client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed) : Type 0 where
+pub record Visit (rule : Rules) (listener epoll number client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed) : Type 0 where
   pub at : Time
   pub accept : Exchange
   pub adding : Exchange
@@ -69,14 +69,14 @@ pub record Visit (listener epoll number client : ℕ) (talk : Talk) (wait : Wait
   pub is_client : accept.result ≡ pos client
   pub adds : WatchesClient epoll number client adding
   pub is_added : Succeeded adding
-  pub follows : Talks EchoRule client talks talk wait
+  pub follows : Talks rule.allows client talks talk wait
 
 -- 合間の slot。空いているか、開いている接続が待っているか。
 -- **最後の system call が EAGAIN だったので、今できることは残っていない。** いつから待っているかは `wait` にある。
-pub data Resting (listener epoll number : ℕ) : List Timed → Wait → Type 0 where
-  empty : Resting listener epoll number [] free
+pub data Resting (rule : Rules) (listener epoll number : ℕ) : List Timed → Wait → Type 0 where
+  empty : Resting rule listener epoll number [] free
   resting : (client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed)
-      → Visit listener epoll number client talk wait calls → IsWaiting wait → Resting listener epoll number calls wait
+      → Visit rule listener epoll number client talk wait calls → IsWaiting wait → Resting rule listener epoll number calls wait
 
 -- epoll に登録できなかったので、会話せずに閉じる
 abbrev pub GivesUp : (listener epoll number client : ℕ) (accept adding : Exchange) → Type 0
@@ -84,17 +84,17 @@ GivesUp listener epoll number client accept adding =
     Accepts listener accept × (accept.result ≡ pos client) × WatchesClient epoll number client adding × (Succeeded adding → ⊥)
 
 -- 1 つの slot の番の途中。`whole` は、その接続の最初からの記録。
-pub data Underway (listener epoll number : ℕ) : (whole : List Timed) → Type 0 where
-  accepting : (at : Time) (accept : Exchange) → Accepts listener accept → Underway listener epoll number (stamped at [ accept ])
+pub data Underway (rule : Rules) (listener epoll number : ℕ) : (whole : List Timed) → Type 0 where
+  accepting : (at : Time) (accept : Exchange) → Accepts listener accept → Underway rule listener epoll number (stamped at [ accept ])
   adding : (at : Time) (client : ℕ) (accept add : Exchange) → Accepts listener accept → accept.result ≡ pos client
-      → WatchesClient epoll number client add → Underway listener epoll number (stamped at [ accept, add ])
+      → WatchesClient epoll number client add → Underway rule listener epoll number (stamped at [ accept, add ])
   giving_up : (at : Time) (client : ℕ) (accept add close : Exchange) → GivesUp listener epoll number client accept add → Closes client close
-      → Underway listener epoll number (stamped at [ accept, add, close ])
+      → Underway rule listener epoll number (stamped at [ accept, add, close ])
   talking : (client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed)
-      → Visit listener epoll number client talk wait calls → Underway listener epoll number calls
+      → Visit rule listener epoll number client talk wait calls → Underway rule listener epoll number calls
   closing : (at : Time) (client : ℕ) (talk : Talk) (calls : List Timed) (close : Exchange)
-      → Visit listener epoll number client talk free calls → talk.stopped ≡ true → Closes client close
-      → Underway listener epoll number (calls ++ [ (at, close) ])
+      → Visit rule listener epoll number client talk free calls → rule.ends talk → Closes client close
+      → Underway rule listener epoll number (calls ++ [ (at, close) ])
 
 -- slot ごとの印。
 --   calm     空いているか、待っている
@@ -109,17 +109,17 @@ pub data Mark : Type 0 where
 --   keeps    待ちになった。開いたままなので、記録は全部残る
 --   yields   待ちになっていないが、譲った
 --   gives_up epoll に登録できなかったので閉じた
---   closes   **最後の処理が 1 byte も進まなかったので**（切断か失敗か時間切れ）、1 回だけ閉じた。slot は空く
+--   closes   **`rule.ends` が許す履歴になったので**、1 回だけ閉じた。slot は空く
 -- `wait` は、残った接続が待っているもの。
-pub data Turned (listener epoll number : ℕ) : (whole left : List Timed) (mark : Mark) (wait : Wait) → Type 0 where
-  keeps : (whole : List Timed) (wait : Wait) → Resting listener epoll number whole wait → Turned listener epoll number whole whole calm wait
+pub data Turned (rule : Rules) (listener epoll number : ℕ) : (whole left : List Timed) (mark : Mark) (wait : Wait) → Type 0 where
+  keeps : (whole : List Timed) (wait : Wait) → Resting rule listener epoll number whole wait → Turned rule listener epoll number whole whole calm wait
   yields : (client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed)
-      → Visit listener epoll number client talk wait calls → Turned listener epoll number calls calls paused wait
+      → Visit rule listener epoll number client talk wait calls → Turned rule listener epoll number calls calls paused wait
   gives_up : (at : Time) (client : ℕ) (accept add close : Exchange) → GivesUp listener epoll number client accept add → Closes client close
-      → Turned listener epoll number (stamped at [ accept, add, close ]) [] calm free
+      → Turned rule listener epoll number (stamped at [ accept, add, close ]) [] calm free
   closes : (at : Time) (client : ℕ) (talk : Talk) (calls : List Timed) (close : Exchange)
-      → Visit listener epoll number client talk free calls → talk.stopped ≡ true → Closes client close
-      → Turned listener epoll number (calls ++ [ (at, close) ]) [] calm free
+      → Visit rule listener epoll number client talk free calls → rule.ends talk → Closes client close
+      → Turned rule listener epoll number (calls ++ [ (at, close) ]) [] calm free
 
 -- ---- server 全体
 
@@ -164,51 +164,51 @@ Handles before after now left = before ≡ owed → after ≡ calm → (left ≡
 
 -- 合間。どれも slot ごとで、`records` は開いている接続の記録（空いていれば []）、`waits` は待っているもの。
 -- `clock` は、この周の時刻。番の中で行う system call には、この時刻の印が付く。
-pub data Between (listener epoll : ℕ)
+pub data Between (address : List ℕ) (rule : Rules) (listener epoll : ℕ)
     : (records : List (List Timed)) (waits : List Wait) (marks : List Mark) (door : Door) (clock : Clock) (calls : List Exchange) → Type 0 where
   -- まだ接続はなく、時計も読んでいない
-  ready : (calls : List Exchange) → Watching listener epoll calls
-      → Between listener epoll (replicate slots []) (replicate slots free) (replicate slots calm) quiet (shows none) calls
+  ready : (calls : List Exchange) → Watching address listener epoll calls
+      → Between address rule listener epoll (replicate slots []) (replicate slots free) (replicate slots calm) quiet (shows none) calls
   -- epoll_wait。**番を待っていた slot には、すべて 1 回ずつ番が回っている。** 前の周の時計も読んである。
   -- 眠ってよいのは、譲った接続が 1 本もないとき、つまり、開いている接続がどれも待っているときだけ（`time` が 0 なら眠らない）
   waited : (records : List (List Timed)) (waits : List Wait) (marks heard : List Mark) (door next : Door) (time : ℕ) (at : Time)
       (before : List Exchange) (call : Exchange)
-      → Between listener epoll records waits marks door (shows at) before
+      → Between address rule listener epoll records waits marks door (shows at) before
       → ((number : ℕ) → number < slots → get_or marks number calm ≡ owed → ⊥)
       → (time ≡ 0) ⊎ (MaySleep door records × ((number : ℕ) → number < slots → get_or marks number calm ≡ paused → ⊥))
       → Waits epoll time call
       → Hears call marks heard
       → Wakes door call next
-      → Between listener epoll records waits heard next stale (before ++ [ call ])
+      → Between address rule listener epoll records waits heard next stale (before ++ [ call ])
   -- 起きたら、時計を 1 回読む。時間切れの slot にも、この周で番を回す
   looked : (records : List (List Timed)) (waits : List Wait) (marks urged : List Mark) (door : Door) (before : List Exchange) (call : Exchange)
-      → Between listener epoll records waits marks door stale before
+      → Between address rule listener epoll records waits marks door stale before
       → AsksClock call
       → Urges (seconds call) waits marks urged
-      → Between listener epoll records waits urged door (shows (seconds call)) (before ++ [ call ])
+      → Between address rule listener epoll records waits urged door (shows (seconds call)) (before ++ [ call ])
   no_connection : (records : List (List Timed)) (waits : List Wait) (marks : List Mark) (door : Door) (at : Time) (before : List Exchange) (call : Exchange)
-      → Between listener epoll records waits marks door (shows at) before → Accepts listener call → Blocked call
-      → Between listener epoll records waits marks quiet (shows at) (before ++ [ call ])
+      → Between address rule listener epoll records waits marks door (shows at) before → Accepts listener call → Blocked call
+      → Between address rule listener epoll records waits marks quiet (shows at) (before ++ [ call ])
   not_accepted : (records : List (List Timed)) (waits : List Wait) (marks : List Mark) (door : Door) (at : Time) (before : List Exchange) (call : Exchange)
-      → Between listener epoll records waits marks door (shows at) before → Accepts listener call → Failed call
-      → Between listener epoll records waits marks refused (shows at) (before ++ [ call ])
+      → Between address rule listener epoll records waits marks door (shows at) before → Accepts listener call → Failed call
+      → Between address rule listener epoll records waits marks refused (shows at) (before ++ [ call ])
   -- slot 1 つの番。**どの番も、system call は `most` 回まで。**
   -- **その slot の記録だけが伸び、ほかの slot の記録は変わらない。** 知らせがあったなら、この番で応じる
   turn : (number : ℕ) (records : List (List Timed)) (waits : List Wait) (marks : List Mark) (door : Door) (at : Time)
       (before now : List Exchange) (left : List Timed) (mark : Mark) (wait : Wait)
       → number < slots
       → length now ≤ most
-      → Between listener epoll records waits marks door (shows at) before
+      → Between address rule listener epoll records waits marks door (shows at) before
       → Handles (get_or marks number calm) mark now left
-      → Turned listener epoll number (get_or records number [] ++ stamped at now) left mark wait
-      → Between listener epoll (set records number left) (set waits number wait) (set marks number mark) door (shows at) (before ++ now)
+      → Turned rule listener epoll number (get_or records number [] ++ stamped at now) left mark wait
+      → Between address rule listener epoll (set records number left) (set waits number wait) (set marks number mark) door (shows at) (before ++ now)
 
 -- どの時点でも: 準備の途中か、合間か、合間のあとに 1 つの slot だけが番の途中である。
-abbrev pub Serving : List Exchange → Type 0
-Serving calls =
-    Preparing calls
+abbrev pub Serving : (address : List ℕ) (rule : Rules) → List Exchange → Type 0
+Serving address rule calls =
+    Preparing address calls
     ⊎ ((listener epoll : ℕ) × (records : List (List Timed)) × (waits : List Wait) × (marks : List Mark) × (door : Door) × (clock : Clock)
-      × (Between listener epoll records waits marks door clock calls
+      × (Between address rule listener epoll records waits marks door clock calls
         ⊎ ((number : ℕ) × (at : Time) × (before now : List Exchange) × (before ++ now ≡ calls) × (number < slots)
-          × Between listener epoll records waits marks door (shows at) before
-          × Underway listener epoll number (get_or records number [] ++ stamped at now))))
+          × Between address rule listener epoll records waits marks door (shows at) before
+          × Underway rule listener epoll number (get_or records number [] ++ stamped at now))))

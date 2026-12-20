@@ -1,6 +1,6 @@
 -- 頼みごとの受け渡し。mailbox の状態と、両側の履歴の関係。
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from Rattle.driver.specs.History use Allows, Order, Talk, nothing, reading, writing
+from Rattle.driver.specs.History use Allows, Order, Talk, chunk, nothing, reading, writing
 from Rattle.driver.specs.Timing use Time, Wait, free, waiting
 from Rattle.driver.types use Answer, Asked, Done, Errand, Idle, Phase, Taken
 from RattleGenerated.Prelude use None, Option, Some
@@ -25,7 +25,7 @@ abbrev pub order_of : Errand → Order
 order_of it = cond it.is_read (reading it.limit) (writing (take it.size it.bytes) it.limit)
 
 abbrev pub IsSane : Errand → Type 0
-IsSane it = (it.size ≤ 64) × (it.is_read ≡ false → 0 < it.size)
+IsSane it = (it.size ≤ chunk) × (it.is_read ≡ false → 0 < it.size)
 
 abbrev pub asking : Order → Talk → Talk
 asking order talk = record talk { pending = order }
@@ -50,7 +50,7 @@ answered it talk = after talk.pending it talk
 -- 返事が、頼んだ大きさを超えていない
 abbrev pub Fits : Order → Answer → Type 0
 Fits nothing _ = ⊥
-Fits (reading _) it = it.count ≤ 64
+Fits (reading _) it = it.count ≤ chunk
 Fits (writing bytes _) it = it.count ≤ length bytes
 
 -- 頼みごとは、規則が許したもの

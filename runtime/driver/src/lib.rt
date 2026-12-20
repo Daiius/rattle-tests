@@ -18,14 +18,16 @@ use std::marker::{Model, PhantomData};
 use std::sync::{Arc, KeyedMutex};
 use std::task::{Context, Poll};
 
-/// 接続の規則。async 側は、これが許す処理しか頼めない。
+/// 接続の規則。async 側は、これが許す処理しか頼めず、これが許すときしか終われない。
 pub trait Rule {
     /// この履歴のとき、この処理を頼んでよいか
     ghost allows: { specs.Talk → specs.Order → Type 0 };
+    /// この履歴のとき、会話を終えて接続を閉じてよいか
+    ghost ends: { specs.Talk → Type 0 };
 }
 
 /// 1 回に読み書きする大きさの上限
-pub const SIZE: usize = 64;
+pub const SIZE: usize = 512;
 
 /// 頼みごと。`is_read` なら読む。そうでなければ `bytes` の先頭 `size` bytes を書く。待つのは `limit` 秒まで。
 #[derive(Clone, Copy)]
@@ -302,7 +304,7 @@ impl<R: Rule> Stream<R> {
     pub async fn read(&mut self, limit: u64) -> Answer
         requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.reading limit) }
         requires idle { self.old.talk.pending ≡ specs.nothing }
-        ensures at_most { result.count ≤ 64 }
+        ensures at_most { result.count ≤ specs.chunk }
         ensures id { self.new.id ≡ self.old.id }
         ensures talk { self.new.talk ≡ specs.after (specs.reading limit) result self.old.talk }
     {
@@ -319,7 +321,7 @@ impl<R: Rule> Stream<R> {
     pub async fn write(&mut self, bytes: &[u8], limit: u64) -> Answer
         requires idle { self.old.talk.pending ≡ specs.nothing }
         requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.writing bytes.now limit) }
-        requires size { (0 < length bytes.now) × (length bytes.now ≤ 64) }
+        requires size { (0 < length bytes.now) × (length bytes.now ≤ specs.chunk) }
         ensures at_most { result.count ≤ length bytes.now }
         ensures id { self.new.id ≡ self.old.id }
         ensures talk { self.new.talk ≡ specs.after (specs.writing bytes.now limit) result self.old.talk }

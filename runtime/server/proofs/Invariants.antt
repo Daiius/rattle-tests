@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.server.crate.given as given
+from Prim.Native.Nat use ◌≤◌
+from Rattle.driver.contracts use
+    Driver-kept_invariants-Hidden, Driver-read-Hidden, Stream-kept_invariants-Hidden, Stream-read-Hidden
+from Rattle.server.crate.proofs.Table use InRound, Standing
+from Rattle.server.specs use Finishes, Sorts, rule_of
+from Rattle.server.specs.Steps use NoneOf, Remains
+from Rattle.server.crate.proofs.Steps use SoFar
+from RattleGenerated.Prelude use Poll
+from native.List use length
+
+-- future はまだ終わっておらず、ここまでの system call は、どれも規則どおり
+abbrev pub impl-Running-R-F-advance {𝓁} :
+    ⦃the-Stream-read : Stream-read-Hidden {𝓁}⦄ → ⦃the-Stream-kept_invariants : Stream-kept_invariants-Hidden {𝓁}⦄
+    → ⦃the-Driver-read : Driver-read-Hidden {𝓁}⦄ → ⦃the-Driver-kept_invariants : Driver-kept_invariants-Hidden {𝓁}⦄ → (generics : _) → given.impl-Running-R-F-advance-given {𝓁, _} generics
+impl-Running-R-F-advance generics = record {
+  loop-used = λ now.
+      ((start : generics.F.Value) × generics.F-Future.reaches start now.future Poll.Pending
+        × ((last : generics.F.Value) (stream : _) → generics.F-Future.reaches start last (Poll.Ready stream) → Finishes generics.R-Rule.ends now.driver.id stream))
+      × ((so_far : SoFar generics.R-Rule.allows now.args.self.descriptor now.args.now now.args.self.driver now.driver now.io.old now.io.now)
+        × (length so_far.0 ≤ now.used));
+}
+
+-- 知らせの読み取りでは、見た分だけが振り分けてある
+abbrev pub read_news {𝓁} : given.read_news-given {𝓁, _}
+read_news = record {
+  loop-index = λ now. Sorts now.events.now now.count now.ready now.arrived now.index × Remains now.paused now.ready;
+}
+
+abbrev pub is_any {𝓁} : given.is_any-given {𝓁, _}
+is_any = record { loop-number = λ now. NoneOf now.paused.now now.number }
+
+-- loop の頭ではいつも「合間」にいて、slot の中身は記録と合っている
+abbrev pub serve {𝓁} :
+    ⦃the-Stream-read : Stream-read-Hidden {𝓁}⦄ → ⦃the-Stream-kept_invariants : Stream-kept_invariants-Hidden {𝓁}⦄ → (generics : _) → given.serve-given {𝓁, _} generics
+serve generics = record {
+  watch-epoll-ghosts = λ now. record { address = now.address };
+  loop-again = λ now. Standing now.args.address (rule_of generics.R-Rule.allows generics.R-Rule.ends) now.listener now.epoll now.slots now.paused now.pending now.again now.io.now;
+  loop-number = λ now. InRound now.args.address (rule_of generics.R-Rule.allows generics.R-Rule.ends) now.listener now.epoll now.number now.number now.news.ready now.paused now.pending now.trying now.again now.slots now.now now.io.now;
+}

@@ -156,7 +156,7 @@ impl-Driver-R-work-returns-then-is_late generics known =
         ]) in
     let decided = sym known.is_late.ensures.value ∙ known.if-is_late.is in
     let decided_so = ap (λ it. is_late known.in-Some.field-0.limit it known.args.now) (sym since) ∙ decided in
-    let answer : Answer = record { bytes = replicate 64 0; count = 0; is_late = true } in
+    let answer : Answer = record { bytes = replicate 512 0; count = 0; is_late = true } in
     let after_it = known.post.ensures.value in
     record { plain = tt; io = ([ call ], next, ap (λ (it : Seat). it.id) after_it,
       subst (λ (it : Seat). Continues generics.R-Rule.allows known.args.descriptor known.args.now known.args.self.old it [ call ]) (sym after_it)

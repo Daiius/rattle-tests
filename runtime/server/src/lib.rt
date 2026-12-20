@@ -1,0 +1,273 @@
+//! 1 スレッドで、複数の接続を並行に進める server。接続 1 本との会話は、使う側が `async fn` で書いて `serve` に渡す。
+//!
+//! system call は実行器（`driver` の `Driver`）が行い、どの接続を進めるかは epoll に教えてもらう。
+//!
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![targets("x86_64-linux")]
+
+use clock::seconds;
+use driver::{Driver, Rule, Stream, agree, open};
+use std::os::linux;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
+/// 同時に開いておく接続の数の上限
+const SLOTS: usize = 32;
+/// `epoll_wait` 1 回で受け取る event の数と、その 1 つの大きさ
+const EVENTS: u32 = 33;
+const EVENT: usize = 12;
+/// 1 つの番で、会話に使う system call の数の上限。使い切ったら、ほかの接続に順番を譲る
+const BUDGET: usize = 64;
+
+/// 開いている接続 1 本。
+#[derive(Drop)]
+#[keyed_by(Rule, Future)]
+struct Running<R: Rule, F: Future<Output = Stream<R>>> {
+    descriptor: u32,
+    driver: Driver<R>,
+    /// 動かせないので heap に置く
+    future: Pin<Box<F>>,
+    /// この future は、終われば `Finishes` を満たす Stream を返すものを、ここまで進めたものである
+    ghost reaches: {
+        (start : F) × F-Future.reaches start future Poll.Pending
+        × ((last : F) (stream : _) → F-Future.reaches start last (Poll.Ready stream) → specs.Finishes R-Rule.ends driver.id stream)
+    },
+}
+
+impl<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop> Running<R, F> {
+    /// 待ちになるか、終わるか、`BUDGET` を使い切るまで進める。終わったら `None`。使い切ったら、もう一方が `true`。`now` は今の時刻。
+    fn advance(self, now: Option<u64>) -> (Option<Running<R, F>>, bool)
+        always io { specs.Own (specs.Continuing R-Rule.allows self.descriptor now self.driver io.old) io.log }
+        ensures io { specs.Advances (specs.rule_of R-Rule.allows R-Rule.ends) self.descriptor now self.driver result.1 (specs.state_of result.0) io.old io.new }
+    {
+        let Running { descriptor, mut driver, mut future } = self;
+        let mut context = Context::from_waker(Waker::noop());
+        for used in 0..BUDGET {
+            if !driver.work(descriptor, now) {
+                return (Some(Running { descriptor, driver, future }), false);
+            }
+            if let Poll::Ready(mut stream) = F::poll(future.as_mut(), &mut context) {
+                agree(&mut stream, &mut driver);
+                return (None, false);
+            }
+            driver.take();
+        }
+        (Some(Running { descriptor, driver, future }), true)
+    }
+}
+
+/// slot の接続が、待ちすぎて時間切れになったか。
+fn is_over<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop>(slot: &Option<Running<R, F>>, now: Option<u64>) -> bool
+    ensures { specs.IsOver result slot.now now }
+{
+    match slot {
+        Some(running) => running.driver.is_over(now),
+        None => false,
+    }
+}
+
+/// slot 1 つの番。`is_ready` なら進め、終わったら閉じて空ける。まだ進められるのに譲ったら `true`。
+fn turn<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop>(slot: &mut Option<Running<R, F>>, is_ready: bool, now: Option<u64>) -> bool
+    always io { specs.Own (specs.After (specs.Taking (specs.rule_of R-Rule.allows R-Rule.ends) now (specs.state_of slot.old)) io.old) io.log }
+    ensures io { specs.After (specs.Taken (specs.rule_of R-Rule.allows R-Rule.ends) now is_ready result (specs.state_of slot.old) (specs.state_of slot.new)) io.old io.new }
+{
+    if !is_ready {
+        return false;
+    }
+    let Some(running) = slot.take() else {
+        return false;
+    };
+    let descriptor = running.descriptor;
+    let (after, is_paused) = running.advance(now);
+    *slot = after;
+    if slot.is_none() {
+        unsafe { linux::close(descriptor) };
+    }
+    is_paused
+}
+
+/// 受け付けの結果。
+#[derive(Drop)]
+#[keyed_by(Rule, Future)]
+enum Arrival<R: Rule, F: Future<Output = Stream<R>>> {
+    /// 受け付けて、1 回目の番を済ませた。もう終わっていれば `None`。もう一方は、譲ったかどうか
+    One(Option<Running<R, F>>, bool),
+    /// 待っている接続は、もうない
+    NoMore,
+    /// ほかの理由で失敗した
+    Refused,
+}
+
+/// 接続を 1 本受け付け、進められるところまで進める。
+fn welcome<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop, S: Fn(Stream<R>) -> F>(
+    listener: u32,
+    epoll: u32,
+    number: u8,
+    now: Option<u64>,
+    begin: &S,
+) -> Arrival<R, F>
+    requires begins { (stream : _) → stream.talk ≡ specs.at_first → S-Fn.pre begin.now stream }
+    requires finishes {
+        (stream : _) (future : F) → S-Fn.post begin.now stream future
+        → F-Future.reaches future future Poll.Pending
+        × ((last : F) (ended : _) → F-Future.reaches future last (Poll.Ready ended) → specs.Finishes R-Rule.ends stream.id ended)
+    }
+    always io { specs.Own (specs.After (specs.Greeting (specs.rule_of R-Rule.allows R-Rule.ends) listener epoll number now) io.old) io.log }
+    ensures io { specs.After (specs.Welcomed (specs.rule_of R-Rule.allows R-Rule.ends) listener epoll number now result) io.old io.new }
+{
+    let answer = linux::accept4_no_address(listener, 0, 0, 0x80800);
+    if answer < 0 {
+        return if answer == -11 { Arrival::NoMore } else { Arrival::Refused };
+    }
+    let descriptor = answer as u32;
+    if linux::epoll_ctl_add(epoll, 1, descriptor, Some(&[5, 0, 0, 128, number, 0, 0, 0, 0, 0, 0, 0])) != 0 {
+        unsafe { linux::close(descriptor) };
+        return Arrival::One(None, false);
+    }
+    let (stream, driver) = open();
+    let mut slot = Some(Running { descriptor, driver, future: Box::pin(begin(stream)) });
+    let is_paused = turn(&mut slot, true, now);
+    Arrival::One(slot, is_paused)
+}
+
+/// 待ち受けを始め、その file descriptor を返す。失敗したら終了に任せ、閉じることはしない。
+fn listen(address: [u8; 16]) -> Option<u32>
+    requires io { io.old ≡ [] }
+    always io { specs.Own (specs.Preparing address) io.log }
+    ensures io { specs.Opened address result io.new }
+{
+    let answer = linux::socket(2, 0x80801, 0);
+    if answer < 0 {
+        return None;
+    }
+    let listener = answer as u32;
+    if linux::setsockopt_reuseaddr(listener, 1, 2, Some(&[1, 0, 0, 0]), 4) < 0 {
+        return None;
+    }
+    if linux::bind(listener, Some(&address), 16) < 0 {
+        return None;
+    }
+    if linux::listen(listener, 128) < 0 {
+        return None;
+    }
+    Some(listener)
+}
+
+/// epoll を作り、待ち受け用の socket を登録する。
+fn watch(listener: u32) -> Option<u32>
+    ghost address: { specs.Address }
+    requires io { specs.Listening address listener io.old }
+    always io { specs.Own (specs.Preparing address) io.log }
+    ensures io { specs.Watched address listener result io.new }
+{
+    let answer = linux::epoll_create1(0x80000);
+    if answer < 0 {
+        return None;
+    }
+    let epoll = answer as u32;
+    if linux::epoll_ctl_add(epoll, 1, listener, Some(&[1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0])) < 0 {
+        return None;
+    }
+    Some(epoll)
+}
+
+/// `epoll_wait` の知らせを、slot ごとのものと、待ち受けのものとに分けた結果。
+#[derive(Clone, Copy)]
+struct News {
+    ready: [bool; SLOTS],
+    arrived: bool,
+}
+
+/// `epoll_wait` の答えを読む。前の周で譲った slot（`paused`）にも、知らせがあったものとして扱う。
+fn read_news(events: &[u8], count: isize, paused: [bool; SLOTS]) -> News
+    requires { length events.now ≡ 396 }
+    ensures remains { specs.Remains paused result.ready }
+    ensures sorts { specs.Sorts events.now count result.ready result.arrived 33 }
+{
+    let mut ready = paused;
+    let mut arrived = false;
+    for index in 0..EVENTS as usize {
+        if (index as isize) < count {
+            let number = events[index * EVENT + 4] as usize;
+            if number < SLOTS {
+                ready[number] = true;
+            } else {
+                arrived = true;
+            }
+        }
+    }
+    News { ready, arrived }
+}
+
+/// 譲った slot があるか。
+fn is_any(paused: &[bool; SLOTS]) -> bool
+    ensures { specs.IsAny result paused.now }
+{
+    for number in 0..SLOTS {
+        if paused[number] {
+            return true;
+        }
+    }
+    false
+}
+
+/// `address`（`sockaddr_in` の 16 byte）で待ち受け、接続ごとに `begin` で会話を始める。準備に失敗したときだけ戻る。
+pub fn serve<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop, S: Fn(Stream<R>) -> F>(address: [u8; 16], begin: &S)
+    requires begins { (stream : _) → stream.talk ≡ specs.at_first → S-Fn.pre begin.now stream }
+    requires finishes {
+        (stream : _) (future : F) → S-Fn.post begin.now stream future
+        → F-Future.reaches future future Poll.Pending
+        × ((last : F) (ended : _) → F-Future.reaches future last (Poll.Ready ended) → specs.Finishes R-Rule.ends stream.id ended)
+    }
+    requires io { io.old ≡ [] }
+    always io { specs.Own (specs.Serving address (specs.rule_of R-Rule.allows R-Rule.ends)) io.log }
+{
+    let Some(listener) = listen(address) else {
+        return;
+    };
+    let Some(epoll) = watch(listener) else {
+        return;
+    };
+    let mut slots: [Option<Running<R, F>>; SLOTS] = std::array::from_fn(|_number| -> Option<Running<R, F>> ensures { result ≡ None } { None });
+    // まだ進められるのに、順番を譲った
+    let mut paused = [false; SLOTS];
+    // まだ受け付けていない接続があるかもしれない
+    let mut pending = false;
+    // 空いた slot を残したまま、受け付けを切り上げた
+    let mut again = false;
+    loop {
+        let mut events = [0; EVENTS as usize * EVENT];
+        let time = if again || is_any(&paused) { 0 } else { 1000 };
+        let count = linux::epoll_wait(epoll, &mut events, EVENTS, time);
+        // この周の時刻。nginx と同じく、1 周に 1 回だけ読んで使い回す
+        let now = seconds();
+        let news = read_news(&events, count, paused);
+        pending = pending || news.arrived;
+        again = false;
+        let mut trying = pending;
+        for number in 0..SLOTS {
+            let is_ready = news.ready[number] || is_over(&slots[number], now);
+            paused[number] = turn(&mut slots[number], is_ready, now);
+            if trying && slots[number].is_none() {
+                match welcome(listener, epoll, number as u8, now, begin) {
+                    Arrival::One(slot, is_paused) => {
+                        again = again || slot.is_none();
+                        slots[number] = slot;
+                        paused[number] = is_paused;
+                    }
+                    Arrival::NoMore => {
+                        pending = false;
+                        trying = false;
+                        again = false;
+                    }
+                    // 次に起きたときに、もう一度試す
+                    Arrival::Refused => {
+                        trying = false;
+                        again = false;
+                    }
+                }
+            }
+        }
+    }
+}

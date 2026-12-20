@@ -1,8 +1,8 @@
 -- epoll_wait の答えの読み取り。
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.echo.specs.Calls use Reports, slots
-from Rattle.echo.specs.Steps use IsSorted, Sorts
+from Rattle.server.specs.Calls use Reports, slots
+from Rattle.server.specs.Steps use IsSorted, Sorts
 from Rattle.std.specs.System.Io use Exchange, count_of
 from Rattle.std.specs.System.Linux use AreFilled, Gave
 from RattleIntegers.Integer use negsuc, pos, ℤ, ◌<ℤ◌

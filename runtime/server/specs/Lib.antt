@@ -1,0 +1,20 @@
+-- 約束の全体。
+--   Talking.antt  会話の決まりの形。中身は、server を使う側が決める
+--   Server.antt   複数の接続を並行に進める server 全体の約束
+--   Calls.antt    system call 1 回ずつの形
+--   Steps.antt    内部の関数の約束。読まなくてよい
+from Prim.Native.Nat use ℕ
+from std.List use List
+pub mod Calls
+pub mod Server
+pub mod Steps
+pub mod Talking
+pub from Rattle.clock.specs use Asked, Asking
+pub from Rattle.driver.specs use Continuing, Own, at_first, free
+pub from Rattle.server.specs.Talking use Finishes, Rules, rule_of
+pub from Rattle.server.specs.Server use Listening, Preparing, Serving, Underway
+pub from Rattle.server.specs.Steps use Advances, After, Greeting, IsAny, IsOver, Opened, Remains, Sorts, Taken, Taking, Watched, Welcomed, state_of
+
+-- 待ち受ける場所。`sockaddr_in` の 16 byte
+abbrev pub Address : Type 0
+Address = List ℕ

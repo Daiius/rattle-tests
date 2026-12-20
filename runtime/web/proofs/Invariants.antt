@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.web.crate.given as given
+from Prim.Native.Nat use zero, ◌≤◌
+from Rattle.driver.contracts use impl-Stream-R-2-read-future-Hidden, impl-Stream-R-2-write-future-Hidden
+from Rattle.driver.specs use nothing
+from Rattle.web.contracts use receive-future-Hidden, send-future-Hidden
+from Rattle.web.specs.Talking use Dialogue
+from Rattle.web.specs.Steps use room
+from native.List use length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- リクエストを待つときは、それまでのリクエストに全部応答し終えている
+abbrev pub converse {𝓁} :
+    ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → given.converse-given {𝓁, _}
+converse = record {
+  loop-stream = λ now.
+      (now.stream.talk.pending ≡ nothing) × (now.stream.id ≡ now.args.stream.id) × Dialogue now.stream.talk.received now.stream.talk.sent;
+}
+
+-- 新しく届いたものは、`place` の先頭 `size` bytes
+abbrev pub receive {𝓁} : ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → given.receive-given {𝓁, _}
+receive = record {
+  loop-size = λ now.
+      (now.stream.old.talk.pending ≡ nothing) × (now.stream.old.id ≡ now.args.stream.old.id)
+      × (now.stream.old.talk.sent ≡ now.args.stream.old.talk.sent)
+      × (now.stream.old.talk.received ≡ now.args.stream.old.talk.received ++ take now.size now.place.old)
+      × (now.size ≤ room) × (length now.place.old ≡ room);
+}
+
+-- 応答の先頭 `start` bytes を送った
+abbrev pub send {𝓁} : ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → given.send-given {𝓁, _}
+send = record {
+  loop-start = λ now.
+      (now.stream.old.talk.pending ≡ nothing) × (now.stream.old.id ≡ now.args.stream.old.id)
+      × (now.stream.old.talk.received ≡ now.args.stream.old.talk.received)
+      × (now.stream.old.talk.sent ≡ now.args.stream.old.talk.sent ++ take now.start now.response.now)
+      × (now.start ≤ length now.response.now)
+      × (now.start ≡ zero → now.stream.old.talk.late ≡ now.args.stream.old.talk.late);
+}

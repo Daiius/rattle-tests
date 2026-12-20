@@ -1,0 +1,45 @@
+-- `Talks WebRule` から言えること。`WebServing` の `Visit` は、どの接続の記録も `WebRule` に従うと約束しているので、これはどの接続にも当てはまる。
+from Prim.Native.Nat use ℕ
+from Rattle.driver.specs use Talk, Talks, Timed, Wait, begins, expires, moves, nothing, reading, waits, writing
+from Rattle.std.specs.Lemmas.Io use take-drop
+from Rattle.std.specs.System.Io use bytes_read, count_of
+from Rattle.web.specs.Talking use Dialogue, Responds, WebRule, fresh
+from native.List use drop, take
+from std.Bool use Bool
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- **いつ見ても、その接続で書いた bytes は、届いたリクエストへの応答を順に並べたもの（`said`）と、今のリクエストへの正しい応答の先頭部分（`part`）である。**
+-- 応答が混ざること、順番が入れ替わること、頼まれていないものを送ることはない。
+pub record Faithful (talk : Talk) : Type 0 where
+  pub past : List ℕ
+  pub input : List ℕ
+  pub said : List ℕ
+  pub part : List ℕ
+  pub before : Dialogue past said
+  pub received : past ++ input ≡ talk.received
+  pub sent : said ++ part ≡ talk.sent
+  pub is_response :
+      (part ≡ []) ⊎ ((stays late : Bool) × (response : List ℕ) × Responds stays late input response × (rest : List ℕ) × (part ++ rest ≡ response))
+
+pub in_turn : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait → Faithful talk
+in_turn begins = record { past = []; input = []; said = []; part = []; before = fresh; received = refl; sent = refl; is_response = inl refl }
+in_turn (waits _ _ _ _ _ _ so_far _ _ _ _ _) = in_turn so_far
+in_turn (expires _ talk _ _ _ _ so_far _ _ _ _ _) =
+    let it = in_turn so_far in
+    record { past = it.past; input = it.input; said = it.said; part = it.part; before = it.before; received = it.received; sent = it.sent; is_response = it.is_response }
+in_turn (moves _ _ _ nothing _ _ _ _ never _ _) = absurd never
+in_turn (moves _ talk _ (reading _) _ call _ _ (_, past, input, received, before, _, _) _ _) = record {
+  past = past; input = input ++ bytes_read call; said = talk.sent; part = []; before = before;
+  received = sym (append_assoc past input (bytes_read call)) ∙ ap (◌++ bytes_read call) received; sent = append-nil _; is_response = inl refl;
+}
+in_turn (moves _ talk _ (writing bytes _) _ call _ _ (_, it) _ _) =
+    let count = count_of call in
+    record {
+      past = it.past; input = it.input; said = it.said; part = it.part ++ take count bytes; before = it.before; received = it.received;
+      sent = sym (append_assoc it.said it.part (take count bytes)) ∙ ap (◌++ take count bytes) it.sent;
+      is_response = inr (it.stays, _, _, it.responds, drop count bytes ++ it.rest,
+        append_assoc it.part (take count bytes) (drop count bytes ++ it.rest)
+        ∙ ap (it.part ++◌) (sym (append_assoc (take count bytes) (drop count bytes) it.rest) ∙ ap (◌++ it.rest) (take-drop count bytes)));
+    }
