@@ -8,7 +8,7 @@ from Rattle.clock.specs use AsksClock, seconds
 from Rattle.driver.specs use
     Blocked, EndsBlocked, IsWaiting, Talk, Talks, Time, Timed, Wait, free, is_over, stamped
 from Rattle.server.specs.Calls use
-    Accepts, Binds, Closes, Failed, Listens, Opens, OpensEpoll, Reports, Reuses, Succeeded, Waits, WatchesClient, WatchesListener, most, slots
+    Accepts, Binds, Closes, Failed, Listens, Opens, OpensEpoll, Quickens, Reports, Reuses, Succeeded, Waits, WatchesClient, WatchesListener, most, slots
 from Rattle.server.specs.Talking use Rules
 from Rattle.std.specs.System.Io use Exchange
 from RattleIntegers.Integer use pos
@@ -23,9 +23,10 @@ from std.Path use ◌≡◌
 
 abbrev pub Bound : (address : List ℕ) (listener : ℕ) → List Exchange → Type 0
 Bound address listener calls =
-    (opening reusing binding : Exchange) × ([ opening, reusing, binding ] ≡ calls)
+    (opening reusing quickening binding : Exchange) × ([ opening, reusing, quickening, binding ] ≡ calls)
     × Opens opening × (opening.result ≡ pos listener)
-    × Reuses listener reusing × Succeeded reusing × Binds address listener binding × Succeeded binding
+    × Reuses listener reusing × Succeeded reusing × Quickens listener quickening × Succeeded quickening
+    × Binds address listener binding × Succeeded binding
 
 abbrev pub Listening : (address : List ℕ) (listener : ℕ) → List Exchange → Type 0
 Listening address listener calls =
@@ -43,9 +44,13 @@ pub data Preparing (address : List ℕ) : List Exchange → Type 0 where
   opens : (call : Exchange) → Opens call → Preparing address [ call ]
   reuses : (listener : ℕ) (opening call : Exchange)
       → Opens opening → opening.result ≡ pos listener → Reuses listener call → Preparing address [ opening, call ]
-  binds : (listener : ℕ) (opening reusing call : Exchange)
+  quickens : (listener : ℕ) (opening reusing call : Exchange)
       → Opens opening → opening.result ≡ pos listener → Reuses listener reusing → Succeeded reusing
-      → Binds address listener call → Preparing address [ opening, reusing, call ]
+      → Quickens listener call → Preparing address [ opening, reusing, call ]
+  binds : (listener : ℕ) (opening reusing quickening call : Exchange)
+      → Opens opening → opening.result ≡ pos listener → Reuses listener reusing → Succeeded reusing
+      → Quickens listener quickening → Succeeded quickening
+      → Binds address listener call → Preparing address [ opening, reusing, quickening, call ]
   listens : (listener : ℕ) (before : List Exchange) (call : Exchange)
       → Bound address listener before → Listens listener call → Preparing address (before ++ [ call ])
   creates : (listener : ℕ) (before : List Exchange) (call : Exchange)
@@ -57,7 +62,8 @@ pub data Preparing (address : List ℕ) : List Exchange → Type 0 where
 -- ---- 接続 1 本
 
 -- slot `number` で受け付けた接続の、閉じる直前までの記録と時刻。`client` は、この accept が返した file descriptor である。
--- **`talks` の中身は、どれも `client` への read か write で、`rule.allows` が許したもの。** `talk` は、その結果の履歴。
+-- **`talks` の中身は、どれも `client` への read か write か、この接続のために開いた file への処理で、`rule.allows` が許したもの。**
+-- `talk` は、その結果の履歴。
 -- `wait` は、いま待っているものと、待ち始めた時刻。
 pub record Visit (rule : Rules) (listener epoll number client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed) : Type 0 where
   pub at : Time

@@ -19,7 +19,7 @@ from Rattle.server.crate.proofs.Table use
 from Rattle.core.specs.Sequences.Array use Steps as StepsOf, indices
 from Rattle.server.crate.closures use serve-closure-1-FnMut-members
 from Rattle.server.specs.Calls use slots
-from Rattle.server.specs.Server use Bound, Preparing, Serving, Visit, accepting, adding, binds, creates, empty, gives_up, giving_up, listens, opens, reuses, watches
+from Rattle.server.specs.Server use Bound, Preparing, Serving, Visit, accepting, adding, binds, creates, empty, gives_up, giving_up, listens, opens, quickens, reuses, watches
 from Rattle.server.specs.Talking use Finishes, rule_of
 from Rattle.server.specs.Steps use Advanced, After, IsAny, IsOver, Matches, NoneOf, Remains, Sorts, Taken, Taking, Welcomed, state_of, wait_of
 from Rattle.server.types use Running
@@ -219,6 +219,16 @@ listen-setsockopt_reuseaddr-always known =
     let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
     own_steps λ _ it. subst (Preparing known.args.address) (extends one it.is_next) (reuses known.listener.result opening.call it.call opening.is_call.0 is_listener it.is_call.0)
 
+pub listen-setsockopt_nodelay-always {𝓁} : needs.listen-setsockopt_nodelay-always-goal {𝓁}
+listen-setsockopt_nodelay-always known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
+    let two = extends one reuse.is_next in
+    let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    own_steps λ _ it. subst (Preparing known.args.address) (extends two it.is_next) (quickens known.listener.result opening.call reuse.call it.call opening.is_call.0 is_listener reuse.is_call.0 reuse_ok it.is_call.0)
+
 pub listen-bind-always {𝓁} : needs.listen-bind-always-goal {𝓁}
 listen-bind-always known =
     let (opening, openinged) = known.socket-answer.ensures.io in
@@ -227,7 +237,10 @@ listen-bind-always known =
     let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
     let two = extends one reuse.is_next in
     let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
-    own_steps λ _ it. subst (Preparing known.args.address) (extends two it.is_next) (binds known.listener.result opening.call reuse.call it.call opening.is_call.0 is_listener reuse.is_call.0 reuse_ok it.is_call.0)
+    let (quick, quicked) = known.setsockopt_nodelay.ensures.io in
+    let three = extends two quick.is_next in
+    let quick_ok = succeeds (named "setsockopt_nodelay") quick.call refl quick.is_call.1 quicked.0 known.if-setsockopt_nodelay-lt0.is in
+    own_steps λ _ it. subst (Preparing known.args.address) (extends three it.is_next) (binds known.listener.result opening.call reuse.call quick.call it.call opening.is_call.0 is_listener reuse.is_call.0 reuse_ok quick.is_call.0 quick_ok it.is_call.0)
 
 pub listen-listen-always {𝓁} : needs.listen-listen-always-goal {𝓁}
 listen-listen-always known =
@@ -237,11 +250,14 @@ listen-listen-always known =
     let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
     let two = extends one reuse.is_next in
     let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    let (quick, quicked) = known.setsockopt_nodelay.ensures.io in
+    let three = extends two quick.is_next in
+    let quick_ok = succeeds (named "setsockopt_nodelay") quick.call refl quick.is_call.1 quicked.0 known.if-setsockopt_nodelay-lt0.is in
     let (bind, bound) = known.bind.ensures.io in
-    let three = extends two bind.is_next in
+    let four = extends three bind.is_next in
     let bind_ok = succeeds (named "bind") bind.call refl bind.is_call.1 bound.0 known.if-bind-lt0.is in
     let is_bound : Bound known.args.address known.listener.result known.bind.io =
-            (opening.call, reuse.call, bind.call, three, opening.is_call.0, is_listener, reuse.is_call.0, reuse_ok, bind.is_call.0, bind_ok) in
+            (opening.call, reuse.call, quick.call, bind.call, four, opening.is_call.0, is_listener, reuse.is_call.0, reuse_ok, quick.is_call.0, quick_ok, bind.is_call.0, bind_ok) in
     own_steps λ _ it. subst (Preparing known.args.address) it.is_next (listens known.listener.result known.bind.io it.call is_bound it.is_call.0)
 
 pub listen-returns {𝓁} : needs.listen-returns-goal {𝓁}
@@ -252,11 +268,14 @@ listen-returns known =
     let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
     let two = extends one reuse.is_next in
     let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    let (quick, quicked) = known.setsockopt_nodelay.ensures.io in
+    let three = extends two quick.is_next in
+    let quick_ok = succeeds (named "setsockopt_nodelay") quick.call refl quick.is_call.1 quicked.0 known.if-setsockopt_nodelay-lt0.is in
     let (bind, bound) = known.bind.ensures.io in
-    let three = extends two bind.is_next in
+    let four = extends three bind.is_next in
     let bind_ok = succeeds (named "bind") bind.call refl bind.is_call.1 bound.0 known.if-bind-lt0.is in
     let is_bound : Bound known.args.address known.listener.result known.bind.io =
-            (opening.call, reuse.call, bind.call, three, opening.is_call.0, is_listener, reuse.is_call.0, reuse_ok, bind.is_call.0, bind_ok) in
+            (opening.call, reuse.call, quick.call, bind.call, four, opening.is_call.0, is_listener, reuse.is_call.0, reuse_ok, quick.is_call.0, quick_ok, bind.is_call.0, bind_ok) in
     let (listen, listened) = known.listen.ensures.io in
     let listen_ok = succeeds (named "listen") listen.call refl listen.is_call.1 listened.0 known.if-listen-lt0.is in
     record { plain = tt; io = (known.bind.io, listen.call, listen.is_next, is_bound, listen.is_call.0, listen_ok) }

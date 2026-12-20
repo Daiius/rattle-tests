@@ -145,6 +145,10 @@ fn listen(address: [u8; 16]) -> Option<u32>
     if linux::setsockopt_reuseaddr(listener, 1, 2, Some(&[1, 0, 0, 0]), 4) < 0 {
         return None;
     }
+    // 小さい書き込みを、相手の ACK を待ってためこまない。accept した接続にも引き継がれる
+    if linux::setsockopt_nodelay(listener, 6, 1, Some(&[1, 0, 0, 0]), 4) < 0 {
+        return None;
+    }
     if linux::bind(listener, Some(&address), 16) < 0 {
         return None;
     }

@@ -30,6 +30,10 @@ Opens call = call.request ≡ request "socket" [ 2, 0x80801, 0 ] []
 abbrev pub Reuses : (listener : ℕ) → Exchange → Type 0
 Reuses listener call = call.request ≡ request "setsockopt_reuseaddr" [ listener, 1, 2, 1, 4 ] [ [ 1, 0, 0, 0 ] ]
 
+-- TCP_NODELAY を 1 にする。Linux では、accept した接続にも引き継がれる
+abbrev pub Quickens : (listener : ℕ) → Exchange → Type 0
+Quickens listener call = call.request ≡ request "setsockopt_nodelay" [ listener, 6, 1, 1, 4 ] [ [ 1, 0, 0, 0 ] ]
+
 -- `address` は、`sockaddr_in` の 16 byte
 abbrev pub Binds : (address : List ℕ) (listener : ℕ) → Exchange → Type 0
 Binds address listener call = call.request ≡ request "bind" [ listener, 1, 16 ] [ address ]
