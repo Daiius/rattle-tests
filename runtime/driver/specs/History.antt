@@ -1,30 +1,46 @@
 -- 接続 1 本の履歴。
 from Prim.Native.Nat use ℕ
-from std.Bool use Bool, false
+from Rattle.driver.types use Each, Limit, Total
+from std.Bool use Bool, false, true
 from std.List use List, []
 
--- async 側がいま頼んでいる処理。`limit` は、できるようになるまで待つ長さの上限（秒）
+-- 待つ長さの上限（秒）。`Each` は 1 回ごと。`Total` は、同じ向きの読み書きが続く間の全体
+abbrev pub seconds_of : Limit → ℕ
+seconds_of (Each it) = it
+seconds_of (Total it) = it
+
+-- async 側がいま頼んでいる処理
 pub data Order : Type 0 where
   nothing : Order
-  reading : (limit : ℕ) → Order
-  writing : (bytes : List ℕ) (limit : ℕ) → Order
+  reading : (limit : Limit) → Order
+  writing : (bytes : List ℕ) (limit : Limit) → Order
 
 abbrev pub limit_of : Order → ℕ
 limit_of nothing = 0
-limit_of (reading limit) = limit
-limit_of (writing _ limit) = limit
+limit_of (reading limit) = seconds_of limit
+limit_of (writing _ limit) = seconds_of limit
+
+abbrev pub is_reading : Order → Bool
+is_reading (reading _) = true
+is_reading _ = false
+
+abbrev pub is_total : Order → Bool
+is_total (reading (Total _)) = true
+is_total (writing _ (Total _)) = true
+is_total _ = false
 
 -- `stopped` は、最後に終わった処理が 1 byte も進まなかったか（切断か失敗か時間切れ）。待っているだけ（EAGAIN）なら、まだ終わっていない。
--- `late` は、最後に終わった処理が時間切れだったか。
+-- `late` は、最後に終わった処理が時間切れだったか。`wrote` は、それが書く処理だったか。
 pub record Talk : Type 0 where
   pub pending : Order
   pub received : List ℕ
   pub sent : List ℕ
   pub stopped : Bool
   pub late : Bool
+  pub wrote : Bool
 
 abbrev pub at_first : Talk
-at_first = record { pending = nothing; received = []; sent = []; stopped = false; late = false }
+at_first = record { pending = nothing; received = []; sent = []; stopped = false; late = false; wrote = false }
 
 -- 1 回に読み書きする大きさの上限
 abbrev pub chunk : ℕ

@@ -1,12 +1,12 @@
 -- 頼みごとの受け渡し。mailbox の状態と、両側の履歴の関係。
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.driver.specs.History use Allows, Order, Talk, chunk, nothing, reading, writing
-from Rattle.driver.specs.Timing use Time, Wait, free, waiting
+from Rattle.driver.specs.Timing use Time, Wait, free, ran, waiting
 from Rattle.driver.types use Answer, Asked, Done, Errand, Idle, Phase, Taken
 from RattleGenerated.Prelude use None, Option, Some
 from native.Bool use eqb
 from native.List use length, take
-from std.Bool use cond, false
+from std.Bool use Bool, cond, false, true
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
@@ -38,10 +38,10 @@ settled = asking nothing
 abbrev pub after : Order → Answer → Talk → Talk
 after nothing _ talk = talk
 after (reading _) it talk = record {
-  pending = nothing; received = talk.received ++ take it.count it.bytes; sent = talk.sent; stopped = eqb it.count 0; late = it.is_late;
+  pending = nothing; received = talk.received ++ take it.count it.bytes; sent = talk.sent; stopped = eqb it.count 0; late = it.is_late; wrote = false;
 }
 after (writing bytes _) it talk = record {
-  pending = nothing; received = talk.received; sent = talk.sent ++ take it.count bytes; stopped = eqb it.count 0; late = it.is_late;
+  pending = nothing; received = talk.received; sent = talk.sent ++ take it.count bytes; stopped = eqb it.count 0; late = it.is_late; wrote = true;
 }
 
 abbrev pub answered : Answer → Talk → Talk
@@ -75,10 +75,15 @@ abbrev pub Receives : Allows → Option Errand → (old new : Talk) → Type 0
 Receives _ None old new = new ≡ old
 Receives allows (Some it) old new = IsAllowed allows old it × (new ≡ asking (order_of it) old)
 
+-- 最後に終わった処理
+abbrev pub last_of : Option (Bool × Time) → Wait
+last_of (Some (was_reading, since)) = ran was_reading since
+last_of None = free
+
 -- 引き受けたものを待っているか
-abbrev pub wait_in : (held : Option Errand) (since : Option Time) → Wait
-wait_in (Some it) (Some since) = waiting (order_of it) since
-wait_in _ _ = free
+abbrev pub wait_in : (held : Option Errand) (since : Option Time) (last : Option (Bool × Time)) → Wait
+wait_in (Some it) (Some since) _ = waiting (order_of it) since
+wait_in _ _ last = last_of last
 
 -- 実行器が引き受けているもの
 abbrev pub Holds : Allows → Option Errand → Talk → Type 0

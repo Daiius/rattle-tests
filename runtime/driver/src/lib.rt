@@ -29,13 +29,22 @@ pub trait Rule {
 /// 1 回に読み書きする大きさの上限
 pub const SIZE: usize = 512;
 
-/// 頼みごと。`is_read` なら読む。そうでなければ `bytes` の先頭 `size` bytes を書く。待つのは `limit` 秒まで。
+/// 待つ長さの上限（秒）。
+#[derive(Clone, Copy)]
+pub enum Limit {
+    /// 読み書き 1 回ごとに計り直す
+    Each(u64),
+    /// 読む処理が続く間（または、書く処理が続く間）の全体。少しずつ進んでも、計り直さない
+    Total(u64),
+}
+
+/// 頼みごと。`is_read` なら読む。そうでなければ `bytes` の先頭 `size` bytes を書く。待つのは `limit` まで。
 #[derive(Clone, Copy)]
 pub struct Errand {
     pub is_read: bool,
     pub bytes: [u8; SIZE],
     pub size: usize,
-    pub limit: u64,
+    pub limit: Limit,
 }
 
 /// 返事。`count` は進んだ bytes 数で、失敗・切断・時間切れも 0 になる。読んだものは `bytes` の先頭にある。
@@ -94,15 +103,17 @@ pub struct Driver<R: Rule> {
     done: Share,
     /// 引き受けて、まだ終わっていないもの
     held: Option<Errand>,
-    /// それを待ち始めた時刻。まだ待っていなければ `None`。時計が読めなかったら `Some(None)`
+    /// それを計り始めた時刻。まだ待っていなければ `None`。時計が読めなかったら `Some(None)`
     since: Option<Option<u64>>,
+    /// 最後に終わったのが読む処理だったかと、その計り始めの時刻
+    last: Option<(bool, Option<u64>)>,
     ghost name: { done.name ≡ mailbox.first.done.name },
     ghost holds: { specs.Holds R-Rule.allows held (specs.talk_of done) },
 }
 
 impl<R: Rule> Model for Driver<R> {
     ghost Value = { specs.Seat };
-    ghost Driver = { λ mailbox done held since. record { id = (mailbox.first.told.name, mailbox.first.done.name); talk = specs.talk_of done; wait = specs.wait_in held since } };
+    ghost Driver = { λ mailbox done held since last. record { id = (mailbox.first.told.name, mailbox.first.done.name); talk = specs.talk_of done; wait = specs.wait_in held since last } };
 }
 
 /// 新しい接続のための 1 組を作る。
@@ -113,7 +124,7 @@ pub fn open<R: Rule>() -> (Stream<R>, Driver<R>)
 {
     let ((told, own_told), (done, own_done)) = (pair(), pair());
     let mailbox = Arc::new(KeyedMutex::new(Mailbox { phase: Phase::Idle, told, done, of: PhantomData }));
-    (Stream { mailbox: mailbox.clone(), told: own_told }, Driver { mailbox, done: own_done, held: None, since: None })
+    (Stream { mailbox: mailbox.clone(), told: own_told }, Driver { mailbox, done: own_done, held: None, since: None, last: None })
 }
 
 /// 履歴の両方の持ち分に、頼みごとを書き込む。
@@ -187,7 +198,7 @@ impl<R: Rule> Driver<R> {
     /// 頼みごとがあれば引き受ける。
     pub fn take(&mut self) -> bool
         requires { self.old.talk.pending ≡ specs.nothing }
-        ensures { (self.new.id ≡ self.old.id) × (specs.settled self.new.talk ≡ specs.settled self.old.talk) × (self.new.wait ≡ specs.free) }
+        ensures { (self.new.id ≡ self.old.id) × (specs.settled self.new.talk ≡ specs.settled self.old.talk) × (self.new.wait ≡ self.old.wait) }
     {
         let (mailbox, done) = (&*self.mailbox, &mut self.done);
         self.held = mailbox.with(move |state| -> Option<Errand>
@@ -209,9 +220,9 @@ impl<R: Rule> Driver<R> {
     }
 
     /// 引き受けた頼みごとの返事を置く。
-    fn post(&mut self, answer: Answer)
+    fn post(&mut self, answer: Answer, is_read: bool, since: Option<u64>)
         requires fits { specs.Fits self.old.talk.pending answer }
-        ensures { self.new ≡ record { id = self.old.id; talk = specs.answered answer self.old.talk; wait = specs.free } }
+        ensures { self.new ≡ record { id = self.old.id; talk = specs.answered answer self.old.talk; wait = specs.ran is_read since } }
     {
         let (mailbox, done) = (&*self.mailbox, &mut self.done);
         mailbox.with(move |state|
@@ -225,10 +236,11 @@ impl<R: Rule> Driver<R> {
         });
         self.held = None;
         self.since = None;
+        self.last = Some((is_read, since));
     }
 
     /// 引き受けたものがあれば、その system call を 1 回行う。今はできない（EAGAIN）なら `false` を返し、引き受けたままにする。
-    /// ただし、待ち始めてから `limit` 秒を超えていれば、打ち切って返事を置く。`now` は今の時刻（秒）。
+    /// ただし、`limit` を超えていれば、打ち切って返事を置く。`now` は今の時刻（秒）。
     pub fn work(&mut self, descriptor: u32, now: Option<u64>) -> bool
         always io { specs.Own (specs.Continuing R-Rule.allows descriptor now self.old io.old) io.log }
         ensures io { specs.Works R-Rule.allows descriptor now result self.old self.new io.old io.new }
@@ -236,19 +248,19 @@ impl<R: Rule> Driver<R> {
         let Some(errand) = self.held else {
             return true;
         };
+        let since = match self.since {
+            Some(since) => since,
+            None => begin(self.last, errand, now),
+        };
         let Some(answer) = perform(descriptor, errand) else {
-            let since = match self.since {
-                Some(since) => since,
-                None => now,
-            };
             if is_late(errand.limit, since, now) {
-                self.post(Answer { bytes: [0; SIZE], count: 0, is_late: true });
+                self.post(Answer { bytes: [0; SIZE], count: 0, is_late: true }, errand.is_read, since);
                 return true;
             }
             self.since = Some(since);
             return false;
         };
-        self.post(answer);
+        self.post(answer, errand.is_read, since);
         true
     }
 
@@ -266,10 +278,27 @@ impl<R: Rule> Driver<R> {
     }
 }
 
-/// 待ち始めてから `limit` 秒を超えたか。時計が読めなかったときも `true`。
-fn is_late(limit: u64, since: Option<u64>, now: Option<u64>) -> bool
-    ensures { result ≡ specs.is_late limit since now }
+/// まだ待っていない頼みごとの、計り始めの時刻。`Total` なら、直前に終わった同じ向きの処理から引き継ぐ。
+fn begin(last: Option<(bool, Option<u64>)>, errand: Errand, now: Option<u64>) -> Option<u64>
+    ensures { result ≡ specs.first (specs.last_of last) (specs.order_of errand) now }
 {
+    let Some((was_read, since)) = last else {
+        return now;
+    };
+    match errand.limit {
+        Limit::Each(_) => now,
+        Limit::Total(_) => if was_read == errand.is_read { since } else { now },
+    }
+}
+
+/// 計り始めてから `limit` を超えたか。時計が読めなかったときも `true`。
+fn is_late(limit: Limit, since: Option<u64>, now: Option<u64>) -> bool
+    ensures { result ≡ specs.is_late (specs.seconds_of limit) since now }
+{
+    let limit = match limit {
+        Limit::Each(limit) => limit,
+        Limit::Total(limit) => limit,
+    };
     let Some(since) = since else {
         return true;
     };
@@ -300,8 +329,8 @@ impl Future for Pause {
 }
 
 impl<R: Rule> Stream<R> {
-    /// 届くまで、`limit` 秒を上限に待って読む。`count` が 0 なら、相手が閉じたか、失敗したか、時間切れ（`is_late`）。
-    pub async fn read(&mut self, limit: u64) -> Answer
+    /// 届くまで、`limit` を上限に待って読む。`count` が 0 なら、相手が閉じたか、失敗したか、時間切れ（`is_late`）。
+    pub async fn read(&mut self, limit: Limit) -> Answer
         requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.reading limit) }
         requires idle { self.old.talk.pending ≡ specs.nothing }
         ensures at_most { result.count ≤ specs.chunk }
@@ -317,8 +346,8 @@ impl<R: Rule> Stream<R> {
         }
     }
 
-    /// 書けるようになるまで、`limit` 秒を上限に待って書く。先頭から `count` bytes 書けた。0 なら、失敗したか、時間切れ（`is_late`）。
-    pub async fn write(&mut self, bytes: &[u8], limit: u64) -> Answer
+    /// 書けるようになるまで、`limit` を上限に待って書く。先頭から `count` bytes 書けた。0 なら、失敗したか、時間切れ（`is_late`）。
+    pub async fn write(&mut self, bytes: &[u8], limit: Limit) -> Answer
         requires idle { self.old.talk.pending ≡ specs.nothing }
         requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.writing bytes.now limit) }
         requires size { (0 < length bytes.now) × (length bytes.now ≤ specs.chunk) }

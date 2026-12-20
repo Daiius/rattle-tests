@@ -30,7 +30,7 @@ in_turn (expires _ talk _ _ _ _ so_far _ _ _ _ _) =
     let it = in_turn so_far in
     record { past = it.past; input = it.input; said = it.said; part = it.part; before = it.before; received = it.received; sent = it.sent; is_response = it.is_response }
 in_turn (moves _ _ _ nothing _ _ _ _ never _ _) = absurd never
-in_turn (moves _ talk _ (reading _) _ call _ _ (_, past, input, received, before, _, _) _ _) = record {
+in_turn (moves _ talk _ (reading _) _ call _ _ (_, past, input, received, before, _, _, _) _ _) = record {
   past = past; input = input ++ bytes_read call; said = talk.sent; part = []; before = before;
   received = sym (append_assoc past input (bytes_read call)) ∙ ap (◌++ bytes_read call) received; sent = append-nil _; is_response = inl refl;
 }

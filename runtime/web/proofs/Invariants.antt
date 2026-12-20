@@ -8,6 +8,7 @@ from Rattle.web.contracts use receive-future-Hidden, send-future-Hidden
 from Rattle.web.specs.Talking use Dialogue
 from Rattle.web.specs.Steps use room
 from native.List use length, take
+from std.Bool use true
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
@@ -26,7 +27,8 @@ receive = record {
       (now.stream.old.talk.pending ≡ nothing) × (now.stream.old.id ≡ now.args.stream.old.id)
       × (now.stream.old.talk.sent ≡ now.args.stream.old.talk.sent)
       × (now.stream.old.talk.received ≡ now.args.stream.old.talk.received ++ take now.size now.place.old)
-      × (now.size ≤ room) × (length now.place.old ≡ room);
+      × (now.size ≤ room) × (length now.place.old ≡ room)
+      × (now.stream.old.talk.wrote ≡ true → now.size ≡ zero);
 }
 
 -- 応答の先頭 `start` bytes を送った

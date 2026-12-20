@@ -6,6 +6,7 @@
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.answers.specs use answer, blank_line, has_end, is_enough, is_exact, is_ready, limit, persists, too_large, respond
 from Rattle.driver.specs use Talk, reading
+from Rattle.driver.types use Limit
 from Rattle.request.specs use line, new_line, parse, stays_open
 from Rattle.request.specs.Lemmas.Meaning use longer
 from Rattle.request.specs.Lemmas.Tools use both, equal, front_is, inside
@@ -177,9 +178,9 @@ no_more shorter longer left left2 waiting it = go it.more it.are_whole it.contin
         absurd (nothing_left request (joined rest ++ left2) is (ap is_ready (sym (takes ∙ append_assoc request (joined rest) left2)) ∙ waiting))
 
 -- **次を読むときには、それまでに送ったものは、届いた byte 列だけで 1 つに決まっている。** 届き方（どこで途切れたか、何回に分かれたか）にはよらない。
-pub one_way : (talk talk2 : Talk) (limit limit2 : ℕ) → WebRule talk (reading limit) → WebRule talk2 (reading limit2)
+pub one_way : (talk talk2 : Talk) (limit limit2 : Limit) → WebRule talk (reading limit) → WebRule talk2 (reading limit2)
     → talk.received ≡ talk2.received → talk.sent ≡ talk2.sent
-one_way talk talk2 _ _ (_, past, input, received, before, waiting, _) (_, past2, input2, received2, before2, waiting2, _) same =
+one_way talk talk2 _ _ (_, past, input, received, before, waiting, _, _) (_, past2, input2, received2, before2, waiting2, _, _) same =
     let it = listed before in
     let it2 = listed before2 in
     let all = ap (◌++ input) it.received_is ∙ received ∙ same ∙ sym received2 ∙ ap (◌++ input2) (sym it2.received_is) in

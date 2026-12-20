@@ -3,6 +3,7 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
 from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
+from Rattle.driver.types use Each, Limit, Total
 from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -37,15 +38,24 @@ abbrev pub bytes_in : Model → List ℕ
 bytes_in (number _) = []
 bytes_in (pair x rest) = number_of x ∷ bytes_in rest
 
+abbrev pub limit_model : Limit → Model
+limit_model (Each it) = pair (number zero) (number it)
+limit_model (Total it) = pair (number (suc zero)) (number it)
+
+abbrev pub limit_in : Model → Limit
+limit_in (pair (number (suc _)) it) = Total (number_of it)
+limit_in (pair _ it) = Each (number_of it)
+limit_in (number _) = Each zero
+
 abbrev pub order_model : Order → Model
 order_model nothing = number zero
-order_model (reading limit) = number (suc limit)
-order_model (writing bytes limit) = pair (number limit) (bytes_model bytes)
+order_model (reading limit) = pair (number zero) (limit_model limit)
+order_model (writing bytes limit) = pair (number (suc zero)) (pair (limit_model limit) (bytes_model bytes))
 
 abbrev pub order_in : Model → Order
-order_in (number zero) = nothing
-order_in (number (suc limit)) = reading limit
-order_in (pair limit bytes) = writing (bytes_in bytes) (number_of limit)
+order_in (number _) = nothing
+order_in (pair (number (suc _)) it) = writing (bytes_in (right_of it)) (limit_in (left_of it))
+order_in (pair _ limit) = reading (limit_in limit)
 
 abbrev pub bit_model : Bool → Model
 bit_model true = number (suc zero)
@@ -56,7 +66,7 @@ bit_in (number (suc _)) = true
 bit_in _ = false
 
 abbrev pub talk_model : Talk → Model
-talk_model it = pair (pair (order_model it.pending) (pair (bit_model it.stopped) (bit_model it.late))) (pair (bytes_model it.received) (bytes_model it.sent))
+talk_model it = pair (pair (order_model it.pending) (pair (bit_model it.stopped) (pair (bit_model it.late) (bit_model it.wrote)))) (pair (bytes_model it.received) (bytes_model it.sent))
 
 abbrev pub talk_in : Model → Talk
 talk_in m = record {
@@ -64,7 +74,8 @@ talk_in m = record {
   received = bytes_in (left_of (right_of m));
   sent = bytes_in (right_of (right_of m));
   stopped = bit_in (left_of (right_of (left_of m)));
-  late = bit_in (right_of (right_of (left_of m)));
+  late = bit_in (left_of (right_of (right_of (left_of m))));
+  wrote = bit_in (right_of (right_of (right_of (left_of m))));
 }
 
 abbrev pub talk_of : Owned → Talk

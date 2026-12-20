@@ -113,7 +113,7 @@ impl-Running-R-F-advance-loop-used-preserved generics known =
         subst (λ id. (last : _) (stream : _) → generics.F-Future.reaches start last (Poll.Ready stream) → Finishes generics.R-Rule.ends id stream) (sym (taken.0 ∙ same)) promises),
       (adds_up {a = known.args.self.driver} {b = known.loop-used.driver} {c = known.borrow-take.new} so_far more next
         (λ calls so_far. transport (λ i. Talks generics.R-Rule.allows known.args.self.descriptor (calls ++ stamped known.args.now more) (sym taken.1 i)
-            (((idle known.if-not-work.is).1 ∙ sym taken.2) i)) (how calls so_far)),
+            (sym taken.2 i)) (how calls so_far)),
         (let few : length (so_far.0 ++ more) ≤ known.loop-used.used + 1 = omega only (longer so_far.0 more, used, once) in
           let next_used : known.loop-used.used + 1 ≡ (known.loop-used.used + 1) % address_space known.target = grind known in
           subst (length (so_far.0 ++ more) ≤◌) next_used few)))

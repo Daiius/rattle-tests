@@ -1,10 +1,10 @@
 -- 時刻の扱い。時計は秒単位で、読めなかったときは `none`。
 from Prim.Native.Nat use ℕ, ◌-◌
-from Rattle.driver.specs.History use Order, limit_of
+from Rattle.driver.specs.History use Order, is_reading, is_total, limit_of
 from Rattle.std.specs.System.Io use Exchange
 from RattleGenerated.Prelude use ⊤
 from native.Bool use ltb
-from std.Bool use Bool, false, true
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
@@ -17,23 +17,31 @@ abbrev pub is_late : (limit : ℕ) (since now : Time) → Bool
 is_late limit (some since) (some now) = ltb limit (now - since)
 is_late _ _ _ = true
 
--- 待っているもの。`since` は、その処理で最初に「今はできない」と言われた時刻
+abbrev pub both_same : Bool → Bool → Bool
+both_same true it = it
+both_same false it = cond it false true
+
+-- 待っているもの。`since` は、待つ長さを計り始めた時刻
+--   free  まだ何もしていない
+--   ran   待っていない。最後に終わったのが読む処理か（`was_reading`）と、その計り始め
 pub data Wait : Type 0 where
   free : Wait
+  ran : (was_reading : Bool) (since : Time) → Wait
   waiting : (order : Order) (since : Time) → Wait
 
 abbrev pub IsWaiting : Wait → Type 0
-IsWaiting free = ⊥
 IsWaiting (waiting _ _) = ⊤
+IsWaiting _ = ⊥
 
--- まだ待っていなければ、今が待ち始め
-abbrev pub first : Wait → (now : Time) → Time
-first free now = now
-first (waiting _ since) _ = since
+-- 計り始め。まだ待っていなければ、今。**ただし `Total` なら、直前に終わった同じ向きの処理から引き継ぐ。**
+abbrev pub first : Wait → Order → (now : Time) → Time
+first free _ now = now
+first (ran was_reading since) order now = cond (is_total order && both_same was_reading (is_reading order)) since now
+first (waiting _ since) _ _ = since
 
 abbrev pub is_over : Wait → (now : Time) → Bool
-is_over free _ = false
 is_over (waiting order since) now = is_late (limit_of order) since now
+is_over _ _ = false
 
 -- 時刻の印を付けた system call
 abbrev pub Timed : Type 0

@@ -88,16 +88,14 @@ mod _ {rule : Rules} {listener epoll number client : ℕ} {at : Time} where
       → Underway rule listener epoll number (whole ++ stamped at (more ++ [ close ]))
   still_closing {more = more} {whole = whole} close (new, how, stopped, _, is_free) closes_it it =
       subst (Underway rule listener epoll number) (onto whole at more [ close ])
-        (closing at client (settled new.talk) (whole ++ stamped at more) close
-          (subst (λ wait. Visit rule listener epoll number client (settled new.talk) wait (whole ++ stamped at more)) is_free (grows more it how)) stopped closes_it)
+        (closing at client (settled new.talk) new.wait (whole ++ stamped at more) close (grows more it how) is_free stopped closes_it)
 
   pub ends : {is_paused : Bool} {old : Seat} {more : List Exchange} {whole : List Timed} (close : Exchange)
       → Advanced rule client at old is_paused None more → Closes client close → Visit rule listener epoll number client (settled old.talk) old.wait whole
       → Turned rule listener epoll number (whole ++ stamped at (more ++ [ close ])) [] calm free
   ends {more = more} {whole = whole} close (new, how, stopped, _, is_free) closes_it it =
       subst (λ calls. Turned rule listener epoll number calls [] calm free) (onto whole at more [ close ])
-        (closes at client (settled new.talk) (whole ++ stamped at more) close
-          (subst (λ wait. Visit rule listener epoll number client (settled new.talk) wait (whole ++ stamped at more)) is_free (grows more it how)) stopped closes_it)
+        (closes at client (settled new.talk) new.wait (whole ++ stamped at more) close (grows more it how) is_free stopped closes_it)
 
   -- 待ちになったか、譲った
   pub rests : {old : Seat} {talk : Talk} {wait : Wait} {same : ℕ} {more : List Exchange} {whole : List Timed} (is_paused : Bool)

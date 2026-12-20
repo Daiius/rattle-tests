@@ -6,11 +6,11 @@
 
 #![targets("x86_64-linux")]
 
-use driver::{Rule, Stream};
+use driver::{Limit, Rule, Stream};
 use server::serve;
 
 /// 読めるようになるまで、または書けるようになるまで、待つ長さの上限（秒）
-const LIMIT: u64 = 10;
+const LIMIT: Limit = Limit::Each(10);
 
 /// AF_INET、ポート 18083、127.0.0.1
 const ADDRESS: [u8; 16] = [2, 0, 70, 163, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];

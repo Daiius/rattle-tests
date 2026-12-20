@@ -4,6 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Boundaries
 pub mod Meaning
 pub mod Pieces
+pub mod Timing
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web.crate.needs as needs
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -151,21 +152,22 @@ converse-loop-stream-preserved known =
 
 pub receive-loop-size-init {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-loop-size-init-goal {𝓁}
-receive-loop-size-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, known.requires.room)
+receive-loop-size-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, known.requires.room, λ _. refl)
 
 pub receive-read-requires-clause-allowed {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-read-requires-clause-allowed-goal {𝓁}
 receive-read-requires-clause-allowed known =
-    let (_, _, sent, received, few, all) = known.loop-size.invariant in
+    let (_, _, sent, received, few, all, anew) = known.loop-size.invariant in
     let input = take known.loop-size.size known.loop-size.place in
     (refl, known.args.stream.old.talk.received, input, sym received, subst (Dialogue known.args.stream.old.talk.received) (sym sent) known.requires.before,
       ap is_ready (sym known.split_at.ensures.front) ∙ sym known.is_ready.ensures.value ∙ known.if-not-is_ready.is,
-      omega only (length_take_is known.loop-size.size known.loop-size.place (omega only (few, all)), known.if-size-lt4096.is))
+      omega only (length_take_is known.loop-size.size known.loop-size.place (omega only (few, all)), known.if-size-lt4096.is),
+      λ is. ap (λ n. take n known.loop-size.place) (anew is))
 
 pub receive-returns-then-count-eq0 {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-returns-then-count-eq0-goal {𝓁}
 receive-returns-then-count-eq0 known =
-    let (_, same, sent, received, few, all) = known.loop-size.invariant in
+    let (_, same, sent, received, few, all, _) = known.loop-size.invariant in
     let now = known.await-answer.ensures.lower in
     let stream = known.end-stream in
     let talk = ap (λ (it : _). it.talk) stream ∙ now.talk in
@@ -191,7 +193,7 @@ receive-returns-then-count-eq0 known =
 pub receive-loop-size-preserved {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-loop-size-preserved-goal {𝓁}
 receive-loop-size-preserved known =
-    let (_, same, sent, received, few, all) = known.loop-size.invariant in
+    let (_, same, sent, received, few, all, _) = known.loop-size.invariant in
     let now = known.await-answer.ensures.lower in
     let size = known.loop-size.size in
     let count = known.await-answer.result.count in
@@ -206,7 +208,7 @@ receive-loop-size-preserved known =
       ap (λ (it : Talk). it.received) now.talk ∙ ap (◌++ take count bytes) received
         ∙ append_assoc known.args.stream.old.talk.received (take size known.loop-size.place) (take count bytes)
         ∙ ap (known.args.stream.old.talk.received ++◌) (sym after),
-      omega only (known.size.is, known.if-size-lt4096.is, now.at_most), kept ∙ all)
+      omega only (known.size.is, known.if-size-lt4096.is, now.at_most), kept ∙ all, λ is. absurd (cc only (sym (ap (λ (it : Talk). it.wrote) now.talk) ∙ is)))
 
 -- ---- send
 

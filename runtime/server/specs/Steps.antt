@@ -47,7 +47,7 @@ Watched address listener (Some epoll) calls = Watching address listener epoll ca
 -- 進めた結果。`None` なら終わった。`Some` なら、最後の system call が EAGAIN で待っているか、上限まで進めて譲ったか
 abbrev pub Advanced : (rule : Rules) → (descriptor : ℕ) (at : Time) (old : Seat) (is_paused : Bool) → State → List Exchange → Type 0
 Advanced rule descriptor at old is_paused None more =
-    (new : Seat) × Continues rule.allows descriptor at old new more × rule.ends (settled new.talk) × (is_paused ≡ false) × (new.wait ≡ free)
+    (new : Seat) × Continues rule.allows descriptor at old new more × rule.ends (settled new.talk) × (is_paused ≡ false) × (IsWaiting new.wait → ⊥)
 Advanced rule descriptor at old is_paused (Some (same, talk, wait)) more =
     (same ≡ descriptor) × Continues rule.allows descriptor at old (record { id = old.id; talk = talk; wait = wait }) more
     × (is_paused ≡ false → EndsBlocked more × IsWaiting wait)

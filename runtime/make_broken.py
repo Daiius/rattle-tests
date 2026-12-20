@@ -37,6 +37,9 @@ DRIVER = {
     "cuts_early": ("頼まれた長さより早く、1 秒を超えたところで打ち切る。", [("now - since > limit", "now - since > 1")]),
     "never_late": ("時間切れになっても、そのことを認めない。いつまでも待つ。", [("now >= since && now - since > limit", "false")]),
     "restarts_clock": ("やり直すたびに、待ち始めた時刻を今に戻す。時間切れにならない。", [("            self.since = Some(since);", "            self.since = Some(now);")]),
+    "forgets_start": ("全体の長さを頼まれたのに、進むたびに計り直す。", [("if was_read == errand.is_read { since } else { now }", "if was_read == errand.is_read { now } else { now }")]),
+    "carries_over": ("読む処理の計り始めを、書く処理にも引き継ぐ。受信に 9 秒かかると、応答には 1 秒しか残らない。",
+                     [("if was_read == errand.is_read { since } else { now }", "if was_read == errand.is_read { since } else { since }")]),
     "hides_late": ("時間切れで打ち切ったのに、そうではないと返事をする。", [("count: 0, is_late: true", "count: 0, is_late: false")]),
 }
 # 複数の接続を進める部分
@@ -65,7 +68,7 @@ ECHO = {
     "reads_ahead": ("受け取ったものを返さずに、次を読む。", [("        let answer = stream.read(LIMIT).await;", "        stream.read(LIMIT).await;\n        let answer = stream.read(LIMIT).await;")]),
     "hangs_up": ("1 回返しただけで、相手が続けて送るかもしれないのに閉じる。",
                  [("            start += count;\n        }\n", "            start += count;\n        }\n        return stream;\n")]),
-    "waits_long": ("決めた 10 秒ではなく、1 時間まで待つ。", [("const LIMIT: u64 = 10;", "const LIMIT: u64 = 3600;")]),
+    "waits_long": ("決めた 10 秒ではなく、1 時間まで待つ。", [("Limit::Each(10)", "Limit::Each(3600)")]),
 }
 WEB = {
     "impatient": ("リクエストがそろう前に応答する。", [("while size < MOST && !is_ready(place.split_at(size).0)", "while size < 1 && !is_ready(place.split_at(size).0)")]),
@@ -80,7 +83,8 @@ WEB = {
     "pretends_whole": ("相手が途中で閉じたのに、リクエストがそろったことにして応答する。",
                        [("{ Received::Late } else { Received::Gone }", "{ Received::Late } else { Received::Whole(size) }")]),
     "hangs_up": ("続けると伝えたら閉じ、閉じると伝えたら続ける。", [("if !is_sent || !stays {", "if !is_sent || stays {")]),
-    "waits_long": ("決めた 10 秒ではなく、1 時間まで待つ。", [("const LIMIT: u64 = 10;", "const LIMIT: u64 = 3600;")]),
+    "waits_long": ("決めた 10 秒ではなく、1 時間まで待つ。", [("Limit::Total(10)", "Limit::Total(3600)")]),
+    "drips": ("1 回の読み書きごとに 10 秒を計り直す。9 秒に 1 byte ずつ送る相手を、いつまでも切れない。", [("Limit::Total(10)", "Limit::Each(10)")]),
 }
 
 

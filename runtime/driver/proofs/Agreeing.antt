@@ -3,7 +3,8 @@ from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use IsAlgebra, IsValid, MaySplit, composed, invalid
 from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
 from Rattle.driver.specs.Sharing use
-    bit_in, bit_model, bytes_in, bytes_model, compose, composition, half, order_in, order_model, same, talk_in, talk_model, whole
+    bit_in, bit_model, bytes_in, bytes_model, compose, composition, half, limit_in, limit_model, order_in, order_model, same, talk_in, talk_model, whole
+from Rattle.driver.types use Each, Limit, Total
 from RattleOwnership.Model use Model, number, pair, right_of
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -113,10 +114,14 @@ bytes_back : (bytes : List ℕ) → bytes_in (bytes_model bytes) ≡ bytes
 bytes_back [] = refl
 bytes_back (x ∷ rest) = ap (x ∷◌) (bytes_back rest)
 
+limit_back : (it : Limit) → limit_in (limit_model it) ≡ it
+limit_back (Each _) = refl
+limit_back (Total _) = refl
+
 order_back : (it : Order) → order_in (order_model it) ≡ it
 order_back nothing = refl
-order_back (reading _) = refl
-order_back (writing bytes limit) = ap (λ it. writing it limit) (bytes_back bytes)
+order_back (reading limit) = ap reading (limit_back limit)
+order_back (writing bytes limit) = λ i. writing (bytes_back bytes i) (limit_back limit i)
 
 bit_back : (it : Bool) → bit_in (bit_model it) ≡ it
 bit_back true = refl
@@ -129,4 +134,5 @@ talk_back it i = record {
   sent = bytes_back it.sent i;
   stopped = bit_back it.stopped i;
   late = bit_back it.late i;
+  wrote = bit_back it.wrote i;
 }

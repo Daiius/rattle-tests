@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""web server を起動して、外から確かめる（約 15 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/web/web"""
+"""web server を起動して、外から確かめる（約 20 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/web/web"""
 import pathlib, socket, statistics, subprocess, sys, threading, time
 
 PORT = 18084
@@ -100,7 +100,30 @@ def speed():
     print(f"   1 往復: 中央値 {statistics.median(times) * 1e6:.1f} μs、99% は {sorted(times)[4950] * 1e6:.0f} μs 以下")
 
 
+def drip(it, text, out, name):
+    """1 秒に 1 byte ずつ送る。閉じられるまでの秒数と、届いたものを残す"""
+    start, got = time.time(), b""
+    it.settimeout(1)
+    for byte in text:
+        try:
+            it.sendall(bytes([byte]))
+            more = it.recv(4096)
+            got += more
+            if not more:
+                break
+        except TimeoutError:
+            pass
+        except OSError:
+            break
+    out[name] = (time.time() - start, got)
+
+
 def late():
+    # 少しずつ送り続ける相手。1 回ごとに計り直していると、いつまでも切れない
+    dripped, again = {}, connect()
+    ask(again, GET)
+    slow = [threading.Thread(target=drip, args=(it, GET[:20], dripped, name)) for name, it in [("最初から", connect()), ("1 回応答したあと", again)]]
+    [t.start() for t in slow]
     start = time.time()
     kinds = {"何も送らない": b"", "途中まで送る": GET[:20], "1 回応答したあと黙る": GET}
     open_ = {name: connect() for name in kinds}
@@ -112,6 +135,9 @@ def late():
     check(9.5 < spent < 12.5, f"時間切れで閉じるまで {spent:.1f} 秒")
     check(got["何も送らない"] == b"" and got["1 回応答したあと黙る"] == b"", "待っているだけの接続は、黙って閉じる")
     check(got["途中まで送る"].startswith(b"HTTP/1.1 408"), "途中まで送って止まった接続には 408")
+    [t.join() for t in slow]
+    for name, (spent, got) in dripped.items():
+        check(9.5 < spent < 13.5 and got.startswith(b"HTTP/1.1 408"), f"{name}、1 秒に 1 byte ずつ送り続けても、{spent:.1f} 秒で切る: {got[:20]!r}")
     check(ask(connect(), GET).startswith(b"HTTP/1.1 200"), "そのあとも応答する")
 
 

@@ -1,0 +1,141 @@
+-- **リクエスト 1 つを受信し始めてから、10 秒を超えて待つことはない。** 少しずつ送ってくる相手にも、計り直さない。
+-- `Talks WebRule` から言えることなので、どの接続にも当てはまる。
+from Prim.Native.Nat use ℕ
+from Rattle.driver.specs.Calls use Keeps
+from Rattle.driver.types use Limit
+from Rattle.driver.specs use
+    Talk, Talks, Time, Timed, Wait, begins, expires, first, free, is_late, moves,
+    nothing, ran, reading, seconds_of, waiting, waits, writing
+from Rattle.std.specs.System.Io use Exchange, bytes_read
+from Rattle.web.specs.Talking use Dialogue, WebRule, time_limit
+from RattleGenerated.Prelude use ⊤
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 時刻 `since` に受信を始めて、まだ続けている。`before` は、それより前の system call の全部。
+-- **そのときは、届いていたリクエストに全部応答し終えていて、今のリクエストは 1 byte も読んでいなかった。**
+pub record Receiving (client : ℕ) (since : Time) (calls : List Timed) (talk : Talk) : Type 0 where
+  pub before : List Timed
+  pub start : Exchange
+  pub after : List Timed
+  pub splits : before ++ ((since, start) ∷ after) ≡ calls
+  pub then : Talk
+  pub waited : Wait
+  pub up_to_then : Talks WebRule client before then waited
+  pub is_done : Dialogue then.received then.sent
+  pub input : List ℕ
+  pub received : then.received ++ input ≡ talk.received
+  pub sent : then.sent ≡ talk.sent
+
+abbrev pub Began : (client : ℕ) → Wait → List Timed → Talk → Type 0
+Began client (waiting (reading _) since) calls talk = Receiving client since calls talk
+Began client (ran true since) calls talk = Receiving client since calls talk
+Began _ _ _ _ = ⊤
+
+-- まだ何もしていないか、最後に書いたなら、次に読むのは新しいリクエストの始まりである
+abbrev Anew : Wait → Talk → Type 0
+Anew free talk = talk.received ≡ []
+Anew (ran false _) talk = talk.wrote ≡ true
+Anew _ _ = ⊤
+
+anew : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait → Anew wait talk
+anew begins = refl
+anew (waits _ _ _ _ _ _ _ _ _ _ _ _) = tt
+anew (expires _ _ _ nothing _ _ _ _ never _ _ _) = absurd never
+anew (expires _ _ _ (reading _) _ _ _ _ _ _ _ _) = tt
+anew (expires _ _ _ (writing _ _) _ _ _ _ _ _ _ _) = refl
+anew (moves _ _ _ nothing _ _ _ _ never _ _) = absurd never
+anew (moves _ _ _ (reading _) _ _ _ _ _ _ _) = tt
+anew (moves _ _ _ (writing _ _) _ _ _ _ _ _ _) = refl
+
+-- ここから受信を始める
+starts : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} (limit : Limit) (now : Time) (call : Exchange)
+    → Talks WebRule client calls talk wait → WebRule talk (reading limit) → (talk.received ≡ [] ⊎ (talk.wrote ≡ true))
+    → Receiving client now (calls ++ [ (now, call) ]) talk
+starts {calls = calls} {talk = talk} {wait = wait} limit now call so_far (_, past, input, received, done, _, _, after_write) why = record {
+  before = calls; start = call; after = []; splits = refl; then = talk; waited = wait; up_to_then = so_far;
+  is_done = subst (λ it. Dialogue it talk.sent) (sym (append-nil past) ∙ ap (past ++◌) (sym none) ∙ received) done;
+  input = []; received = append-nil _; sent = refl;
+}
+  where
+    ends_empty : (a b : List ℕ) → a ++ b ≡ [] → b ≡ []
+    ends_empty [] _ is = is
+    ends_empty (_ ∷ _) _ is = absurd (cc only is)
+    none : input ≡ []
+    none = elim why [ inl is ↦ ends_empty past input (received ∙ is) | inr is ↦ after_write is ]
+
+-- 続けて読む
+keeps_on : {client : ℕ} {since : Time} {calls : List Timed} {talk : Talk} (now : Time) (call : Exchange) → Receiving client since calls talk
+    → Receiving client since (calls ++ [ (now, call) ]) talk
+keeps_on {since = since} now call it = record {
+  before = it.before; start = it.start; after = it.after ++ [ (now, call) ];
+  splits = sym (append_assoc it.before ((since, it.start) ∷ it.after) [ (now, call) ]) ∙ ap (◌++ [ (now, call) ]) it.splits;
+  then = it.then; waited = it.waited; up_to_then = it.up_to_then; is_done = it.is_done; input = it.input; received = it.received; sent = it.sent;
+}
+
+-- 読もうとしたところまで
+reads_at : {client : ℕ} {calls : List Timed} {talk : Talk} (wait : Wait) (limit : Limit) (now : Time) (call : Exchange)
+    → Talks WebRule client calls talk wait → Keeps wait (reading limit) → WebRule talk (reading limit) → Began client wait calls talk
+    → Receiving client (first wait (reading limit) now) (calls ++ [ (now, call) ]) talk
+reads_at free limit now call so_far _ allowed _ = starts limit now call so_far allowed (inl (anew so_far))
+reads_at {client} {calls} {talk} (ran false since) limit now call so_far _ allowed _ =
+    subst (λ at. Receiving client at (calls ++ [ (now, call) ]) talk) (sym (ap (λ limit. first (ran false since) (reading limit) now) allowed.0))
+      (starts limit now call so_far allowed (inr (anew so_far)))
+reads_at {client} {calls} {talk} (ran true since) limit now call _ _ allowed began =
+    subst (λ at. Receiving client at (calls ++ [ (now, call) ]) talk) (sym (ap (λ limit. first (ran true since) (reading limit) now) allowed.0))
+      (keeps_on now call began)
+reads_at (waiting (reading _) _) _ now call _ _ _ began = keeps_on now call began
+reads_at (waiting nothing _) _ _ _ _ never _ _ = absurd (cc only never)
+reads_at (waiting (writing _ _) _) _ _ _ _ never _ _ = absurd (cc only never)
+
+-- **受信を続けている間、計り始めの時刻は、そのリクエストを最初に読もうとした時刻のままである。**
+pub receiving : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait → Began client wait calls talk
+receiving begins = tt
+receiving (waits _ _ _ nothing _ _ _ _ never _ _ _) = absurd never
+receiving (waits _ _ _ (writing _ _) _ _ _ _ _ _ _ _) = tt
+receiving (waits _ _ wait (reading limit) now call so_far keeps allowed _ _ _) = reads_at wait limit now call so_far keeps allowed (receiving so_far)
+receiving (expires _ _ _ nothing _ _ _ _ never _ _ _) = absurd never
+receiving (expires _ _ _ (writing _ _) _ _ _ _ _ _ _ _) = tt
+receiving (expires _ talk wait (reading limit) now call so_far keeps allowed _ _ _) =
+    let it = reads_at wait limit now call so_far keeps allowed (receiving so_far) in
+    record {
+      before = it.before; start = it.start; after = it.after; splits = it.splits; then = it.then; waited = it.waited;
+      up_to_then = it.up_to_then; is_done = it.is_done; input = it.input; received = it.received; sent = it.sent;
+    }
+receiving (moves _ _ _ nothing _ _ _ _ never _ _) = absurd never
+receiving (moves _ _ _ (writing _ _) _ _ _ _ _ _ _) = tt
+receiving (moves _ talk wait (reading limit) now call so_far keeps allowed _ _) =
+    let it = reads_at wait limit now call so_far keeps allowed (receiving so_far) in
+    record {
+      before = it.before; start = it.start; after = it.after; splits = it.splits; then = it.then; waited = it.waited;
+      up_to_then = it.up_to_then; is_done = it.is_done; input = it.input ++ bytes_read call;
+      received = sym (append_assoc it.then.received it.input (bytes_read call)) ∙ ap (◌++ bytes_read call) it.received; sent = it.sent;
+    }
+
+-- 最後の system call の時刻が、`since` から 10 秒以内である
+abbrev pub InTime : (since : Time) → List Timed → Type 0
+InTime since calls =
+    (earlier : List Timed) × (now : Time) × (last : Exchange) × (earlier ++ [ (now, last) ] ≡ calls)
+    × (is_late (seconds_of time_limit) since now ≡ false)
+
+-- **待っているなら、まだ 10 秒を超えていない。** 超えていれば、待たずに打ち切っている。
+pub in_time : {client : ℕ} {calls : List Timed} {talk : Talk} {limit : Limit} {since : Time}
+    → Talks WebRule client calls talk (waiting (reading limit) since) → Receiving client since calls talk × InTime since calls
+in_time {client} {calls} {talk} {limit} {since} it = (receiving it, go it refl)
+  where
+    go : {wait : Wait} {calls : List Timed} {talk : Talk} → Talks WebRule client calls talk wait → wait ≡ waiting (reading limit) since → InTime since calls
+    go begins never = absurd (cc only never)
+    go (moves _ _ _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+    go (expires _ _ _ _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+    go (waits _ _ _ nothing _ _ _ _ never _ _ _) _ = absurd never
+    go (waits _ _ _ (writing _ _) _ _ _ _ _ _ _ _) never = absurd (cc only never)
+    go (waits calls _ wait (reading limit) now call _ _ allowed _ _ early) same =
+        (calls, now, call, refl,
+          ap (λ limit. is_late (seconds_of limit) since now) (sym allowed.0)
+          ∙ ap (λ wait. is_late (seconds_of limit) (since_of wait) now) (sym same) ∙ early)
+      where
+        since_of : Wait → Time
+        since_of (waiting _ since) = since
+        since_of _ = now

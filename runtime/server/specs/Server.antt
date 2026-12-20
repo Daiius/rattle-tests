@@ -92,8 +92,8 @@ pub data Underway (rule : Rules) (listener epoll number : ℕ) : (whole : List T
       → Underway rule listener epoll number (stamped at [ accept, add, close ])
   talking : (client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed)
       → Visit rule listener epoll number client talk wait calls → Underway rule listener epoll number calls
-  closing : (at : Time) (client : ℕ) (talk : Talk) (calls : List Timed) (close : Exchange)
-      → Visit rule listener epoll number client talk free calls → rule.ends talk → Closes client close
+  closing : (at : Time) (client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed) (close : Exchange)
+      → Visit rule listener epoll number client talk wait calls → (IsWaiting wait → ⊥) → rule.ends talk → Closes client close
       → Underway rule listener epoll number (calls ++ [ (at, close) ])
 
 -- slot ごとの印。
@@ -117,8 +117,8 @@ pub data Turned (rule : Rules) (listener epoll number : ℕ) : (whole left : Lis
       → Visit rule listener epoll number client talk wait calls → Turned rule listener epoll number calls calls paused wait
   gives_up : (at : Time) (client : ℕ) (accept add close : Exchange) → GivesUp listener epoll number client accept add → Closes client close
       → Turned rule listener epoll number (stamped at [ accept, add, close ]) [] calm free
-  closes : (at : Time) (client : ℕ) (talk : Talk) (calls : List Timed) (close : Exchange)
-      → Visit rule listener epoll number client talk free calls → rule.ends talk → Closes client close
+  closes : (at : Time) (client : ℕ) (talk : Talk) (wait : Wait) (calls : List Timed) (close : Exchange)
+      → Visit rule listener epoll number client talk wait calls → (IsWaiting wait → ⊥) → rule.ends talk → Closes client close
       → Turned rule listener epoll number (calls ++ [ (at, close) ]) [] calm free
 
 -- ---- server 全体
@@ -137,7 +137,7 @@ abbrev pub Hears : Exchange → (before after : List Mark) → Type 0
 Hears call before after =
     (number : ℕ) → number < slots → Reports call number ⊎ (get_or before number calm ≡ paused) → get_or after number calm ≡ owed
 
--- 時計を読んだあとの印。**待ち始めてから 10 秒を超えた slot は、知らせがなくても番を待つ。** 前からの印も消えない。
+-- 時計を読んだあとの印。**時間切れの slot は、知らせがなくても番を待つ。** 前からの印も消えない。
 abbrev pub Urges : (at : Time) (waits : List Wait) (before after : List Mark) → Type 0
 Urges at waits before after =
     (number : ℕ) → number < slots

@@ -10,10 +10,10 @@ pub mod Timing
 pub mod Sharing
 pub mod Passing
 pub mod Calls
-pub from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, limit_of, nothing, reading, writing
+pub from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, is_reading, is_total, limit_of, nothing, reading, seconds_of, writing
 pub from Rattle.driver.specs.Sharing use composition, talk_of
 pub from Rattle.driver.specs.Passing use
-    Collects, End, Fits, Gets, Holds, IsAllowed, IsSane, Linked, Receives, Seat, after, answered, asking, order_of, settled, wait_in
+    Collects, End, Fits, Gets, Holds, IsAllowed, IsSane, Linked, Receives, Seat, after, answered, asking, last_of, order_of, settled, wait_in
 pub from Rattle.driver.specs.Calls use
     Blocked, Continues, Continuing, EndsBlocked, Gave, IsFor, Own, Performs, Talks, Works, begins, expires, given_up, grown, moves, waits
-pub from Rattle.driver.specs.Timing use IsWaiting, Time, Timed, Wait, first, free, is_late, is_over, stamped, waiting
+pub from Rattle.driver.specs.Timing use IsWaiting, Time, Timed, Wait, first, free, is_late, is_over, ran, stamped, waiting

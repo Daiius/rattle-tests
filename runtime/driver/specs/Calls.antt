@@ -1,8 +1,8 @@
 -- 接続 1 本で行った system call と、履歴の関係。**まず `Talks` を読む。**
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, limit_of, nothing, reading, writing
+from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, is_reading, limit_of, nothing, reading, writing
 from Rattle.driver.specs.Passing use Seat, after, order_of, settled
-from Rattle.driver.specs.Timing use Time, Timed, Wait, IsWaiting, first, free, is_late, stamped, waiting
+from Rattle.driver.specs.Timing use Time, Timed, Wait, IsWaiting, first, free, is_late, ran, stamped, waiting
 from Rattle.driver.types use Answer, Errand
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
 pub from Rattle.std.specs.System.Io use Own
@@ -10,7 +10,7 @@ from RattleGenerated.Prelude use None, Option, Some, ⊤
 from RattleIntegers.Integer use negsuc
 from native.Bool use eqb
 from native.List use length, take
-from std.Bool use Bool, false, true
+from std.Bool use Bool, false, not, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -31,17 +31,17 @@ Blocked call = call.result ≡ negsuc 10
 -- その system call が終わったあとの履歴
 abbrev pub grown : Order → Exchange → Talk → Talk
 grown nothing _ talk = talk
-grown (reading _) call talk = record talk { received = talk.received ++ bytes_read call; stopped = eqb (count_of call) 0; late = false }
-grown (writing bytes _) call talk = record talk { sent = talk.sent ++ take (count_of call) bytes; stopped = eqb (count_of call) 0; late = false }
+grown (reading _) call talk = record talk { received = talk.received ++ bytes_read call; stopped = eqb (count_of call) 0; late = false; wrote = false }
+grown (writing bytes _) call talk = record talk { sent = talk.sent ++ take (count_of call) bytes; stopped = eqb (count_of call) 0; late = false; wrote = true }
 
 -- 時間切れで打ち切ったあとの履歴。bytes は増えない
-abbrev pub given_up : Talk → Talk
-given_up talk = record talk { stopped = true; late = true }
+abbrev pub given_up : Order → Talk → Talk
+given_up order talk = record talk { stopped = true; late = true; wrote = not (is_reading order) }
 
 -- 待っている間は、同じ処理をやり直す
 abbrev pub Keeps : Wait → Order → Type 0
-Keeps free _ = ⊤
 Keeps (waiting before _) order = before ≡ order
+Keeps _ _ = ⊤
 
 -- **`calls` は、この接続で行った system call の全部と、その時刻。どの 1 回も、そのときの履歴で、規則が許した処理である。**
 -- `talk` は、その結果の履歴（受け取った bytes と、送った bytes）。`wait` は、いま待っているもの。
@@ -51,18 +51,18 @@ pub data Talks (allows : Allows) (descriptor : ℕ) : (calls : List Timed) → (
   waits : (calls : List Timed) (talk : Talk) (wait : Wait) (order : Order) (now : Time) (call : Exchange)
       → Talks allows descriptor calls talk wait
       → Keeps wait order → allows talk order → IsFor descriptor order call → Blocked call
-      → is_late (limit_of order) (first wait now) now ≡ false
-      → Talks allows descriptor (calls ++ [ (now, call) ]) talk (waiting order (first wait now))
-  -- 今もできなかった。**待ち始めてから `limit` 秒を超えたので**、打ち切る
+      → is_late (limit_of order) (first wait order now) now ≡ false
+      → Talks allows descriptor (calls ++ [ (now, call) ]) talk (waiting order (first wait order now))
+  -- 今もできなかった。**計り始めてから `limit` 秒を超えたので**、打ち切る
   expires : (calls : List Timed) (talk : Talk) (wait : Wait) (order : Order) (now : Time) (call : Exchange)
       → Talks allows descriptor calls talk wait
       → Keeps wait order → allows talk order → IsFor descriptor order call → Blocked call
-      → is_late (limit_of order) (first wait now) now ≡ true
-      → Talks allows descriptor (calls ++ [ (now, call) ]) (given_up talk) free
+      → is_late (limit_of order) (first wait order now) now ≡ true
+      → Talks allows descriptor (calls ++ [ (now, call) ]) (given_up order talk) (ran (is_reading order) (first wait order now))
   moves : (calls : List Timed) (talk : Talk) (wait : Wait) (order : Order) (now : Time) (call : Exchange)
       → Talks allows descriptor calls talk wait
       → Keeps wait order → allows talk order → IsFor descriptor order call → (Blocked call → ⊥)
-      → Talks allows descriptor (calls ++ [ (now, call) ]) (grown order call talk) free
+      → Talks allows descriptor (calls ++ [ (now, call) ]) (grown order call talk) (ran (is_reading order) (first wait order now))
 
 -- 時刻 `at` に行った `more` は、それまでの記録がどんなものでも、その続きとして正しい
 abbrev pub Continues : Allows → (descriptor : ℕ) (at : Time) (old new : Seat) (more : List Exchange) → Type 0
@@ -95,6 +95,6 @@ abbrev pub Works : Allows → (descriptor : ℕ) (at : Time) (moved : Bool) (old
 Works allows descriptor at moved old new before now =
     (more : List Exchange) × (before ++ more ≡ now) × (new.id ≡ old.id)
     × Continues allows descriptor at old new more
-    × (moved ≡ true → (new.talk.pending ≡ nothing) × (new.wait ≡ free))
+    × (moved ≡ true → (new.talk.pending ≡ nothing) × (IsWaiting new.wait → ⊥))
     × (moved ≡ false → EndsBlocked more × IsWaiting new.wait)
     × (length more ≤ 1)

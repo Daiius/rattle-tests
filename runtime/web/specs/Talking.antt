@@ -6,15 +6,16 @@
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.answers.specs use is_ready, persists, request_timeout, respond
 from Rattle.driver.specs use Allows, Order, Talk, nothing, reading, writing
+from Rattle.driver.types use Limit, Total
 from native.List use length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
--- 読み書きが 1 回進むまで、待つのは 10 秒まで
-abbrev pub time_limit : ℕ
-time_limit = 10
+-- **リクエスト 1 つの受信全体と、応答 1 つの送信全体とに、それぞれ 10 秒まで。** 少しずつ進んでも、計り直さない。
+abbrev pub time_limit : Limit
+time_limit = Total 10
 
 -- これだけ届けば応答してよい。4096 bytes 届いても終わらないヘッダーには、431 を返す
 abbrev pub IsReady : (input : List ℕ) → Type 0
@@ -53,12 +54,14 @@ pub record Continuation (talk : Talk) (bytes : List ℕ) : Type 0 where
   pub responds : Responds stays (may_be_late part talk.late) input (part ++ (bytes ++ rest))
 
 -- **読んでよいのは、前の応答を全部送り終えていて、今のリクエストがまだそろっていないときだけ。**
+-- 書いたあとに読むのは、新しいリクエストの始まりだけ。前のリクエストの続きを、時間を計り直して読むことはできない。
 -- **書いてよいのは、そろったリクエストへの正しい応答の、まだ送っていない部分の先頭だけ。**
 abbrev pub WebRule : Allows
 WebRule _ nothing = ⊥
 WebRule talk (reading limit) =
     (limit ≡ time_limit) × (past input : List ℕ) × (past ++ input ≡ talk.received) × Dialogue past talk.sent
     × (is_ready input ≡ false) × (length input < 4096)
+    × (talk.wrote ≡ true → input ≡ [])
 WebRule talk (writing bytes limit) = (limit ≡ time_limit) × Continuation talk bytes
 
 -- `Connection: close` と伝えた応答を、最後まで送った

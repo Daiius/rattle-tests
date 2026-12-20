@@ -9,11 +9,11 @@
 
 use answers::pages::REQUEST_TIMEOUT;
 use answers::{is_ready, persists, respond};
-use driver::{Rule, SIZE, Stream};
+use driver::{Limit, Rule, SIZE, Stream};
 use server::serve;
 
-/// 読み書きが 1 回進むまで、待つ長さの上限（秒）
-const LIMIT: u64 = 10;
+/// 待つ長さの上限。リクエスト 1 つの受信全体で 10 秒、応答 1 つの送信全体で 10 秒。少しずつ進んでも、計り直さない
+const LIMIT: Limit = Limit::Total(10);
 /// リクエストの大きさの上限
 const MOST: usize = 4096;
 /// 受け取ったものを置く場所の大きさ

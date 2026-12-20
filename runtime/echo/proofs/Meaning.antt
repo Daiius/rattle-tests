@@ -1,13 +1,13 @@
 -- `Talks EchoRule` から言えること。`Serving` の `Visit` は、どの接続の記録も `EchoRule` に従うと約束しているので、これはどの接続にも当てはまる。
 from Prim.Native.Nat use ℕ
 from Rattle.driver.specs use
-    Blocked, IsFor, Order, Talk, Talks, Time, Timed, Wait, begins, expires, free, is_late, limit_of, moves, nothing, reading, waiting, waits, writing
+    Blocked, IsFor, IsWaiting, Order, Talk, Talks, Time, Timed, Wait, begins, expires, first, free, is_late, limit_of, moves, nothing, ran, reading, seconds_of, waiting, waits, writing
 from Rattle.echo.specs.Talking use EchoRule, time_limit
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
 from RattleGenerated.Prelude use ⊤
 from native.List use drop, take
-from std.Bool use true
+from std.Bool use Bool, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -38,8 +38,8 @@ BlockedSince since calls =
     (before after : List Timed) × (call : Exchange) × (before ++ ((since, call) ∷ after) ≡ calls) × Blocked call × AllBlocked after
 
 abbrev pub Began : Wait → List Timed → Type 0
-Began free _ = ⊤
 Began (waiting _ since) calls = BlockedSince since calls
+Began _ _ = ⊤
 
 one_more : (after : List Timed) (now : Time) (call : Exchange) → AllBlocked after → Blocked call → AllBlocked (after ++ [ (now, call) ])
 one_more [] _ _ _ blocked = (blocked, tt)
@@ -51,10 +51,18 @@ still_blocked {since = since} now call (before, after, begun, is, one, all) bloc
     (before, after ++ [ (now, call) ], begun,
       sym (append_assoc before ((since, begun) ∷ after) [ (now, call) ]) ∙ ap (◌++ [ (now, call) ]) is, one, one_more after now call all blocked)
 
+-- 1 回ごとに計り直す
+afresh : (order : Order) (talk : Talk) → EchoRule talk order → {was_reading : Bool} {since now : Time} → first (ran was_reading since) order now ≡ now
+afresh nothing _ never = absurd never
+afresh (reading _) _ (is, _) {was_reading} {since} {now} = ap (λ limit. first (ran was_reading since) (reading limit) now) is
+afresh (writing bytes _) _ (is, _, _) {was_reading} {since} {now} = ap (λ limit. first (ran was_reading since) (writing bytes limit) now) is
+
 -- 待っている接続は、`since` からずっと待っている
 pub since_when : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client calls talk wait → Began wait calls
 since_when begins = tt
 since_when (waits calls _ free _ now call _ _ _ _ blocked _) = (calls, [], call, refl, blocked, tt)
+since_when (waits calls talk (ran _ _) order now call _ _ allowed _ blocked _) =
+    subst (λ since. BlockedSince since (calls ++ [ (now, call) ])) (sym (afresh order talk allowed)) (calls, [], call, refl, blocked, tt)
 since_when (waits _ _ (waiting _ _) _ now call so_far _ _ _ blocked _) = still_blocked now call (since_when so_far) blocked
 since_when (expires _ _ _ _ _ _ _ _ _ _ _ _) = tt
 since_when (moves _ _ _ _ _ _ _ _ _ _ _) = tt
@@ -63,22 +71,26 @@ since_when (moves _ _ _ _ _ _ _ _ _ _ _) = tt
 abbrev pub TimedOut : List Timed → Type 0
 TimedOut calls =
     (since now : Time) × (earlier : List Timed) × (last : Exchange) × (earlier ++ [ (now, last) ] ≡ calls)
-    × BlockedSince since calls × (is_late time_limit since now ≡ true)
+    × BlockedSince since calls × (is_late (seconds_of time_limit) since now ≡ true)
 
-limit_is : (order : Order) (talk : Talk) → EchoRule talk order → limit_of order ≡ time_limit
+limit_is : (order : Order) (talk : Talk) → EchoRule talk order → limit_of order ≡ seconds_of time_limit
 limit_is nothing _ never = absurd never
-limit_is (reading _) _ (is, _) = is
-limit_is (writing _ _) _ (is, _, _) = is
+limit_is (reading _) _ (is, _) = ap seconds_of is
+limit_is (writing _ _) _ (is, _, _) = ap seconds_of is
 
 pub timed_out : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client calls talk wait
-    → wait ≡ free → talk.late ≡ true → TimedOut calls
+    → (IsWaiting wait → ⊥) → talk.late ≡ true → TimedOut calls
 timed_out begins _ never = absurd (cc only never)
-timed_out (waits _ _ _ _ _ _ _ _ _ _ _ _) never _ = absurd (cc only never)
+timed_out (waits _ _ _ _ _ _ _ _ _ _ _ _) never _ = absurd (never tt)
 timed_out (moves _ _ _ nothing _ _ _ _ never _ _) _ _ = absurd never
 timed_out (moves _ _ _ (reading _) _ _ _ _ _ _ _) _ never = absurd (cc only never)
 timed_out (moves _ _ _ (writing _ _) _ _ _ _ _ _ _) _ never = absurd (cc only never)
 timed_out (expires calls talk free order now call _ _ allowed _ blocked late) _ _ =
     (now, now, calls, call, refl, (calls, [], call, refl, blocked, tt), subst (λ limit. is_late limit now now ≡ true) (limit_is order talk allowed) late)
+timed_out (expires calls talk (ran was_reading before) order now call _ _ allowed _ blocked late) _ _ =
+    (now, now, calls, call, refl, (calls, [], call, refl, blocked, tt),
+      subst (λ limit. is_late limit now now ≡ true) (limit_is order talk allowed)
+        (subst (λ since. is_late (limit_of order) since now ≡ true) (afresh order talk allowed) late))
 timed_out (expires calls talk (waiting _ since) order now call so_far _ allowed _ blocked late) _ _ =
     (since, now, calls, call, refl, still_blocked now call (since_when so_far) blocked,
       subst (λ limit. is_late limit since now ≡ true) (limit_is order talk allowed) late)

@@ -1,14 +1,15 @@
 -- 接続 1 本との会話。**まず `EchoRule` を読む。**
 from Prim.Native.Nat use ℕ
 from Rattle.driver.specs use Allows, Talk, nothing, reading, writing
+from Rattle.driver.types use Each, Limit
 from std.Bool use true
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
 -- **読んでよいのは、受け取ったものを全部返し終えたとき。書いてよいのは、受け取ったもののうち、まだ返していない部分の先頭だけ。**
--- どちらも、できるようになるまで待つのは 10 秒まで。
-abbrev pub time_limit : ℕ
-time_limit = 10
+-- どちらも、できるようになるまで待つのは、1 回ごとに 10 秒まで。
+abbrev pub time_limit : Limit
+time_limit = Each 10
 
 abbrev pub EchoRule : Allows
 EchoRule _ nothing = ⊥
