@@ -3,6 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(
     name = "echo",
     deps = [
+        "//httpd/clock",
         "//runtime/driver",
         "@rattle//library/std",
     ],

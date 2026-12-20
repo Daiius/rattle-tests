@@ -39,13 +39,13 @@ bytes_in (pair x rest) = number_of x ∷ bytes_in rest
 
 abbrev pub order_model : Order → Model
 order_model nothing = number zero
-order_model reading = number (suc zero)
-order_model (writing bytes) = pair nil (bytes_model bytes)
+order_model (reading limit) = number (suc limit)
+order_model (writing bytes limit) = pair (number limit) (bytes_model bytes)
 
 abbrev pub order_in : Model → Order
 order_in (number zero) = nothing
-order_in (number (suc _)) = reading
-order_in (pair _ bytes) = writing (bytes_in bytes)
+order_in (number (suc limit)) = reading limit
+order_in (pair limit bytes) = writing (bytes_in bytes) (number_of limit)
 
 abbrev pub bit_model : Bool → Model
 bit_model true = number (suc zero)
@@ -56,14 +56,15 @@ bit_in (number (suc _)) = true
 bit_in _ = false
 
 abbrev pub talk_model : Talk → Model
-talk_model it = pair (pair (order_model it.pending) (bit_model it.stopped)) (pair (bytes_model it.received) (bytes_model it.sent))
+talk_model it = pair (pair (order_model it.pending) (pair (bit_model it.stopped) (bit_model it.late))) (pair (bytes_model it.received) (bytes_model it.sent))
 
 abbrev pub talk_in : Model → Talk
 talk_in m = record {
   pending = order_in (left_of (left_of m));
   received = bytes_in (left_of (right_of m));
   sent = bytes_in (right_of (right_of m));
-  stopped = bit_in (right_of (left_of m));
+  stopped = bit_in (left_of (right_of (left_of m)));
+  late = bit_in (right_of (right_of (left_of m)));
 }
 
 abbrev pub talk_of : Owned → Talk

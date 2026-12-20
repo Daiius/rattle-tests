@@ -1,16 +1,19 @@
 -- 接続 1 本の履歴と、その持ち合い方。
 --   History.antt  接続 1 本の履歴（頼んでいる処理、受け取った bytes、送った bytes）
+--   Timing.antt   時刻と、時間切れの決め方
 --   Passing.antt  頼みごとの受け渡し。`Linked` が要
 --   Calls.antt    実行器が行った system call と、履歴の関係
 --   Sharing.antt  2 者が持ち合って必ず一致する ghost state。読まなくてよい
 
 pub mod History
+pub mod Timing
 pub mod Sharing
 pub mod Passing
 pub mod Calls
-pub from Rattle.driver.specs.History use Allows, Order, Talk, at_first, nothing, reading, writing
+pub from Rattle.driver.specs.History use Allows, Order, Talk, at_first, limit_of, nothing, reading, writing
 pub from Rattle.driver.specs.Sharing use composition, talk_of
 pub from Rattle.driver.specs.Passing use
-    Collects, End, Fits, Gets, Holds, IsAllowed, IsSane, Linked, Receives, Takes, after, answered, asking, order_of, settled
+    Collects, End, Fits, Gets, Holds, IsAllowed, IsSane, Linked, Receives, Seat, after, answered, asking, order_of, settled, wait_in
 pub from Rattle.driver.specs.Calls use
-    Blocked, Continues, Continuing, EndsBlocked, Gave, IsFor, Own, Performs, Talks, Works, begins, grown, moves, waits
+    Blocked, Continues, Continuing, EndsBlocked, Gave, IsFor, Own, Performs, Talks, Works, begins, expires, given_up, grown, moves, waits
+pub from Rattle.driver.specs.Timing use IsWaiting, Time, Timed, Wait, first, free, is_late, is_over, stamped, waiting

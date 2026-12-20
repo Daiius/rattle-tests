@@ -1,0 +1,44 @@
+-- 時刻の扱い。時計は秒単位で、読めなかったときは `none`。
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.driver.specs.History use Order, limit_of
+from Rattle.std.specs.System.Io use Exchange
+from RattleGenerated.Prelude use ⊤
+from native.Bool use ltb
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub Time : Type 0
+Time = Option ℕ
+
+-- 待ち始めてから `limit` 秒を**超えた**か。秒未満は切り捨てた時刻なので、「超えた」とすれば、`limit` 秒より短く打ち切ることはない。
+-- 時計が読めなかったときも、時間切れとして扱う。
+abbrev pub is_late : (limit : ℕ) (since now : Time) → Bool
+is_late limit (some since) (some now) = ltb limit (now - since)
+is_late _ _ _ = true
+
+-- 待っているもの。`since` は、その処理で最初に「今はできない」と言われた時刻
+pub data Wait : Type 0 where
+  free : Wait
+  waiting : (order : Order) (since : Time) → Wait
+
+abbrev pub IsWaiting : Wait → Type 0
+IsWaiting free = ⊥
+IsWaiting (waiting _ _) = ⊤
+
+-- まだ待っていなければ、今が待ち始め
+abbrev pub first : Wait → (now : Time) → Time
+first free now = now
+first (waiting _ since) _ = since
+
+abbrev pub is_over : Wait → (now : Time) → Bool
+is_over free _ = false
+is_over (waiting order since) now = is_late (limit_of order) since now
+
+-- 時刻の印を付けた system call
+abbrev pub Timed : Type 0
+Timed = Time × Exchange
+
+abbrev pub stamped : (at : Time) → List Exchange → List Timed
+stamped _ [] = []
+stamped at (call ∷ rest) = (at, call) ∷ stamped at rest

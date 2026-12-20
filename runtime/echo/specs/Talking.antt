@@ -6,11 +6,15 @@ from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
 -- **読んでよいのは、受け取ったものを全部返し終えたとき。書いてよいのは、受け取ったもののうち、まだ返していない部分の先頭だけ。**
+-- どちらも、できるようになるまで待つのは 10 秒まで。
+abbrev pub time_limit : ℕ
+time_limit = 10
+
 abbrev pub EchoRule : Allows
 EchoRule _ nothing = ⊥
-EchoRule talk reading = talk.sent ≡ talk.received
-EchoRule talk (writing bytes) = (rest : List ℕ) × (talk.sent ++ (bytes ++ rest) ≡ talk.received)
+EchoRule talk (reading limit) = (limit ≡ time_limit) × (talk.sent ≡ talk.received)
+EchoRule talk (writing bytes limit) = (limit ≡ time_limit) × (rest : List ℕ) × (talk.sent ++ (bytes ++ rest) ≡ talk.received)
 
--- async 側が終わったときの Stream。**終わってよいのは、最後の処理が 1 byte も進まなかったとき（切断か失敗）だけ。**
+-- async 側が終わったときの Stream。**終わってよいのは、最後の処理が 1 byte も進まなかったとき（切断か失敗か時間切れ）だけ。**
 abbrev pub Finishes : (id : ℕ × ℕ) → End → Type 0
 Finishes id stream = (stream.id ≡ id) × (stream.talk.pending ≡ nothing) × (stream.talk.stopped ≡ true)

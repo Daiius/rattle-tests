@@ -1,8 +1,9 @@
 -- system call の記録と履歴をつなぐ補題。
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
-from Rattle.driver.specs.Calls use Blocked, Continues, Continuing, Gave, IsFor, Performs, Talks, Works, begins, grown, moves, waits
-from Rattle.driver.specs.History use Allows, Order, Talk, nothing, reading, writing
-from Rattle.driver.specs.Passing use End, Fits, Holds, after, answered, order_of, settled
+from Rattle.driver.specs.Calls use Blocked, Continues, Continuing, Gave, IsFor, Performs, Talks, Works, Keeps, begins, expires, given_up, grown, moves, waits
+from Rattle.driver.specs.History use Allows, Order, Talk, limit_of, nothing, reading, writing
+from Rattle.driver.specs.Passing use Seat, Fits, Holds, after, answered, order_of, settled
+from Rattle.driver.specs.Timing use Time, Timed, Wait, first, free, is_late, waiting
 from Rattle.driver.types use Answer, Errand
 from Rattle.std.specs.Lemmas.Io use count_is
 from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Writes, bytes_read, count_of, decode
@@ -11,7 +12,7 @@ from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Bool use eqb
 from native.List use length, take
-from std.Bool use cond, false, true
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -34,31 +35,66 @@ ten_or_not n = go n 10
 -- 頼みごとを除いてから進めても、進めてから除いても、同じ
 swaps : (order : Order) (call : Exchange) (talk : Talk) → grown order call (settled talk) ≡ settled (grown order call talk)
 swaps nothing _ _ = refl
-swaps reading _ _ = refl
-swaps (writing _) _ _ = refl
+swaps (reading _) _ _ = refl
+swaps (writing _ _) _ _ = refl
 
-pub goes_on : {allows : Allows} {file : ℕ} {old : Talk} {order : Order} {call : Exchange} → allows (settled old) order → IsFor file order call
-    → (calls : List Exchange) → Talks allows file calls (settled old) → (talk : Talk) × Talks allows file (calls ++ [ call ]) talk
-goes_on {allows} {file} {old} {order} {call} allowed is calls so_far = go call.result refl
-  where
-    go : (answer : ℤ) → call.result ≡ answer → (talk : Talk) × Talks allows file (calls ++ [ call ]) talk
-    go (pos _) answered = (_, moves calls (settled old) order call so_far allowed is (λ blocked. cc only (answered, blocked)))
-    go (negsuc n) answered = elim (ten_or_not n) [
-      | inl same ↦ (_, waits calls (settled old) order call so_far allowed is (answered ∙ ap negsuc same))
-      | inr other ↦ (_, moves calls (settled old) order call so_far allowed is (λ blocked. other (cc only (answered, blocked))))
-    ]
+pub late_or_not : (it : Bool) → (it ≡ true) ⊎ (it ≡ false)
+late_or_not true = inl refl
+late_or_not false = inr refl
 
-pub nothing_done : {allows : Allows} {file : ℕ} (old : Talk) → Continues allows file old old []
-nothing_done {allows} {file} old calls so_far = subst (λ it. Talks allows file it (settled old)) (sym (append-nil calls)) so_far
+mod _ {allows : Allows} {file : ℕ} {at : Time} {old : Seat} {order : Order} {call : Exchange} (keeps : Keeps old.wait order)
+    (allowed : allows (settled old.talk) order) (is : IsFor file order call) where
 
-pub is_waiting : {allows : Allows} {file : ℕ} {old : Talk} {order : Order} {call : Exchange} → allows (settled old) order → IsFor file order call
-    → Blocked call → Continues allows file old old [ call ]
-is_waiting {old = old} {order = order} {call = call} allowed is blocked calls so_far = waits calls (settled old) order call so_far allowed is blocked
+  pub goes_on : (calls : List Timed) → Talks allows file calls (settled old.talk) old.wait
+      → (talk : Talk) × (wait : Wait) × Talks allows file (calls ++ [ (at, call) ]) talk wait
+  goes_on calls so_far = go call.result refl
+    where
+      blocks : Blocked call → (talk : Talk) × (wait : Wait) × Talks allows file (calls ++ [ (at, call) ]) talk wait
+      blocks blocked = elim (late_or_not (is_late (limit_of order) (first old.wait at) at)) [
+        | inl late ↦ (_, _, expires calls (settled old.talk) old.wait order at call so_far keeps allowed is blocked late)
+        | inr early ↦ (_, _, waits calls (settled old.talk) old.wait order at call so_far keeps allowed is blocked early)
+      ]
+      go : (answer : ℤ) → call.result ≡ answer → (talk : Talk) × (wait : Wait) × Talks allows file (calls ++ [ (at, call) ]) talk wait
+      go (pos _) answered = (_, _, moves calls (settled old.talk) old.wait order at call so_far keeps allowed is (λ blocked. cc only (answered, blocked)))
+      go (negsuc n) answered = elim (ten_or_not n) [
+        | inl same ↦ blocks (answered ∙ ap negsuc same)
+        | inr other ↦ (_, _, moves calls (settled old.talk) old.wait order at call so_far keeps allowed is (λ blocked. other (cc only (answered, blocked))))
+      ]
 
-pub is_done : {allows : Allows} {file : ℕ} {old : Talk} {order : Order} {call : Exchange} (answer : Answer)
-    → old.pending ≡ order → allows (settled old) order → IsFor file order call → Gave order (Some answer) call
-    → Continues allows file old (answered answer old) [ call ]
-is_done {allows} {file} {old} {order} {call} answer pending allowed is (other, same) calls so_far =
-    let grows : grown order call (settled old) ≡ settled (answered answer old) =
-            swaps order call old ∙ ap settled (sym (same old) ∙ ap (λ o. after o answer old) (sym pending)) in
-    subst (Talks allows file (calls ++ [ call ])) grows (moves calls (settled old) order call so_far allowed is other)
+  pub is_waiting : {id : ℕ × ℕ} → Blocked call → is_late (limit_of order) (first old.wait at) at ≡ false
+      → Continues allows file at old (record { id = id; talk = old.talk; wait = waiting order (first old.wait at) }) [ call ]
+  is_waiting blocked early calls so_far = waits calls (settled old.talk) old.wait order at call so_far keeps allowed is blocked early
+
+  pub is_done : {id : ℕ × ℕ} (answer : Answer) → old.talk.pending ≡ order → Gave order (Some answer) call
+      → Continues allows file at old (record { id = id; talk = answered answer old.talk; wait = free }) [ call ]
+  is_done answer pending (other, same) calls so_far =
+      let grows : grown order call (settled old.talk) ≡ settled (answered answer old.talk) =
+              swaps order call old.talk ∙ ap settled (sym (same old.talk) ∙ ap (λ o. after o answer old.talk) (sym pending)) in
+      subst (λ talk. Talks allows file (calls ++ [ (at, call) ]) talk free) grows
+        (moves calls (settled old.talk) old.wait order at call so_far keeps allowed is other)
+
+  -- 時間切れの返事
+  pub is_expired : {id : ℕ × ℕ} (answer : Answer) → answer.count ≡ 0 → answer.is_late ≡ true → old.talk.pending ≡ order → Blocked call
+      → is_late (limit_of order) (first old.wait at) at ≡ true
+      → Continues allows file at old (record { id = id; talk = answered answer old.talk; wait = free }) [ call ]
+  is_expired answer none is_it pending blocked late calls so_far =
+      subst (λ talk. Talks allows file (calls ++ [ (at, call) ]) talk free)
+        (gives_up order is ∙ ap (λ o. settled (after o answer old.talk)) (sym pending))
+        (expires calls (settled old.talk) old.wait order at call so_far keeps allowed is blocked late)
+    where
+      stops : eqb answer.count 0 ≡ true
+      stops = ap (λ n. eqb n 0) none
+      gives_up : (order : Order) → IsFor file order call → given_up (settled old.talk) ≡ settled (after order answer old.talk)
+      gives_up nothing never = absurd never
+      gives_up (reading _) _ = λ i. record {
+        pending = nothing; received = (sym (append-nil old.talk.received) ∙ ap (λ n. old.talk.received ++ take n answer.bytes) (sym none)) i;
+        sent = old.talk.sent; stopped = sym stops i; late = sym is_it i;
+      }
+      gives_up (writing bytes _) _ = λ i. record {
+        pending = nothing; received = old.talk.received;
+        sent = (sym (append-nil old.talk.sent) ∙ ap (λ n. old.talk.sent ++ take n bytes) (sym none)) i;
+        stopped = sym stops i; late = sym is_it i;
+      }
+
+pub nothing_done : {allows : Allows} {file : ℕ} {at : Time} (old : Seat) → Continues allows file at old old []
+nothing_done {allows} {file} old calls so_far = subst (λ it. Talks allows file it (settled old.talk) old.wait) (sym (append-nil calls)) so_far

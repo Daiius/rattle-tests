@@ -58,19 +58,36 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
   EAGAIN なら頼みごとを引き受けたまま抜け、epoll の知らせが来たら同じ system call からやり直す。
 - 1 つの番の読み書きは 64 回まで（`BUDGET`）。使い切ったら順番を譲り、譲った接続がある間は眠らない。tokio の coop budget と同じ考え方。
 
+### timeout（待つ長さの上限）
+
+`async fn` の中では、`stream.read(LIMIT).await` のように秒数を渡すだけである。時間切れも返事の 1 つで、`Answer.is_late` で分かる。
+
+- **数え始め**: その処理が最初に EAGAIN になった時刻。`Driver` が覚えていて、途中で空振りの知らせが来ても数え直さない。
+- **打ち切り**: `limit` 秒を超えていたら、もう 1 回だけ system call を試し、それも EAGAIN なら打ち切る。届いたばかりの bytes を捨てない。
+- **気付き方**: `main` は 1 周に 1 回だけ時計を読む（nginx と同じ）。時間切れの slot には、epoll の知らせがなくても番を回す。
+  眠るのは長くて 1 秒なので、黙っている接続だけでも、1 秒に 1 回は調べる。
+- **時刻と記録**: 時計を読むのは接続の外なので、記録の system call 1 つずつに、その周の時刻の印を付けた（`Timed`）。
+  「いつから待ち、いつ打ち切ったか」が、接続の記録だけで言える。
+
+時計は秒未満を切り捨てて使い、「10 秒を**超えた**」ときに打ち切る。そのため実際には 10〜12 秒になる（試験では 11.0 秒）。
+
 ### `echo` が保証すること（`echo/specs/` の `EchoRule` と `Serving`）
 
 - 接続ごとに、ほかの接続の記録を除いてつなぐと、`accept` → epoll への登録 → `read`・`write` → `close`（1 回だけ）になっている。
 - **いつ見ても**、書いた bytes は読んだ bytes の先頭部分（`echo/proofs/Meaning.antt` の `in_order`）。読むのは、全部を返し終えたときだけ。
-- 閉じるのは、最後の `read` か `write` が 1 byte も進まなかったとき（切断か失敗）だけ。待っているだけの接続は閉じない。
-- 眠るのは、開いている接続の最後の system call がどれも EAGAIN のとき。epoll の知らせがあった slot と、前の周で譲った slot には、次の `epoll_wait` までに必ず番が回る。
+- 閉じるのは、最後の `read` か `write` が 1 byte も進まずに終わったとき（切断か失敗か時間切れ）だけ。
+- **時間切れになるのは**、ある時刻からずっと EAGAIN が続き、最後の system call の時刻がその 10 秒より後だったときだけ（`Meaning.antt` の `timed_out`）。
+- **時間切れの接続は残らない。** 時計を読んだ周のうちに必ず番が回り、system call を試したうえで、進むか、閉じる。
+- 眠るのは、開いている接続の最後の system call がどれも EAGAIN のとき。epoll の知らせがあった slot、前の周で譲った slot、時間切れの slot には、次の `epoll_wait` までに必ず番が回る。
 - 1 つの番で行う system call は 67 回まで。1 つの接続が、ほかを待たせ続けることはない。
 
 ### 保証しないこと
 
 - いつか終わること、実時間での速さ、相手に届いたこと（`write` が受け付けた数までしか分からない）。
 - 番の中で必ず system call を行うこと。`async fn` が何も頼まずに待つと、`BUDGET` を空回りで使う（`echo` はそうしないが、証明には入れていない）。
-- 33 本目の接続。黙っている接続で slot が全部埋まると、次の接続は空くまで待つ。timeout はない（`httpd/` にはある）。
+- 33 本目の接続が待つ長さ。黙っている接続で埋まっただけなら 10 秒ほどで空くが、話し続ける 32 本があれば、空くまで待つ。
+- 会話全体の長さ。上限は `read`・`write` 1 回ごとなので、9 秒に 1 byte ずつ送る相手は切られない（`httpd/` には、受信全体の上限がある）。
+- 時刻の正確さ。印はその周の初めの時刻なので、実際の system call より少し早い。時計が正しく進むことも前提である。
 - kernel と epoll 自体の正しさ。「EAGAIN のあと、読めるようになれば知らせが来る」は前提である。
 
 ### 証明していなかったために見逃したこと
@@ -79,8 +96,9 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 送り続ける接続が 1 本あるだけで、ほかの接続が 2.8 秒待たされた。**証明は、仕様に書いたことしか見つけてくれない。**
 上限を仕様とコードに加えたあとは、同じ条件で中央値 65 μs、最大 205 μs になった。
 
-動かして確かめる: `python3 runtime/try_echo.py bazel-bin/runtime/echo/echo`
-壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 9 件、`echo` 13 件。すべて拒否される）。
+動かして確かめる: `python3 runtime/try_echo.py bazel-bin/runtime/echo/echo`（約 10 秒）と、
+`python3 runtime/try_timeout.py bazel-bin/runtime/echo/echo`（timeout。約 20 秒）。port が同じなので、順に動かす。
+壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 13 件、`echo` 16 件。すべて拒否される）。
 
 ### 速さ（2026-12-20、loopback、32 bytes の往復、1 本）
 
@@ -90,4 +108,4 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 | 1 本ずつの版（以前の commit `6e7118f`） | 13.7〜13.9 μs |
 | epoll 版 | 約 15 μs |
 
-epoll 版では、1 往復ごとに `epoll_wait` と EAGAIN になる `read` が 1 回ずつ増える。多数の接続での性能は測っていない。
+epoll 版では、1 往復ごとに `epoll_wait`、`clock_gettime`、EAGAIN になる `read` が 1 回ずつ増える。timeout を加えても、往復の中央値は変わらなかった（14.9 μs と 15.0 μs）。多数の接続での性能は測っていない。

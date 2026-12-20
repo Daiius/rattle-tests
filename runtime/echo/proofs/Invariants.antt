@@ -36,7 +36,7 @@ impl-Running-F-advance generics = record {
   loop-used = λ now.
       ((start : generics.F.Value) × generics.F-Future.reaches start now.future Poll.Pending
         × ((last : generics.F.Value) (stream : _) → generics.F-Future.reaches start last (Poll.Ready stream) → Finishes now.driver.id stream))
-      × ((so_far : SoFar now.args.self.descriptor now.args.self.driver.talk now.driver.talk now.io.old now.io.now)
+      × ((so_far : SoFar now.args.self.descriptor now.args.now now.args.self.driver now.driver now.io.old now.io.now)
         × (length so_far.0 ≤ now.used));
 }
 
@@ -53,5 +53,5 @@ is_any = record { loop-number = λ now. NoneOf now.paused.now now.number }
 abbrev pub main {𝓁} : ⦃the-echo-future : echo-future-Hidden {𝓁}⦄ → given.main-given {𝓁, _}
 main = record {
   loop-again = λ now. Standing now.listener now.epoll now.slots now.paused now.pending now.again now.io.now;
-  loop-number = λ now. InRound now.listener now.epoll now.number now.number now.news.ready now.paused now.pending now.trying now.again now.slots now.io.now;
+  loop-number = λ now. InRound now.listener now.epoll now.number now.number now.news.ready now.paused now.pending now.trying now.again now.slots now.now now.io.now;
 }

@@ -8,11 +8,11 @@ use Rattle.driver.crate.needs as needs
 from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
 from Rattle.driver.crate.proofs.Agreeing use both_halves, is_algebra, joined, may_split, talk_back
 from Rattle.core.specs.Threads.Algebra.Parts use IsValid, MaySplit, composed
-from Rattle.driver.specs.History use Allows, Order, Talk, nothing, reading, writing
-from Rattle.driver.crate.proofs.Records use
-    goes_on, is_done, is_waiting, nothing_done, take_whole
-from Rattle.driver.specs.Calls use Blocked, Continues, Continuing, Gave, Works
-from Rattle.driver.specs.Passing use End, Holds, IsAllowed, after, asking, order_of, settled
+from Rattle.driver.specs.History use Allows, Order, Talk, limit_of, nothing, reading, writing
+from Rattle.driver.crate.proofs.Records use goes_on, is_done, is_expired, is_waiting, nothing_done, take_whole
+from Rattle.driver.specs.Calls use Blocked, Continues, Gave, Keeps
+from Rattle.driver.specs.Passing use End, Holds, Seat, after, asking, order_of, settled, wait_in
+from Rattle.driver.specs.Timing use IsWaiting, Time, Wait, first, free, is_late, waiting
 from Rattle.driver.types use Answer, Errand
 from RattleGenerated.Prelude use None, Option, Some
 from Rattle.driver.specs.Sharing use composition, half, talk_in, talk_of, talk_model, whole
@@ -20,9 +20,9 @@ from RattleOwnership.Model use Model, right_of
 from Prim.Native.Nat use ℕ, ◌≤◌
 from RattleStatements.Proofs.OwnCalls use own_steps
 from native.List use length, replicate, take
-from std.Bool use cond, false, true
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub share-pair-split-requires-clause-laws {𝓁} : needs.share-pair-split-requires-clause-laws-goal {𝓁}
@@ -67,13 +67,13 @@ impl-Stream-R-2-write-ask-requires-clause-allowed generics known =
             (known.end-front ∙ known.copy_from_slice.ensures.value) in
     let count = known.len-2.ensures.value in
     ((omega only (count, known.requires.size), λ _. omega only (count, known.requires.size)),
-      subst (λ it. generics.R-Rule.allows (settled known.args.self.old.talk) (writing it)) (sym wanted) known.requires.allowed)
+      subst (λ it. generics.R-Rule.allows (settled known.args.self.old.talk) (writing it known.args.limit)) (sym wanted) known.requires.allowed)
 
 pub impl-Stream-R-2-write-loop-self-init {𝓁} : needs.impl-Stream-R-2-write-loop-self-init-goal {𝓁}
 impl-Stream-R-2-write-loop-self-init generics known =
     let wanted = copied_is {middle = []} known.len-2.ensures.value known.split_at_mut-front.ensures.writes_back
             (known.end-front ∙ known.copy_from_slice.ensures.value) in
-    known.ask.ensures.value ∙ ap (λ (it : List ℕ). record known.args.self.old { talk = asking (writing it) known.args.self.old.talk }) wanted
+    known.ask.ensures.value ∙ ap (λ (it : List ℕ). record known.args.self.old { talk = asking (writing it known.args.limit) known.args.self.old.talk }) wanted
 
 -- ---- 実行器側
 
@@ -82,64 +82,125 @@ settles {talk} answer _ = go talk.pending refl
   where
     go : (order : Order) → talk.pending ≡ order → (after order answer talk).pending ≡ nothing
     go nothing is = is
-    go reading _ = refl
-    go (writing _) _ = refl
+    go (reading _) _ = refl
+    go (writing _ _) _ = refl
 
 -- 引き受けたものは、規則が許したものである
-abbrev Accepted : Allows → Errand → Talk → Type 0
-Accepted allows errand talk = allows (settled talk) (order_of errand) × (talk.pending ≡ order_of errand)
+abbrev Accepted : Allows → Errand → Talk → Wait → Type 0
+Accepted allows errand talk wait = Keeps wait (order_of errand) × allows (settled talk) (order_of errand) × (talk.pending ≡ order_of errand)
 
-accepted : {allows : Allows} {held : Option Errand} {errand : Errand} {own talk : Talk} → Holds allows held own → talk ≡ own
-    → held ≡ Some errand → Accepted allows errand talk
-accepted {allows} {errand = errand} holds same is =
-    let (allowed, pending) = subst (λ (it : Option Errand). Holds allows it _) is holds in
-    subst (Accepted allows errand) (sym same) (allowed.1, pending)
+accepted : {allows : Allows} {held : Option Errand} {since : Option Time} {errand : Errand} {own talk : Talk} {wait : Wait} → Holds allows held own
+    → talk ≡ own → wait ≡ wait_in held since → held ≡ Some errand → Accepted allows errand talk wait
+accepted {allows} {since = since} {errand = errand} {own = own} holds same same_wait is =
+    let (allowed, pending) = subst (λ (it : Option Errand). Holds allows it own) is holds in
+    let wait_is = same_wait ∙ ap (λ it. wait_in it since) is in
+    subst (λ wait. Accepted allows errand _ wait) (sym wait_is)
+      (subst (λ talk. Accepted allows errand talk (wait_in (Some errand) since)) (sym same) (kept since, allowed.1, pending))
+  where
+    kept : (since : Option Time) → Keeps (wait_in (Some errand) since) (order_of errand)
+    kept None = tt
+    kept (Some _) = refl
+
+limit_is : (errand : Errand) {since now : Time} → is_late (limit_of (order_of errand)) since now ≡ is_late errand.limit since now
+limit_is errand {since} {now} = go errand.is_read
+  where
+    go : (is_read : Bool) → is_late (limit_of (cond is_read (reading errand.limit) (writing (take errand.size errand.bytes) errand.limit))) since now
+        ≡ is_late errand.limit since now
+    go true = refl
+    go false = refl
+
+-- コードが選んだ待ち始めの時刻は、仕様の `first` と同じ
+first_is : {held since : _} {errand : Errand} {wait : Wait} (now : Time) → wait ≡ wait_in held since → held ≡ Some errand
+    → (chosen : Time) → ((earlier : Time) × (since ≡ Some earlier) × (chosen ≡ earlier)) ⊎ ((since ≡ None) × (chosen ≡ now)) → chosen ≡ first wait now
+first_is {since = since} now same is chosen why = elim why [
+  | inl (earlier, was, it) ↦ it ∙ sym (ap (λ w. first w now) (same ∙ (λ i. wait_in (is i) (was i))))
+  | inr (was, it) ↦ it ∙ sym (ap (λ w. first w now) (same ∙ (λ i. wait_in (is i) (was i))))
+]
 
 pub impl-Driver-R-work-returns-else-held {𝓁} :
     ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
     → ⦃the-sync-keyed_mutex-KeyedMutex-kept_invariants : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ → needs.impl-Driver-R-work-returns-else-held-goal {𝓁}
 impl-Driver-R-work-returns-else-held generics known =
-    let same = ap (λ (it : End). it.talk) known.fields_of-self.is in
+    let same = known.fields_of-self.is in
     let idle : known.args.self.old.talk.pending ≡ nothing =
-            ap (λ (it : Talk). it.pending) same ∙ subst (λ (it : Option Errand). Holds generics.R-Rule.allows it (talk_of known.fields_of-self.done)) known.in-None.is known.invariant_of-self.holds in
-    record { plain = tt; io = ([], append-nil _, ap (λ (it : End). it.id) known.end-self,
-      subst (λ (it : End). Continues generics.R-Rule.allows known.args.descriptor known.args.self.old.talk it.talk []) (sym known.end-self)
-        (nothing_done known.args.self.old.talk),
-      (λ _. ap (λ (it : End). it.talk.pending) known.end-self ∙ idle), (λ is. absurd (cc only is)), omega) }
+            ap (λ (it : Seat). it.talk.pending) same ∙ subst (λ (it : Option Errand). Holds generics.R-Rule.allows it (talk_of known.fields_of-self.done)) known.in-None.is known.invariant_of-self.holds in
+    let is_free : known.args.self.old.wait ≡ free = ap (λ (it : Seat). it.wait) same ∙ ap (λ it. wait_in it known.fields_of-self.since) known.in-None.is in
+    record { plain = tt; io = ([], append-nil _, ap (λ (it : Seat). it.id) known.end-self,
+      subst (λ (it : Seat). Continues generics.R-Rule.allows known.args.descriptor known.args.now known.args.self.old it []) (sym known.end-self)
+        (nothing_done {at = known.args.now} known.args.self.old),
+      (λ _. (ap (λ (it : Seat). it.talk.pending) known.end-self ∙ idle, ap (λ (it : Seat). it.wait) known.end-self ∙ is_free)), (λ is. absurd (cc only is)), omega) }
+
 
 pub impl-Driver-R-work-perform-answer-always {𝓁} :
     ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
     → ⦃the-sync-keyed_mutex-KeyedMutex-kept_invariants : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ → needs.impl-Driver-R-work-perform-answer-always-goal {𝓁}
 impl-Driver-R-work-perform-answer-always generics known =
-    let same = ap (λ (it : End). it.talk) known.fields_of-self.is in
-    let (allowed, pending) = accepted {allows = generics.R-Rule.allows} known.invariant_of-self.holds same known.in-Some.is in
-    own_steps λ _ (call, next, is). ([ call ], next, goes_on {old = known.args.self.old.talk} allowed is)
+    let same = known.fields_of-self.is in
+    let (keeps, allowed, pending) = accepted {allows = generics.R-Rule.allows} {since = known.fields_of-self.since} known.invariant_of-self.holds
+            (ap (λ (it : Seat). it.talk) same) (ap (λ (it : Seat). it.wait) same) known.in-Some.is in
+    own_steps λ _ (call, next, is). ([ call ], next, goes_on {at = known.args.now} {old = known.args.self.old} keeps allowed is)
+
+
+pub impl-Driver-R-work-returns-then-is_late {𝓁} :
+    ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
+    → ⦃the-sync-keyed_mutex-KeyedMutex-kept_invariants : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ → needs.impl-Driver-R-work-returns-then-is_late-goal {𝓁}
+impl-Driver-R-work-returns-then-is_late generics known =
+    let same = known.fields_of-self.is in
+    let (keeps, allowed, pending) = accepted {allows = generics.R-Rule.allows} {since = known.fields_of-self.since} known.invariant_of-self.holds
+            (ap (λ (it : Seat). it.talk) same) (ap (λ (it : Seat). it.wait) same) known.in-Some.is in
+    let (call, next, is, gave) = known.perform-answer.ensures.io in
+    let blocked = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) it call) known.in-None-perform.is gave in
+    let since = first_is known.args.now (ap (λ (it : Seat). it.wait) same) known.in-Some.is known.match-since.since (elim known.match-since.branch [
+          | inl way ↦ inl (way.in-Some-since.field-0, way.in-Some-since.is, way.since-is)
+          | inr way ↦ inr (way.in-None-since.is, way.since-is)
+        ]) in
+    let decided = sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let decided_so = ap (λ it. is_late known.in-Some.field-0.limit it known.args.now) (sym since) ∙ decided in
+    let answer : Answer = record { bytes = replicate 64 0; count = 0; is_late = true } in
+    let after_it = known.post.ensures.value in
+    record { plain = tt; io = ([ call ], next, ap (λ (it : Seat). it.id) after_it,
+      subst (λ (it : Seat). Continues generics.R-Rule.allows known.args.descriptor known.args.now known.args.self.old it [ call ]) (sym after_it)
+        (is_expired {at = known.args.now} {old = known.args.self.old} keeps allowed is {id = known.args.self.old.id} answer refl refl pending blocked
+          (limit_is known.in-Some.field-0 ∙ decided_so)),
+      (λ _. (ap (λ (it : Seat). it.talk.pending) after_it ∙ settles answer pending, ap (λ (it : Seat). it.wait) after_it)), (λ is. absurd (cc only is)), omega) }
 
 pub impl-Driver-R-work-returns-else-perform {𝓁} :
     ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
     → ⦃the-sync-keyed_mutex-KeyedMutex-kept_invariants : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ → needs.impl-Driver-R-work-returns-else-perform-goal {𝓁}
 impl-Driver-R-work-returns-else-perform generics known =
-    let same = ap (λ (it : End). it.talk) known.fields_of-self.is in
-    let (allowed, pending) = accepted {allows = generics.R-Rule.allows} known.invariant_of-self.holds same known.in-Some.is in
+    let same = known.fields_of-self.is in
+    let (keeps, allowed, pending) = accepted {allows = generics.R-Rule.allows} {since = known.fields_of-self.since} known.invariant_of-self.holds
+            (ap (λ (it : Seat). it.talk) same) (ap (λ (it : Seat). it.wait) same) known.in-Some.is in
     let (call, next, is, gave) = known.perform-answer.ensures.io in
     let blocked = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) it call) known.in-None-perform.is gave in
-    record { plain = tt; io = ([ call ], next, ap (λ (it : End). it.id) known.end-self,
-      subst (λ (it : End). Continues generics.R-Rule.allows known.args.descriptor known.args.self.old.talk it.talk [ call ]) (sym known.end-self)
-        (is_waiting {old = known.args.self.old.talk} allowed is blocked),
-      (λ is. absurd (cc only is)), (λ _. ([], call, refl, blocked)), omega) }
+    let since = first_is known.args.now (ap (λ (it : Seat). it.wait) same) known.in-Some.is known.match-since.since (elim known.match-since.branch [
+          | inl way ↦ inl (way.in-Some-since.field-0, way.in-Some-since.is, way.since-is)
+          | inr way ↦ inr (way.in-None-since.is, way.since-is)
+        ]) in
+    let decided = sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let decided_so = ap (λ it. is_late known.in-Some.field-0.limit it known.args.now) (sym since) ∙ decided in
+    let kept : known.args.self.new ≡ record { id = known.args.self.old.id; talk = known.args.self.old.talk;
+              wait = waiting (order_of known.in-Some.field-0) (first known.args.self.old.wait known.args.now) } =
+          known.end-self ∙ (λ i. record { id = (sym same i).id; talk = (sym same i).talk;
+              wait = (ap (λ it. wait_in it (Some known.match-since.since)) known.in-Some.is ∙ ap (waiting (order_of known.in-Some.field-0)) since) i }) in
+    record { plain = tt; io = ([ call ], next, ap (λ (it : Seat). it.id) kept,
+      subst (λ (it : Seat). Continues generics.R-Rule.allows known.args.descriptor known.args.now known.args.self.old it [ call ]) (sym kept)
+        (is_waiting {at = known.args.now} {old = known.args.self.old} keeps allowed is {id = known.args.self.old.id} blocked (limit_is known.in-Some.field-0 ∙ decided_so)),
+      (λ is. absurd (cc only is)), (λ _. (([], call, refl, blocked), subst (λ (it : Seat). IsWaiting it.wait) (sym kept) tt)), omega) }
 
 pub impl-Driver-R-work-returns {𝓁} :
     ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
     → ⦃the-sync-keyed_mutex-KeyedMutex-kept_invariants : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ → needs.impl-Driver-R-work-returns-goal {𝓁}
 impl-Driver-R-work-returns generics known =
-    let same = ap (λ (it : End). it.talk) known.fields_of-self.is in
-    let (allowed, pending) = accepted {allows = generics.R-Rule.allows} known.invariant_of-self.holds same known.in-Some.is in
+    let same = known.fields_of-self.is in
+    let (keeps, allowed, pending) = accepted {allows = generics.R-Rule.allows} {since = known.fields_of-self.since} known.invariant_of-self.holds
+            (ap (λ (it : Seat). it.talk) same) (ap (λ (it : Seat). it.wait) same) known.in-Some.is in
     let (call, next, is, gave) = known.perform-answer.ensures.io in
     let answer = known.in-Some-perform.field-0 in
     let done = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) it call) known.in-Some-perform.is gave in
-    let after_it = known.post.ensures.value in
-    record { plain = tt; io = ([ call ], next, ap (λ (it : End). it.id) after_it,
-      subst (λ (it : End). Continues generics.R-Rule.allows known.args.descriptor known.args.self.old.talk it.talk [ call ]) (sym after_it)
-        (is_done answer pending allowed is done),
-      (λ _. ap (λ (it : End). it.talk.pending) after_it ∙ settles answer pending), (λ is. absurd (cc only is)), omega) }
+    let after_it = known.post-2.ensures.value in
+    record { plain = tt; io = ([ call ], next, ap (λ (it : Seat). it.id) after_it,
+      subst (λ (it : Seat). Continues generics.R-Rule.allows known.args.descriptor known.args.now known.args.self.old it [ call ]) (sym after_it)
+        (is_done {at = known.args.now} {old = known.args.self.old} keeps allowed is {id = known.args.self.old.id} answer pending done),
+      (λ _. (ap (λ (it : Seat). it.talk.pending) after_it ∙ settles answer pending, ap (λ (it : Seat). it.wait) after_it)), (λ is. absurd (cc only is)), omega) }
 

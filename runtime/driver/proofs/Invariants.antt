@@ -33,11 +33,11 @@ compare = record { change-ghosts = record { change = λ talk. talk } }
 -- 頼みごとを置いたあと、返事が来るまで、async 側の履歴は変わらない
 abbrev pub impl-Stream-R-2-read {𝓁} : (generics : _) → given.impl-Stream-R-2-read-given {𝓁, _} generics
 impl-Stream-R-2-read _ = record {
-  loop-self = λ now. now.self.old ≡ record now.args.self.old { talk = asking reading now.args.self.old.talk };
+  loop-self = λ now. now.self.old ≡ record now.args.self.old { talk = asking (reading now.args.limit) now.args.self.old.talk };
 }
 
 abbrev pub impl-Stream-R-2-write {𝓁} : (generics : _) → given.impl-Stream-R-2-write-given {𝓁, _} generics
 impl-Stream-R-2-write _ = record {
   loop-self = λ now.
-      now.self.old ≡ record now.args.self.old { talk = asking (writing now.args.bytes.now) now.args.self.old.talk };
+      now.self.old ≡ record now.args.self.old { talk = asking (writing now.args.bytes.now now.args.limit) now.args.self.old.talk };
 }

@@ -7,6 +7,7 @@
 
 #![targets("x86_64-linux")]
 
+use clock::seconds;
 use driver::{Driver, Rule, Stream, agree, open};
 use std::os::linux;
 use std::pin::Pin;
@@ -20,6 +21,9 @@ const EVENT: usize = 12;
 /// 1 つの番で、会話に使う system call の数の上限。使い切ったら、ほかの接続に順番を譲る
 const BUDGET: usize = 64;
 
+/// 読めるようになるまで、または書けるようになるまで、待つ長さの上限（秒）
+const LIMIT: u64 = 10;
+
 /// AF_INET、ポート 18083、127.0.0.1
 const ADDRESS: [u8; 16] = [2, 0, 70, 163, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -31,13 +35,13 @@ impl Rule for Echo {
     ghost allows = { specs.EchoRule };
 }
 
-/// 受け取ったものを返し続ける。相手が閉じるか、書けなくなったら終わる。
+/// 受け取ったものを返し続ける。相手が閉じるか、書けなくなるか、`LIMIT` 秒を超えて待たされたら終わる。
 async fn echo(mut stream: Stream<Echo>) -> Stream<Echo>
     requires { stream.talk ≡ specs.at_first }
     ensures { specs.Finishes stream.id result }
 {
     loop {
-        let answer = stream.read().await;
+        let answer = stream.read(LIMIT).await;
         if answer.count == 0 {
             return stream;
         }
@@ -45,7 +49,7 @@ async fn echo(mut stream: Stream<Echo>) -> Stream<Echo>
         let mut start = 0;
         while start < arrived.len() {
             let (_before, left) = arrived.split_at(start);
-            let count = stream.write(left).await;
+            let count = stream.write(left, LIMIT).await.count;
             if count == 0 {
                 return stream;
             }
@@ -70,15 +74,15 @@ struct Running<F: Future<Output = Stream<Echo>>> {
 }
 
 impl<F: Future<Output = Stream<Echo>> + Drop> Running<F> {
-    /// 待ちになるか、終わるか、`BUDGET` を使い切るまで進める。終わったら `None`。使い切ったら、もう一方が `true`。
-    fn advance(self) -> (Option<Running<F>>, bool)
-        always io { specs.Own (specs.Continuing specs.EchoRule self.descriptor self.driver.talk io.old) io.log }
-        ensures io { specs.Advances self.descriptor self.driver.talk result.1 (specs.state_of result.0) io.old io.new }
+    /// 待ちになるか、終わるか、`BUDGET` を使い切るまで進める。終わったら `None`。使い切ったら、もう一方が `true`。`now` は今の時刻。
+    fn advance(self, now: Option<u64>) -> (Option<Running<F>>, bool)
+        always io { specs.Own (specs.Continuing specs.EchoRule self.descriptor now self.driver io.old) io.log }
+        ensures io { specs.Advances self.descriptor now self.driver result.1 (specs.state_of result.0) io.old io.new }
     {
         let Running { descriptor, mut driver, mut future } = self;
         let mut context = Context::from_waker(Waker::noop());
         for used in 0..BUDGET {
-            if !driver.work(descriptor) {
+            if !driver.work(descriptor, now) {
                 return (Some(Running { descriptor, driver, future }), false);
             }
             if let Poll::Ready(mut stream) = F::poll(future.as_mut(), &mut context) {
@@ -91,10 +95,20 @@ impl<F: Future<Output = Stream<Echo>> + Drop> Running<F> {
     }
 }
 
+/// slot の接続が、待ちすぎて時間切れになったか。
+fn is_over<F: Future<Output = Stream<Echo>> + Drop>(slot: &Option<Running<F>>, now: Option<u64>) -> bool
+    ensures { specs.IsOver result slot.now now }
+{
+    match slot {
+        Some(running) => running.driver.is_over(now),
+        None => false,
+    }
+}
+
 /// slot 1 つの番。`is_ready` なら進め、終わったら閉じて空ける。まだ進められるのに譲ったら `true`。
-fn turn<F: Future<Output = Stream<Echo>> + Drop>(slot: &mut Option<Running<F>>, is_ready: bool) -> bool
-    always io { specs.Own (specs.After (specs.Taking (specs.state_of slot.old)) io.old) io.log }
-    ensures io { specs.After (specs.Taken is_ready result (specs.state_of slot.old) (specs.state_of slot.new)) io.old io.new }
+fn turn<F: Future<Output = Stream<Echo>> + Drop>(slot: &mut Option<Running<F>>, is_ready: bool, now: Option<u64>) -> bool
+    always io { specs.Own (specs.After (specs.Taking now (specs.state_of slot.old)) io.old) io.log }
+    ensures io { specs.After (specs.Taken now is_ready result (specs.state_of slot.old) (specs.state_of slot.new)) io.old io.new }
 {
     if !is_ready {
         return false;
@@ -103,7 +117,7 @@ fn turn<F: Future<Output = Stream<Echo>> + Drop>(slot: &mut Option<Running<F>>, 
         return false;
     };
     let descriptor = running.descriptor;
-    let (after, is_paused) = running.advance();
+    let (after, is_paused) = running.advance(now);
     *slot = after;
     if slot.is_none() {
         unsafe { linux::close(descriptor) };
@@ -124,9 +138,9 @@ enum Arrival<F: Future<Output = Stream<Echo>>> {
 }
 
 /// 接続を 1 本受け付け、進められるところまで進める。
-fn welcome(listener: u32, epoll: u32, number: u8) -> Arrival<impl Future<Output = Stream<Echo>> + Drop>
-    always io { specs.Own (specs.After (specs.Underway listener epoll number) io.old) io.log }
-    ensures io { specs.After (specs.Welcomed listener epoll number result) io.old io.new }
+fn welcome(listener: u32, epoll: u32, number: u8, now: Option<u64>) -> Arrival<impl Future<Output = Stream<Echo>> + Drop>
+    always io { specs.Own (specs.After (specs.Greeting listener epoll number now) io.old) io.log }
+    ensures io { specs.After (specs.Welcomed listener epoll number now result) io.old io.new }
 {
     let answer = linux::accept4_no_address(listener, 0, 0, 0x80800);
     if answer < 0 {
@@ -139,7 +153,7 @@ fn welcome(listener: u32, epoll: u32, number: u8) -> Arrival<impl Future<Output 
     }
     let (stream, driver) = open();
     let mut slot = Some(Running { descriptor, driver, future: Box::pin(echo(stream)) });
-    let is_paused = turn(&mut slot, true);
+    let is_paused = turn(&mut slot, true, now);
     Arrival::One(slot, is_paused)
 }
 
@@ -243,14 +257,17 @@ fn main()
         let mut events = [0; EVENTS as usize * EVENT];
         let time = if again || is_any(&paused) { 0 } else { 1000 };
         let count = linux::epoll_wait(epoll, &mut events, EVENTS, time);
+        // この周の時刻。nginx と同じく、1 周に 1 回だけ読んで使い回す
+        let now = seconds();
         let news = read_news(&events, count, paused);
         pending = pending || news.arrived;
         again = false;
         let mut trying = pending;
         for number in 0..SLOTS {
-            paused[number] = turn(&mut slots[number], news.ready[number]);
+            let is_ready = news.ready[number] || is_over(&slots[number], now);
+            paused[number] = turn(&mut slots[number], is_ready, now);
             if trying && slots[number].is_none() {
-                match welcome(listener, epoll, number as u8) {
+                match welcome(listener, epoll, number as u8, now) {
                     Arrival::One(slot, is_paused) => {
                         again = again || slot.is_none();
                         slots[number] = slot;

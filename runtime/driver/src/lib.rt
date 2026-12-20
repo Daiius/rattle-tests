@@ -8,8 +8,6 @@
 
 #![targets("x86_64-linux")]
 
-ghost { from native.Bool use eqb };
-
 mod share;
 
 use share::{Share, change, pair};
@@ -29,19 +27,22 @@ pub trait Rule {
 /// 1 回に読み書きする大きさの上限
 pub const SIZE: usize = 64;
 
-/// 頼みごと。`is_read` なら読む。そうでなければ `bytes` の先頭 `size` bytes を書く。
+/// 頼みごと。`is_read` なら読む。そうでなければ `bytes` の先頭 `size` bytes を書く。待つのは `limit` 秒まで。
 #[derive(Clone, Copy)]
 pub struct Errand {
     pub is_read: bool,
     pub bytes: [u8; SIZE],
     pub size: usize,
+    pub limit: u64,
 }
 
-/// 返事。`count` は進んだ bytes 数で、失敗と切断も 0 になる。読んだものは `bytes` の先頭にある。
+/// 返事。`count` は進んだ bytes 数で、失敗・切断・時間切れも 0 になる。読んだものは `bytes` の先頭にある。
 #[derive(Clone, Copy)]
 pub struct Answer {
     pub bytes: [u8; SIZE],
     pub count: usize,
+    /// 時間切れで打ち切った
+    pub is_late: bool,
 }
 
 /// 頼みごとの進み具合。
@@ -91,23 +92,26 @@ pub struct Driver<R: Rule> {
     done: Share,
     /// 引き受けて、まだ終わっていないもの
     held: Option<Errand>,
+    /// それを待ち始めた時刻。まだ待っていなければ `None`。時計が読めなかったら `Some(None)`
+    since: Option<Option<u64>>,
     ghost name: { done.name ≡ mailbox.first.done.name },
     ghost holds: { specs.Holds R-Rule.allows held (specs.talk_of done) },
 }
 
 impl<R: Rule> Model for Driver<R> {
-    ghost Value = { specs.End };
-    ghost Driver = { λ mailbox done held. record { id = (mailbox.first.told.name, mailbox.first.done.name); talk = specs.talk_of done } };
+    ghost Value = { specs.Seat };
+    ghost Driver = { λ mailbox done held since. record { id = (mailbox.first.told.name, mailbox.first.done.name); talk = specs.talk_of done; wait = specs.wait_in held since } };
 }
 
 /// 新しい接続のための 1 組を作る。
 pub fn open<R: Rule>() -> (Stream<R>, Driver<R>)
     ensures id { result.0.id ≡ result.1.id }
     ensures talks { (result.0.talk ≡ specs.at_first) × (result.1.talk ≡ specs.at_first) }
+    ensures wait { result.1.wait ≡ specs.free }
 {
     let ((told, own_told), (done, own_done)) = (pair(), pair());
     let mailbox = Arc::new(KeyedMutex::new(Mailbox { phase: Phase::Idle, told, done, of: PhantomData }));
-    (Stream { mailbox: mailbox.clone(), told: own_told }, Driver { mailbox, done: own_done, held: None })
+    (Stream { mailbox: mailbox.clone(), told: own_told }, Driver { mailbox, done: own_done, held: None, since: None })
 }
 
 /// 履歴の両方の持ち分に、頼みごとを書き込む。
@@ -181,7 +185,7 @@ impl<R: Rule> Driver<R> {
     /// 頼みごとがあれば引き受ける。
     pub fn take(&mut self) -> bool
         requires { self.old.talk.pending ≡ specs.nothing }
-        ensures { (self.new.id ≡ self.old.id) × (specs.settled self.new.talk ≡ specs.settled self.old.talk) }
+        ensures { (self.new.id ≡ self.old.id) × (specs.settled self.new.talk ≡ specs.settled self.old.talk) × (self.new.wait ≡ specs.free) }
     {
         let (mailbox, done) = (&*self.mailbox, &mut self.done);
         self.held = mailbox.with(move |state| -> Option<Errand>
@@ -198,13 +202,14 @@ impl<R: Rule> Driver<R> {
             state.phase = Phase::Taken;
             Some(errand)
         });
+        self.since = None;
         self.held.is_some()
     }
 
     /// 引き受けた頼みごとの返事を置く。
     fn post(&mut self, answer: Answer)
         requires fits { specs.Fits self.old.talk.pending answer }
-        ensures { self.new ≡ record self.old { talk = specs.answered answer self.old.talk } }
+        ensures { self.new ≡ record { id = self.old.id; talk = specs.answered answer self.old.talk; wait = specs.free } }
     {
         let (mailbox, done) = (&*self.mailbox, &mut self.done);
         mailbox.with(move |state|
@@ -217,22 +222,59 @@ impl<R: Rule> Driver<R> {
             state.phase = Phase::Done(answer);
         });
         self.held = None;
+        self.since = None;
     }
 
     /// 引き受けたものがあれば、その system call を 1 回行う。今はできない（EAGAIN）なら `false` を返し、引き受けたままにする。
-    pub fn work(&mut self, descriptor: u32) -> bool
-        always io { specs.Own (specs.Continuing R-Rule.allows descriptor self.old.talk io.old) io.log }
-        ensures io { specs.Works R-Rule.allows descriptor result self.old self.new io.old io.new }
+    /// ただし、待ち始めてから `limit` 秒を超えていれば、打ち切って返事を置く。`now` は今の時刻（秒）。
+    pub fn work(&mut self, descriptor: u32, now: Option<u64>) -> bool
+        always io { specs.Own (specs.Continuing R-Rule.allows descriptor now self.old io.old) io.log }
+        ensures io { specs.Works R-Rule.allows descriptor now result self.old self.new io.old io.new }
     {
         let Some(errand) = self.held else {
             return true;
         };
         let Some(answer) = perform(descriptor, errand) else {
+            let since = match self.since {
+                Some(since) => since,
+                None => now,
+            };
+            if is_late(errand.limit, since, now) {
+                self.post(Answer { bytes: [0; SIZE], count: 0, is_late: true });
+                return true;
+            }
+            self.since = Some(since);
             return false;
         };
         self.post(answer);
         true
     }
+
+    /// 待っているものが、時間切れになったか。`true` なら、`work` を呼べば片が付く。
+    pub fn is_over(&self, now: Option<u64>) -> bool
+        ensures { result ≡ specs.is_over self.now.wait now }
+    {
+        let Some(errand) = self.held else {
+            return false;
+        };
+        let Some(since) = self.since else {
+            return false;
+        };
+        is_late(errand.limit, since, now)
+    }
+}
+
+/// 待ち始めてから `limit` 秒を超えたか。時計が読めなかったときも `true`。
+fn is_late(limit: u64, since: Option<u64>, now: Option<u64>) -> bool
+    ensures { result ≡ specs.is_late limit since now }
+{
+    let Some(since) = since else {
+        return true;
+    };
+    let Some(now) = now else {
+        return true;
+    };
+    now >= since && now - since > limit
 }
 
 /// 一度だけ実行器に戻る。
@@ -256,15 +298,15 @@ impl Future for Pause {
 }
 
 impl<R: Rule> Stream<R> {
-    /// 届くまで待って読む。`count` が 0 なら、相手が閉じたか、失敗した。
-    pub async fn read(&mut self) -> Answer
-        requires allowed { R-Rule.allows (specs.settled self.old.talk) specs.reading }
+    /// 届くまで、`limit` 秒を上限に待って読む。`count` が 0 なら、相手が閉じたか、失敗したか、時間切れ（`is_late`）。
+    pub async fn read(&mut self, limit: u64) -> Answer
+        requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.reading limit) }
         requires idle { self.old.talk.pending ≡ specs.nothing }
         ensures at_most { result.count ≤ 64 }
         ensures id { self.new.id ≡ self.old.id }
-        ensures talk { self.new.talk ≡ specs.after specs.reading result self.old.talk }
+        ensures talk { self.new.talk ≡ specs.after (specs.reading limit) result self.old.talk }
     {
-        self.ask(Errand { is_read: true, bytes: [0; SIZE], size: 0 });
+        self.ask(Errand { is_read: true, bytes: [0; SIZE], size: 0, limit });
         loop {
             if let Some(answer) = self.collect() {
                 return answer;
@@ -273,22 +315,22 @@ impl<R: Rule> Stream<R> {
         }
     }
 
-    /// 先頭から何 bytes 書けたかを返す。0 なら失敗した。
-    pub async fn write(&mut self, bytes: &[u8]) -> usize
+    /// 書けるようになるまで、`limit` 秒を上限に待って書く。先頭から `count` bytes 書けた。0 なら、失敗したか、時間切れ（`is_late`）。
+    pub async fn write(&mut self, bytes: &[u8], limit: u64) -> Answer
         requires idle { self.old.talk.pending ≡ specs.nothing }
-        requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.writing bytes.now) }
+        requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.writing bytes.now limit) }
         requires size { (0 < length bytes.now) × (length bytes.now ≤ 64) }
-        ensures at_most { result ≤ length bytes.now }
+        ensures at_most { result.count ≤ length bytes.now }
         ensures id { self.new.id ≡ self.old.id }
-        ensures talk { self.new.talk ≡ record self.old.talk { sent = self.old.talk.sent ++ take result bytes.now; stopped = eqb result 0 } }
+        ensures talk { self.new.talk ≡ specs.after (specs.writing bytes.now limit) result self.old.talk }
     {
         let mut copied = [0; SIZE];
         let (front, _rest) = copied.split_at_mut(bytes.len());
         front.copy_from_slice(bytes);
-        self.ask(Errand { is_read: false, bytes: copied, size: bytes.len() });
+        self.ask(Errand { is_read: false, bytes: copied, size: bytes.len(), limit });
         loop {
             if let Some(answer) = self.collect() {
-                return answer.count;
+                return answer;
             }
             Pause { is_over: false }.await;
         }
@@ -305,14 +347,14 @@ fn perform(descriptor: u32, errand: Errand) -> Option<Answer>
     if errand.is_read {
         let mut bytes = [0; SIZE];
         return match io::read(descriptor, &mut bytes) {
-            Ok(count) => Some(Answer { bytes, count }),
-            Err(error) => if error.0 == 11 { None } else { Some(Answer { bytes, count: 0 }) },
+            Ok(count) => Some(Answer { bytes, count, is_late: false }),
+            Err(error) => if error.0 == 11 { None } else { Some(Answer { bytes, count: 0, is_late: false }) },
         };
     }
     let (wanted, _rest) = errand.bytes.split_at(errand.size);
     match io::write(descriptor, wanted) {
-        Ok(count) => Some(Answer { bytes: errand.bytes, count }),
-        Err(error) => if error.0 == 11 { None } else { Some(Answer { bytes: errand.bytes, count: 0 }) },
+        Ok(count) => Some(Answer { bytes: errand.bytes, count, is_late: false }),
+        Err(error) => if error.0 == 11 { None } else { Some(Answer { bytes: errand.bytes, count: 0, is_late: false }) },
     }
 }
 

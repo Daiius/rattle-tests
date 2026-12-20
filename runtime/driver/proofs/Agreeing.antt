@@ -115,8 +115,8 @@ bytes_back (x ∷ rest) = ap (x ∷◌) (bytes_back rest)
 
 order_back : (it : Order) → order_in (order_model it) ≡ it
 order_back nothing = refl
-order_back reading = refl
-order_back (writing bytes) = ap writing (bytes_back bytes)
+order_back (reading _) = refl
+order_back (writing bytes limit) = ap (λ it. writing it limit) (bytes_back bytes)
 
 bit_back : (it : Bool) → bit_in (bit_model it) ≡ it
 bit_back true = refl
@@ -128,4 +128,5 @@ talk_back it i = record {
   received = bytes_back it.received i;
   sent = bytes_back it.sent i;
   stopped = bit_back it.stopped i;
+  late = bit_back it.late i;
 }
