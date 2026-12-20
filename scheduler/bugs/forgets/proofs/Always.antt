@@ -1,0 +1,7 @@
+from Rattle.forgets.specs use IsSafe, born, notify, pending, run, start
+from std.List use [], ◌∷◌
+from std.Path use refl
+
+-- 動かしている最中の通知を捨てると、3 手で起こし忘れが起きる。
+pub bug : IsSafe (run born [ start, notify, pending ]) → ⊥
+bug safe = absurd (omega only (safe.not_forgotten refl))

@@ -1,0 +1,91 @@
+-- タスク 1 つについて、複数のスレッドから何が起きても守られること。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.forgets.types use Done, Idle, Notified, Queued, Running, State
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- 状態遷移の規則（コードは、これと一致することが証明される）
+
+abbrev pub wake : State → State × Bool
+wake Idle = (Queued, true)
+wake Queued = (Queued, false)
+wake Running = (Running, false)
+wake Notified = (Notified, false)
+wake Done = (Done, false)
+
+abbrev pub suspend : State → State × Bool
+suspend Idle = (Idle, false)
+suspend Queued = (Queued, false)
+suspend Running = (Idle, false)
+suspend Notified = (Queued, true)
+suspend Done = (Done, false)
+
+-- ---- 外から見た世界。規則が守るべきものを、規則とは別に数える。
+
+pub record World : Type 0 where
+  pub state : State
+  -- 行列の中にある、このタスクの数。
+  pub queued : ℕ
+  -- このタスクを動かしているスレッドの数。
+  pub running : ℕ
+  -- 最後に動かし始めたあとに、通知が来たか。
+  pub unseen : Bool
+  -- 終わったあとに動かした回数。
+  pub late : ℕ
+
+pub data Event : Type 0 where
+  -- だれかが通知した。いつでも、何度でも起こりうる。
+  notify : Event
+  -- 暇なスレッドが行列から取り出し、動かし始めた。
+  start : Event
+  -- 動かしていたスレッドで、「まだ」または「終わった」と答えた。
+  pending : Event
+  ready : Event
+
+abbrev pub is_zero : ℕ → Bool
+is_zero zero = true
+is_zero (suc _) = false
+
+abbrev pub one_if : Bool → ℕ
+one_if push = cond push 1 0
+
+abbrev pub is_done : State → Bool
+is_done Done = true
+is_done _ = false
+
+abbrev pub step : World → Event → World
+step w notify =
+    let after = wake w.state in
+    record w { state = after.0; queued = w.queued + one_if after.1; unseen = cond (is_done w.state) w.unseen true }
+-- 行列が空なら取り出せず、だれも動かしていなければ答えも返らない。
+step w start =
+    cond (is_zero w.queued) w (record {
+      state = Running; queued = w.queued - 1; running = w.running + 1; unseen = false;
+      late = w.late + one_if (is_done w.state);
+    })
+step w pending =
+    let after = suspend w.state in
+    cond (is_zero w.running) w
+      (record w { state = after.0; queued = w.queued + one_if after.1; running = w.running - 1 })
+step w ready = cond (is_zero w.running) w (record w { state = Done; running = w.running - 1; unseen = false })
+
+abbrev pub run : World → List Event → World
+run w [] = w
+run w (event ∷ rest) = run (step w event) rest
+
+-- 生まれたばかりのタスクは、行列に 1 つ入っている。
+abbrev pub born : World
+born = record { state = Queued; queued = 1; running = 0; unseen = false; late = 0 }
+
+-- ---- 約束
+
+pub record IsSafe (w : World) : Type 0 where
+  -- 行列の中と実行中を合わせて、多くても 1 つ。重複せず、同時に 2 か所で動かない。
+  pub one_place : w.queued + w.running ≤ 1
+  -- 終わったタスクは二度と動かさない。
+  pub never_late : w.late ≡ 0
+  -- 起こし忘れがない。まだ見ていない通知があるなら、行列にあるか、動いている最中である。
+  pub not_forgotten : w.unseen ≡ true → w.queued + w.running ≡ 1

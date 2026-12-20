@@ -1,0 +1,42 @@
+//! タスク 1 つの状態遷移。どの関数も、tokio のように 1 回の不可分な更新で行うことを想定している。
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![total]
+
+#[derive(Clone, Copy, Drop)]
+pub enum State {
+    /// 何かを待っている。
+    Idle,
+    /// 行列に入っていて、動かされるのを待っている。
+    Queued,
+    /// どこかのスレッドが動かしている。
+    Running,
+    /// 動かしている最中に、通知が来た。
+    Notified,
+    /// 終わった。
+    Done,
+}
+
+/// 通知が来た。2 つ目は、行列に入れるべきか。
+pub fn wake(state: State) -> (State, bool)
+    ensures { result ≡ specs.wake state }
+{
+    match state {
+        State::Idle => (State::Queued, true),
+        State::Queued => (State::Queued, false),
+        State::Running => (State::Running, false),
+        State::Notified => (State::Notified, false),
+        State::Done => (State::Done, false),
+    }
+}
+
+/// `poll` が「まだ」と答えた。2 つ目は、行列に戻すべきか。
+pub fn suspend(state: State) -> (State, bool)
+    ensures { result ≡ specs.suspend state }
+{
+    match state {
+        State::Running => (State::Idle, false),
+        State::Notified => (State::Queued, true),
+        other => (other, false),
+    }
+}

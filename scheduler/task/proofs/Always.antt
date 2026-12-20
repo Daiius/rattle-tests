@@ -1,0 +1,52 @@
+-- どんな順序で、何回、何が起きても、約束は守られる。
+
+from Prim.Native.Nat use ℕ
+from Rattle.task.specs use Event, IsSafe, World, born, notify, pending, ready, run, start, step
+from Rattle.task.types use Done, Idle, Notified, Queued, Running, State
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- 起こりうる世界は、この 6 通りしかない。
+pub data Possible : World → Type 0 where
+  idle : Possible (record { state = Idle; queued = 0; running = 0; unseen = false; late = 0 })
+  queued : (unseen : Bool) → Possible (record { state = Queued; queued = 1; running = 0; unseen = unseen; late = 0 })
+  running : Possible (record { state = Running; queued = 0; running = 1; unseen = false; late = 0 })
+  notified : Possible (record { state = Notified; queued = 0; running = 1; unseen = true; late = 0 })
+  done : Possible (record { state = Done; queued = 0; running = 0; unseen = false; late = 0 })
+
+stays : (w : World) (event : Event) → Possible w → Possible (step w event)
+stays _ notify idle = queued true
+stays _ start idle = idle
+stays _ pending idle = idle
+stays _ ready idle = idle
+stays _ notify (queued _) = queued true
+stays _ start (queued _) = running
+stays _ pending (queued unseen) = queued unseen
+stays _ ready (queued unseen) = queued unseen
+stays _ notify running = notified
+stays _ start running = running
+stays _ pending running = idle
+stays _ ready running = done
+stays _ notify notified = notified
+stays _ start notified = notified
+stays _ pending notified = queued true
+stays _ ready notified = done
+stays _ notify done = done
+stays _ start done = done
+stays _ pending done = done
+stays _ ready done = done
+
+always : (w : World) (events : List Event) → Possible w → Possible (run w events)
+always _ [] now = now
+always w (event ∷ rest) now = always (step w event) rest (stays w event now)
+
+is_safe : (w : World) → Possible w → IsSafe w
+is_safe _ idle = record { one_place = omega; never_late = refl; not_forgotten = λ is. absurd (cc only is) }
+is_safe _ (queued _) = record { one_place = omega; never_late = refl; not_forgotten = λ _. refl }
+is_safe _ running = record { one_place = omega; never_late = refl; not_forgotten = λ _. refl }
+is_safe _ notified = record { one_place = omega; never_late = refl; not_forgotten = λ _. refl }
+is_safe _ done = record { one_place = omega; never_late = refl; not_forgotten = λ is. absurd (cc only is) }
+
+pub always_safe : (events : List Event) → IsSafe (run born events)
+always_safe events = is_safe _ (always born events (queued false))

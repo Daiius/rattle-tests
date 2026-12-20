@@ -1,0 +1,7 @@
+from Rattle.doubles.specs use IsSafe, born, notify, pending, run, start
+from std.List use [], ◌∷◌
+from std.Path use refl
+
+-- 動かしている最中に行列へ入れると、3 手で 2 つのスレッドが同時に動かす。
+pub bug : IsSafe (run born [ start, notify, start ]) → ⊥
+bug safe = absurd (omega only safe.one_place)
