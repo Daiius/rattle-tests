@@ -1,0 +1,3 @@
+# GitHub は Rattle と AnTT を知らないので、構文の近い言語として色を付けさせる（どちらも、その言語ではない）。
+*.rt linguist-language=Rust
+*.antt linguist-language=Agda
