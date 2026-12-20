@@ -29,6 +29,7 @@ std の `fs::logged::Logged` がその形で、契約の `MayDo` は「ほかの
 - 約束できるのは**終わったとき**の話。終わる前に捨てられたときは `canceled` に書く。いつか終わることは言えない。
 - std で `Logged` を実装しているのは `File` だけで、socket 版は見つからない。同じ型を外の crate で作ることもできない
   （system call を宣言できるのは `core`・`alloc`・`os`・`std` だけ）。socket では次の `driver/` の方法を使う。
+  経緯は [`docs/library-contracts.md`](../docs/library-contracts.md)。
 
 ## socket では、IO を実行器に任せる（`driver/`・`echo/`）
 

@@ -19,6 +19,7 @@
 調べた範囲（2026-12-20、コミット 3237c1496）では見つからなかった。
 
 `std::net` の `TcpListener` / `TcpStream` がこれに当たる。
+（もう 1 つの困り方と、欲しい言語機能は [`docs/library-contracts.md`](../docs/library-contracts.md) にまとめた。）
 
 - 契約にあるのは、読み書きしたバイト数の上限など。「どの接続で、どの呼び出しをしたか」はない。
 - `#[unconfined]` なので、`always io` などの約束を付けた関数からは呼べない。`drop` も同じ。
