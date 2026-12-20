@@ -1,0 +1,29 @@
+-- 実行器が行った system call と、履歴の関係。
+from Prim.Native.Nat use ℕ
+from Rattle.driver.specs.History use Talk
+from Rattle.driver.specs.Passing use End, after, order_of
+from Rattle.driver.types use Answer, Errand
+pub from Rattle.std.specs.System.Io use Own
+from Rattle.std.specs.System.Io use Exchange, Transfers
+from std.List use List, [], ◌++◌
+from std.Path use ◌≡◌
+
+-- 増えた呼び出しは、この descriptor への read と write だけ
+abbrev pub Working : (descriptor : ℕ) (before now : List Exchange) → Type 0
+Working descriptor before now =
+    (calls : List Exchange) × (read written : List ℕ) × (before ++ calls ≡ now)
+    × Transfers descriptor descriptor calls read written
+
+-- **履歴が増えた分は、実際の read と write で受け取った bytes と送った bytes に等しい**
+abbrev pub Worked : (descriptor : ℕ) (old new : Talk) (before now : List Exchange) → Type 0
+Worked descriptor old new before now =
+    (calls : List Exchange) × (read written : List ℕ) × (before ++ calls ≡ now)
+    × Transfers descriptor descriptor calls read written
+    × (new.received ≡ old.received ++ read) × (new.sent ≡ old.sent ++ written)
+
+abbrev pub Performs : (descriptor : ℕ) → Errand → Answer → (before now : List Exchange) → Type 0
+Performs descriptor errand answer before now =
+    (talk : Talk) → Worked descriptor talk (after (order_of errand) answer talk) before now
+
+abbrev pub Served : (descriptor : ℕ) (old new : End) (before now : List Exchange) → Type 0
+Served descriptor old new before now = (new.id ≡ old.id) × Worked descriptor old.talk new.talk before now

@@ -1,0 +1,37 @@
+//! わざと壊した版: 2 つ目を 2 回書く。拒否されるのが正しい。
+
+#![targets("x86_64-linux")]
+
+use std::fs::logged::Logged;
+use std::future::Future;
+use std::task::{Context, Poll};
+
+#[derive(Drop)]
+struct Pause {
+    is_over: bool,
+}
+
+impl Future for Pause {
+    type Output = ();
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        if self.is_over {
+            return Poll::Ready(());
+        }
+        self.is_over = true;
+        Poll::Pending
+    }
+
+    fn finish(pin self) {}
+}
+
+/// 本物の write を 2 回。間に中断が入っても、この file への呼び出しはこの 2 回だけ。
+pub async fn twice<T: Logged>(file: &mut T, one: &[u8], two: &[u8])
+    requires { (0 < length one.now) × (0 < length two.now) × specs.MayWrite T-Logged.allows }
+    ensures { specs.WroteTwice (T-Logged.file file.old) (T-Logged.file file.new) one.now two.now }
+{
+    let _ = file.write(one);
+    Pause { is_over: false }.await;
+    let _ = file.write(two);
+    let _ = file.write(two);
+}

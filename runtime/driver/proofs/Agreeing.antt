@@ -1,0 +1,126 @@
+-- `Sharing` の algebra が規則を守ることと、履歴が ghost state から元どおり読み出せること。
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use IsAlgebra, IsValid, MaySplit, composed, invalid
+from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
+from Rattle.driver.specs.Sharing use
+    bytes_in, bytes_model, compose, composition, half, order_in, order_model, same, talk_in, talk_model, whole
+from RattleOwnership.Model use Model, number, pair, right_of
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+number_same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+number_same a b e = grind
+
+both_true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both_true true _ e = (refl, e)
+both_true false _ e = cc only e
+
+pub same_is : (a b : Model) → same a b ≡ true → a ≡ b
+same_is (number a) (number b) e = ap number (number_same a b e)
+same_is (pair a b) (pair c d) e =
+    let it = both_true (same a c) (same b d) e in λ i. pair (same_is a c it.0 i) (same_is b d it.1 i)
+same_is (number _) (pair _ _) e = cc only e
+same_is (pair _ _) (number _) e = cc only e
+
+-- 合わさらないか、どちらも同じ値の半分か
+Meets : Model → Model → Type 0
+Meets a b = (compose a b ≡ invalid) ⊎ ((m : Model) × (a ≡ half m) × (b ≡ half m))
+
+halves_meet : (a b : Model) (is : Bool) → same a b ≡ is
+    → (cond is (whole a) invalid ≡ invalid) ⊎ ((m : Model) × (half a ≡ half m) × (half b ≡ half m))
+halves_meet a b true e = inr (b, ap half (same_is a b e), refl)
+halves_meet _ _ false _ = inl refl
+
+meets : (a b : Model) → Meets a b
+unfolding Meets
+meets (number _) _ = inl refl
+meets (pair (number (suc _)) _) _ = inl refl
+meets (pair (pair _ _) _) _ = inl refl
+meets (pair (number zero) _) (number _) = inl refl
+meets (pair (number zero) _) (pair (number (suc _)) _) = inl refl
+meets (pair (number zero) _) (pair (pair _ _) _) = inl refl
+meets (pair (number zero) a) (pair (number zero) b) =
+    elim (halves_meet a b (same a b) refl) [ inl e ↦ inl e | inr it ↦ inr it ]
+
+commutes : (a b : Model) → compose a b ≡ compose b a
+unfolding Meets
+commutes a b = elim (meets a b) [
+  | inr (m, is_a, is_b) ↦ (λ i. compose (is_a i) (is_b i)) ∙ sym (λ i. compose (is_b i) (is_a i))
+  | inl e ↦ elim (meets b a) [
+    | inl f ↦ e ∙ sym f
+    | inr (m, is_b, is_a) ↦ (λ i. compose (is_a i) (is_b i)) ∙ sym (λ i. compose (is_b i) (is_a i))
+  ]
+]
+
+-- 2 つを合わせたものは、もう何とも合わさらない
+no_more : (a b c : Model) → compose (compose a b) c ≡ invalid
+no_more (number _) _ _ = refl
+no_more (pair (number (suc _)) _) _ _ = refl
+no_more (pair (pair _ _) _) _ _ = refl
+no_more (pair (number zero) _) (number _) _ = refl
+no_more (pair (number zero) _) (pair (number (suc _)) _) _ = refl
+no_more (pair (number zero) _) (pair (pair _ _) _) _ = refl
+no_more (pair (number zero) a) (pair (number zero) b) c = either (same a b)
+  where
+    either : (is : Bool) → compose (cond is (whole a) invalid) c ≡ invalid
+    either true = refl
+    either false = refl
+
+right_is_valid : (a b : Model) → IsValid (compose a b) → IsValid b
+unfolding Meets
+right_is_valid a b valid = elim (meets a b) [
+  | inl e ↦ let it : IsValid invalid = subst IsValid e valid in cc only it
+  | inr (m, _, is_b) ↦ subst IsValid (sym is_b) (let it : IsValid (half m) = refl in it)
+]
+
+pub is_algebra : IsAlgebra composition
+is_algebra = (
+  commutes,
+  λ a b c. no_more a b c ∙ sym (commutes a (compose b c) ∙ no_more b c a),
+  right_is_valid)
+
+same_itself : (m : Model) → same m m ≡ true
+same_itself (number n) = grind
+same_itself (pair a b) = (λ i. same_itself a i && same_itself b i)
+
+pub joined : (m : Model) → compose (half m) (half m) ≡ whole m
+joined m = ap (λ b. cond b (whole m) invalid) (same_itself m)
+
+whole_is_alone : (m others : Model) → compose (whole m) others ≡ invalid
+whole_is_alone _ _ = refl
+
+-- 2 つそろっていれば、どんな値にも変えられる
+pub may_split : (old m : Model) → MaySplit composition (whole old) (half m, half m)
+may_split old m = (
+  subst IsValid (sym (joined m)) (let it : IsValid (whole m) = refl in it),
+  λ others valid. let it : IsValid invalid = valid in cc only it)
+
+-- 両立しているなら、2 つは同じ値の半分である
+pub both_halves : (a b : Model) → IsValid (composed composition a b)
+    → (m : Model) × (a ≡ half m) × (b ≡ half m)
+unfolding Meets
+both_halves a b valid = elim (meets a b) [
+  | inl e ↦ let it : IsValid invalid = subst IsValid e valid in cc only it
+  | inr it ↦ it
+]
+
+-- ---- 読み出し
+
+bytes_back : (bytes : List ℕ) → bytes_in (bytes_model bytes) ≡ bytes
+bytes_back [] = refl
+bytes_back (x ∷ rest) = ap (x ∷◌) (bytes_back rest)
+
+order_back : (it : Order) → order_in (order_model it) ≡ it
+order_back nothing = refl
+order_back reading = refl
+order_back (writing bytes) = ap writing (bytes_back bytes)
+
+pub talk_back : (it : Talk) → talk_in (talk_model it) ≡ it
+talk_back it i = record {
+  pending = order_back it.pending i;
+  received = bytes_back it.received i;
+  sent = bytes_back it.sent i;
+}

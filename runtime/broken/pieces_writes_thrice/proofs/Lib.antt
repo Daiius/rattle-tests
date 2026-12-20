@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.pieces_writes_thrice.crate.needs as needs
+
+pub twice-write-requires-clause-allowed {𝓁} : needs.twice-write-requires-clause-allowed-goal {𝓁}
+twice-write-requires-clause-allowed generics known = known.requires.2 _ _ _
+
+pub twice-write-2-requires-clause-allowed {𝓁} : needs.twice-write-2-requires-clause-allowed-goal {𝓁}
+twice-write-2-requires-clause-allowed generics known = known.requires.2 _ _ _

@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.driver.crate.given as given
+from Rattle.driver.specs.Calls use Served
+from RattleGenerated.Prelude use Poll
+from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden
+from std.Path use ◌≡◌
+from Rattle.driver.specs.Passing use answered, asking, order_of
+from Rattle.driver.specs.Sharing use half, talk_in, talk_model, whole
+from Rattle.driver.specs.History use at_first, nothing, reading, writing
+from RattleOwnership.Model use right_of
+
+abbrev pub share-pair {𝓁} : given.share-pair-given {𝓁}
+share-pair = record {
+  new-ghosts = record { part = whole (talk_model at_first) };
+  split-ghosts = record { parts = λ _. (half (talk_model at_first), half (talk_model at_first)) };
+}
+
+abbrev pub share-change {𝓁} : (ghosts : _) → given.share-change-given {𝓁} ghosts
+share-change ghosts = record {
+  exchange-ghosts = record {
+    parts = λ old.
+        let new = half (talk_model (ghosts.change (talk_in (right_of old)))) in (new, new);
+  };
+}
+
+abbrev pub raise {𝓁} : given.raise-given {𝓁}
+raise = record { change-ghosts = λ args. record { change = asking (order_of args.errand) } }
+
+abbrev pub settle {𝓁} : given.settle-given {𝓁}
+settle = record { change-ghosts = λ args. record { change = answered args.answer } }
+
+abbrev pub compare {𝓁} : given.compare-given {𝓁}
+compare = record { change-ghosts = record { change = λ talk. talk } }
+
+-- 頼みごとを置いたあと、返事が来るまで、async 側の履歴は変わらない
+abbrev pub impl-Stream-2-read {𝓁} : given.impl-Stream-2-read-given {𝓁, _}
+impl-Stream-2-read = record {
+  loop-self = λ now. now.self.old ≡ record now.args.self.old { talk = asking reading now.args.self.old.talk };
+}
+
+abbrev pub impl-Stream-2-write {𝓁} : given.impl-Stream-2-write-given {𝓁, _}
+impl-Stream-2-write = record {
+  loop-self = λ now.
+      now.self.old ≡ record now.args.self.old { talk = asking (writing now.args.bytes.now) now.args.self.old.talk };
+}
+
+-- 何回往復しても、実行器の履歴が増えた分は、実際の system call と同じ
+abbrev pub impl-Driver-2-run {𝓁} :
+    ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ (generics : _)
+    → given.impl-Driver-2-run-given {𝓁, _} generics
+impl-Driver-2-run generics = record {
+  loop-future = λ now.
+      generics.F-Future.reaches now.args.future now.future Poll.Pending
+      × (now.self.old.talk.pending ≡ nothing)
+      × Served now.args.descriptor now.args.self.old now.self.old now.io.old now.io.now;
+}

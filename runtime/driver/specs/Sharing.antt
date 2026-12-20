@@ -1,0 +1,61 @@
+-- 2 つの持ち分が必ず一致する algebra。持ち分 1 つは `half m`、2 つそろうと `whole m` になる。
+-- `half` どうしは値が同じときしか両立しないので、2 つを突き合わせれば一致が分かる。
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
+from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
+from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub same : Model → Model → Bool
+same (number a) (number b) = eqb a b
+same (pair a b) (pair c d) = same a c && same b d
+same (number _) (pair _ _) = false
+same (pair _ _) (number _) = false
+
+abbrev pub half : Model → Model
+half m = pair (number zero) m
+
+abbrev pub whole : Model → Model
+whole m = pair (number (suc zero)) m
+
+abbrev pub compose : Model → Model → Model
+compose (pair (number zero) a) (pair (number zero) b) = cond (same a b) (whole a) invalid
+compose _ _ = invalid
+
+abbrev pub composition : Composition
+composition = composing compose
+
+-- ---- 履歴を、ghost state に置ける形（数の木）にする
+
+abbrev pub bytes_model : List ℕ → Model
+bytes_model [] = nil
+bytes_model (x ∷ rest) = pair (number x) (bytes_model rest)
+
+abbrev pub bytes_in : Model → List ℕ
+bytes_in (number _) = []
+bytes_in (pair x rest) = number_of x ∷ bytes_in rest
+
+abbrev pub order_model : Order → Model
+order_model nothing = number zero
+order_model reading = number (suc zero)
+order_model (writing bytes) = pair nil (bytes_model bytes)
+
+abbrev pub order_in : Model → Order
+order_in (number zero) = nothing
+order_in (number (suc _)) = reading
+order_in (pair _ bytes) = writing (bytes_in bytes)
+
+abbrev pub talk_model : Talk → Model
+talk_model it = pair (order_model it.pending) (pair (bytes_model it.received) (bytes_model it.sent))
+
+abbrev pub talk_in : Model → Talk
+talk_in m = record {
+  pending = order_in (left_of m);
+  received = bytes_in (left_of (right_of m));
+  sent = bytes_in (right_of (right_of m));
+}
+
+abbrev pub talk_of : Owned → Talk
+talk_of it = talk_in (right_of it.part)

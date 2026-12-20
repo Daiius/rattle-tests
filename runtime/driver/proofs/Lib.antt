@@ -1,0 +1,156 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Agreeing
+pub mod Records
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.driver.crate.needs as needs
+from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden
+from Rattle.driver.crate.proofs.Agreeing use both_halves, is_algebra, joined, may_split, talk_back
+from Rattle.core.specs.Threads.Algebra.Parts use IsValid, MaySplit, composed
+from Rattle.driver.specs.History use Talk
+from Rattle.driver.specs.Sharing use composition, half, talk_in, talk_model, whole
+from RattleOwnership.Model use Model, right_of
+from Rattle.driver.crate.proofs.Records use
+    both, did_not_move, fits_read, fits_written, has_read, has_written, joins, more_work, moved, no_work, take_whole
+from Rattle.driver.specs.Calls use Served, Worked
+from Rattle.driver.specs.History use Order, reading, writing
+from Rattle.driver.specs.Passing use End, Fits, Takes, asking, order_of
+from Rattle.driver.types use Answer
+from Rattle.std.specs.System.Io use count_of
+from RattleGenerated.Prelude use None
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use length, replicate, take
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub share-pair-split-requires-clause-laws {𝓁} : needs.share-pair-split-requires-clause-laws-goal {𝓁}
+share-pair-split-requires-clause-laws known = is_algebra
+
+pub share-change-exchange-requires-clause-laws {𝓁} : needs.share-change-exchange-requires-clause-laws-goal {𝓁}
+share-change-exchange-requires-clause-laws ghosts known = is_algebra
+
+pub share-change-exchange-requires-clause-fits {𝓁} : needs.share-change-exchange-requires-clause-fits-goal {𝓁}
+share-change-exchange-requires-clause-fits ghosts known valid =
+    let (m, one, other) = both_halves known.args.mine.old.part known.args.other.old.part valid in
+    let new = half (talk_model (ghosts.change (talk_in (right_of (composed composition known.args.mine.old.part known.args.other.old.part))))) in
+    subst (λ (it : Model). MaySplit composition it (new, new))
+      (sym ((λ i. composed composition (one i) (other i)) ∙ joined m))
+      (may_split m (right_of new))
+
+pub share-change-returns-clause-agreed {𝓁} : needs.share-change-returns-clause-agreed-goal {𝓁}
+share-change-returns-clause-agreed ghosts known =
+    let (m, one, other) = both_halves known.args.mine.old.part known.args.other.old.part known.exchange.ensures.valid in
+    ap (λ (it : Model). talk_in (right_of it)) (one ∙ sym other)
+
+pub share-change-returns-clause-talks {𝓁} : needs.share-change-returns-clause-talks-goal {𝓁}
+share-change-returns-clause-talks ghosts known =
+    let (m, one, other) = both_halves known.args.mine.old.part known.args.other.old.part known.exchange.ensures.valid in
+    let is_whole = (λ i. composed composition (one i) (other i)) ∙ joined m in
+    let next = λ (it : Model). half (talk_model (ghosts.change (talk_in (right_of it)))) in
+    let reads = talk_back (ghosts.change (talk_in (right_of known.args.mine.old.part))) in
+    let steps = ap next is_whole ∙ sym (ap next one) in
+    let parts = known.exchange.ensures.parts in
+    (ap (λ (it : Model). talk_in (right_of it)) (parts.0 ∙ steps) ∙ reads,
+      ap (λ (it : Model). talk_in (right_of it)) (parts.1 ∙ steps) ∙ reads)
+
+-- ---- async 側
+
+pub impl-Stream-2-write-loop-self-init {𝓁} : needs.impl-Stream-2-write-loop-self-init-goal {𝓁}
+impl-Stream-2-write-loop-self-init known =
+    let bytes = known.args.bytes.now in
+    let rest = known.split_at_mut-front.result.1.new in
+    let copied = known.split_at_mut-front.ensures.writes_back ∙ ap (◌++ rest) (known.end-front ∙ known.copy_from_slice.ensures.value) in
+    let wanted = (λ i. take (known.len-2.ensures.value i) (copied i)) ∙ take_whole bytes rest in
+    known.ask.ensures.value
+    ∙ ap (λ (it : List _). record known.args.self.old { talk = asking (writing it) known.args.self.old.talk }) wanted
+
+-- ---- 実行器側
+
+pub perform-returns-then-is_read {𝓁} : needs.perform-returns-then-is_read-goal {𝓁}
+unfolding replicate
+perform-returns-then-is_read known =
+    let (it, starts, is) = known.read.ensures.io in
+    let errand = known.args.errand in
+    let answer = known.match-read.value in
+    let is_read = known.if-is_read.is in
+    elim known.match-read.branch [
+      | inl way ↦
+          let same : answer ≡ record { bytes = known.borrow-read.new; count = way.in-Ok.field-0 } = way.value-is in
+          let few = known.read.ensures.plain.at_most _ way.in-Ok.is in
+          record {
+            plain = fits_read errand answer is_read (subst (λ (n : ℕ). n ≤ 64) (sym (ap (λ (a : Answer). a.count) same)) few);
+            io = has_read errand answer is_read it (ap (λ (a : Answer). take (count_of it.call) a.bytes) same ∙ starts)
+              (moved _ it.call (sym way.in-Ok.is ∙ is) ∙ sym (ap (λ (a : Answer). a.count) same));
+          }
+      | inr way ↦
+          let same : answer ≡ record { bytes = known.borrow-read.new; count = 0 } = way.value-is in
+          record {
+            plain = fits_read errand answer is_read (omega only (ap (λ (a : Answer). a.count) same));
+            io = has_read errand answer is_read it (ap (λ (a : Answer). take (count_of it.call) a.bytes) same ∙ starts)
+              (did_not_move _ it.call (sym way.in-Err.is ∙ is) ∙ sym (ap (λ (a : Answer). a.count) same));
+          }
+    ]
+
+pub perform-returns {𝓁} : needs.perform-returns-goal {𝓁}
+perform-returns known =
+    let (it, is) = known.write.ensures.io in
+    let errand = known.args.errand in
+    let answer = known.match-write.value in
+    let is_write = known.if-is_read.is in
+    let wanted = known.split_at-wanted.ensures.front in
+    elim known.match-write.branch [
+      | inl way ↦
+          let same : answer ≡ record { bytes = errand.bytes; count = way.in-Ok-write.field-0 } = way.value-is in
+          let few = known.write.ensures.plain.value _ way.in-Ok-write.is in
+          let count = ap (λ (a : Answer). a.count) same in
+          record {
+            plain = fits_written errand answer is_write wanted (omega only (few, count));
+            io = has_written errand answer is_write wanted it (moved _ it.call (sym way.in-Ok-write.is ∙ is) ∙ sym count);
+          }
+      | inr way ↦
+          let same : answer ≡ record { bytes = errand.bytes; count = 0 } = way.value-is in
+          let count = ap (λ (a : Answer). a.count) same in
+          record {
+            plain = fits_written errand answer is_write wanted (omega only count);
+            io = has_written errand answer is_write wanted it (did_not_move _ it.call (sym way.in-Err-write.is ∙ is) ∙ sym count);
+          }
+    ]
+
+pub impl-Driver-2-work-returns-else-take {𝓁} : needs.impl-Driver-2-work-returns-else-take-goal {𝓁}
+impl-Driver-2-work-returns-else-take known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let nothing_new : Takes None old new =
+            subst (λ it. Takes it old new) known.in-None.is
+              (subst (λ it. Takes known.take-errand.result old it) (sym known.end-self) known.take-errand.ensures.value) in
+    record {
+      plain = ap (λ (it : Talk). it.pending) nothing_new.1 ∙ known.requires.plain;
+      io = (nothing_new.0, subst (λ it. Worked known.args.descriptor old.talk it known.io.old known.io.old) (sym nothing_new.1)
+        (no_work old.talk known.io.old));
+    }
+
+pub impl-Driver-2-run-loop-future-init {𝓁} :
+    ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → needs.impl-Driver-2-run-loop-future-init-goal {𝓁}
+impl-Driver-2-run-loop-future-init generics known =
+    (known.requires.plain.future, known.requires.plain.idle, (refl, no_work known.args.self.old.talk known.io.old))
+
+pub impl-Driver-2-run-work-always {𝓁} :
+    ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → needs.impl-Driver-2-run-work-always-goal {𝓁}
+impl-Driver-2-run-work-always generics known =
+    let (_, _, (_, so_far)) = known.loop-future.invariant in
+    let (calls, read, written, next, moves, _, _) = so_far in
+    own_steps λ _ (calls', read', written', next', moves').
+      (calls ++ calls', read ++ read', written ++ written', joins calls calls' next next', both moves moves')
+
+pub impl-Driver-2-run-loop-future-preserved {𝓁} :
+    ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → needs.impl-Driver-2-run-loop-future-preserved-goal {𝓁}
+impl-Driver-2-run-loop-future-preserved generics known =
+    let (reached, _, (same, so_far)) = known.loop-future.invariant in
+    let (same', more) = known.work.ensures.io in
+    (subst (generics.F-Future.reaches known.args.future known.borrow-poll.new) known.in-Pending.is
+        (known.poll.ensures.advances known.args.future reached),
+      known.work.ensures.plain.value, (same' ∙ same, more_work {a = known.args.self.old.talk} {b = known.loop-future.self.talk} {c = known.borrow-work.new.talk} so_far more))

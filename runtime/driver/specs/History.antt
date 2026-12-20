@@ -1,0 +1,17 @@
+-- 接続 1 本の履歴。
+from Prim.Native.Nat use ℕ
+from std.List use List, []
+
+-- async 側がいま頼んでいる処理
+pub data Order : Type 0 where
+  nothing : Order
+  reading : Order
+  writing : (bytes : List ℕ) → Order
+
+pub record Talk : Type 0 where
+  pub pending : Order
+  pub received : List ℕ
+  pub sent : List ℕ
+
+abbrev pub at_first : Talk
+at_first = record { pending = nothing; received = []; sent = [] }

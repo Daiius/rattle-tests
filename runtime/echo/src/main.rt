@@ -1,0 +1,70 @@
+//! 127.0.0.1:18083 で待ち受け、受け取った bytes をそのまま返す server。接続は 1 本ずつ処理する。
+//!
+//! 接続との会話は `async fn echo` に書いてあり、system call は実行器（`driver`）が行う。
+//! それでも `serve` は、実際の system call の記録について「受け取ったものを、順番どおりに返しただけ」と約束する。
+
+#![targets("x86_64-linux")]
+
+use driver::{Stream, open, settled};
+use std::os::linux;
+
+/// AF_INET、ポート 18083、127.0.0.1
+const ADDRESS: [u8; 16] = [2, 0, 70, 163, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// 受け取ったものを、相手が閉じるまで返し続ける。全部返せたら `true`、途中で書けなくなったら `false`。
+async fn echo(mut stream: Stream) -> (Stream, bool)
+    requires { stream.talk ≡ specs.at_first }
+    ensures id { (result.0).id ≡ stream.id }
+    ensures idle { (result.0).talk.pending ≡ specs.nothing }
+    ensures echoes { specs.Echoes result.1 (result.0).talk.received (result.0).talk.sent }
+{
+    loop {
+        let answer = stream.read().await;
+        if answer.count == 0 {
+            return (stream, true);
+        }
+        let (arrived, _rest) = answer.bytes.split_at(answer.count);
+        let mut start = 0;
+        while start < arrived.len() {
+            let (_before, left) = arrived.split_at(start);
+            let count = stream.write(left).await;
+            if count == 0 {
+                return (stream, false);
+            }
+            start += count;
+        }
+    }
+}
+
+/// 接続 1 本を echo に任せる。
+fn serve(descriptor: u32) -> bool
+    always io { specs.Own (specs.Working descriptor io.old) io.log }
+    ensures io { specs.Echoed result descriptor io.old io.new }
+{
+    let (stream, mut driver) = open();
+    let (mut stream, is_whole) = driver.run(descriptor, echo(stream));
+    settled(&mut stream, &mut driver);
+    is_whole
+}
+
+/// 待ち受けの準備と受け付け。ここには約束を付けていない。
+fn main()
+    always io { ⊤ }
+{
+    let answer = linux::socket(2, 0x80001, 0);
+    if answer < 0 {
+        return;
+    }
+    let listener = answer as u32;
+    linux::setsockopt_reuseaddr(listener, 1, 2, Some(&[1, 0, 0, 0]), 4);
+    if linux::bind(listener, Some(&ADDRESS), 16) < 0 || linux::listen(listener, 16) < 0 {
+        return;
+    }
+    loop {
+        let answer = linux::accept4_no_address(listener, 0, 0, 0x80000);
+        if answer >= 0 {
+            serve(answer as u32);
+            unsafe { linux::close(answer as u32) };
+        }
+    }
+}

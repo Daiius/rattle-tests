@@ -1,0 +1,15 @@
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Fs.Clauses use Ghost, IsWrite, Made, MayDo, OpenFile, Session
+from Rattle.std.specs.System.Io use Exchange
+from std.List use List
+
+-- 1 回目と 2 回目の write だけで、old から new になった
+abbrev pub WroteTwice : (old new : OpenFile) (one two : List ℕ) → Type 0
+WroteTwice old new one two =
+    (middle : OpenFile) × (first second : Exchange)
+    × IsWrite old.descriptor one first × Made old first middle
+    × IsWrite middle.descriptor two second × Made middle second new
+
+-- どの write をしてもよい
+abbrev pub MayWrite {κ} : Ghost {κ} → Type κ
+MayWrite allows = (session : Session) (descriptor : ℕ) (bytes : List ℕ) → MayDo allows session (IsWrite descriptor bytes)

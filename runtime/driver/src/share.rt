@@ -1,0 +1,34 @@
+//! 2 者が持ち合い、必ず一致する ghost state。実行時には何もせず、場所も取らない。
+
+use std::algebra::{Algebra, Element};
+
+pub struct Agree;
+
+unsafe impl Algebra for Agree {
+    ghost compose = { specs.composition };
+}
+
+/// 一方の持ち分。値は `specs.talk_of` で読む。
+pub type Share = Element<Agree>;
+
+/// 新しい履歴を、2 つの持ち分に分けて作る。
+pub fn pair() -> (Share, Share)
+    ensures names { result.0.name ≡ result.1.name }
+    ensures talks { (specs.talk_of result.0 ≡ specs.at_first) × (specs.talk_of result.1 ≡ specs.at_first) }
+{
+    Share::new().split()
+}
+
+/// 値を変えられるのは、2 つがそろったときだけ。2 つが一致していたことも分かる。
+pub fn change(mine: &mut Share, other: &mut Share)
+    ghost change: { specs.Talk → specs.Talk }
+    requires { mine.old.name ≡ other.old.name }
+    ensures names { (mine.new.name ≡ mine.old.name) × (other.new.name ≡ other.old.name) }
+    ensures agreed { specs.talk_of mine.old ≡ specs.talk_of other.old }
+    ensures talks {
+        (specs.talk_of mine.new ≡ change (specs.talk_of mine.old))
+        × (specs.talk_of other.new ≡ change (specs.talk_of mine.old))
+    }
+{
+    mine.exchange(other);
+}

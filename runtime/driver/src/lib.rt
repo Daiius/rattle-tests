@@ -1,0 +1,350 @@
+//! `async fn` が接続への読み書きを頼み、実行器が system call を行うための受け渡し口。
+//!
+//! `async fn` の契約には IO の約束を書けない。そこで、接続ごとの履歴を両側が ghost state として持ち合い、
+//! async 側の普通の `ensures` を、実行器側の `ensures io` に結び付ける。
+//!
+//! - `Stream`: async 側。`read`・`write` を頼み、返事を待つ
+//! - `Driver`: 実行器側。頼まれた system call を 1 つ行い、返事を置く
+
+#![targets("x86_64-linux")]
+
+mod share;
+
+use share::{Share, change, pair};
+use std::cell::HasKey;
+use std::future::Future;
+use std::io;
+use std::marker::Model;
+use std::sync::{Arc, KeyedMutex};
+use std::task::{Context, Poll, Waker};
+
+/// 1 回に読み書きする大きさの上限
+pub const SIZE: usize = 64;
+
+/// 頼みごと。`is_read` なら読む。そうでなければ `bytes` の先頭 `size` bytes を書く。
+#[derive(Clone, Copy)]
+pub struct Errand {
+    pub is_read: bool,
+    pub bytes: [u8; SIZE],
+    pub size: usize,
+}
+
+/// 返事。`count` は進んだ bytes 数で、失敗と切断も 0 になる。読んだものは `bytes` の先頭にある。
+#[derive(Clone, Copy)]
+pub struct Answer {
+    pub bytes: [u8; SIZE],
+    pub count: usize,
+}
+
+/// 頼みごとの進み具合。
+#[derive(Clone, Copy)]
+enum Phase {
+    Idle,
+    Asked(Errand),
+    Taken,
+    Done(Answer),
+}
+
+/// 両側が共有するもの。`told` は async 側が知っている履歴、`done` は実際に行った履歴。
+#[derive(Drop)]
+struct Mailbox {
+    phase: Phase,
+    told: Share,
+    done: Share,
+    ghost linked: { specs.Linked phase (specs.talk_of told) (specs.talk_of done) },
+}
+
+/// どの接続のものかは、2 つの持ち分の名前で決まる。
+impl HasKey for Mailbox {
+    ghost Key = { ℕ × ℕ };
+    ghost key = { λ it. (it.told.name, it.done.name) };
+}
+
+#[derive(Drop)]
+pub struct Stream {
+    mailbox: Arc<KeyedMutex<Mailbox>>,
+    told: Share,
+    ghost name: { told.name ≡ mailbox.first.told.name },
+}
+
+/// 契約からは、どの接続のものかと、その履歴が見える。
+impl Model for Stream {
+    ghost Value = { specs.End };
+    ghost Stream = { λ mailbox told. record { id = (mailbox.first.told.name, mailbox.first.done.name); talk = specs.talk_of told } };
+}
+
+#[derive(Drop)]
+pub struct Driver {
+    mailbox: Arc<KeyedMutex<Mailbox>>,
+    done: Share,
+    ghost name: { done.name ≡ mailbox.first.done.name },
+}
+
+impl Model for Driver {
+    ghost Value = { specs.End };
+    ghost Driver = { λ mailbox done. record { id = (mailbox.first.told.name, mailbox.first.done.name); talk = specs.talk_of done } };
+}
+
+/// 新しい接続のための 1 組を作る。
+pub fn open() -> (Stream, Driver)
+    ensures id { result.0.id ≡ result.1.id }
+    ensures talks { (result.0.talk ≡ specs.at_first) × (result.1.talk ≡ specs.at_first) }
+{
+    let ((told, own_told), (done, own_done)) = (pair(), pair());
+    let mailbox = Arc::new(KeyedMutex::new(Mailbox { phase: Phase::Idle, told, done }));
+    (Stream { mailbox: mailbox.clone(), told: own_told }, Driver { mailbox, done: own_done })
+}
+
+/// 履歴の両方の持ち分に、頼みごとを書き込む。
+fn raise(mine: &mut Share, other: &mut Share, errand: Errand)
+    requires { mine.old.name ≡ other.old.name }
+    ensures names { (mine.new.name ≡ mine.old.name) × (other.new.name ≡ other.old.name) }
+    ensures agreed { specs.talk_of mine.old ≡ specs.talk_of other.old }
+    ensures talks {
+        (specs.talk_of mine.new ≡ specs.asking (specs.order_of errand) (specs.talk_of mine.old))
+        × (specs.talk_of other.new ≡ specs.asking (specs.order_of errand) (specs.talk_of mine.old))
+    }
+{
+    change(mine, other);
+}
+
+/// 履歴の両方の持ち分に、頼みごとの返事を書き込む。
+fn settle(mine: &mut Share, other: &mut Share, answer: Answer)
+    requires { mine.old.name ≡ other.old.name }
+    ensures names { (mine.new.name ≡ mine.old.name) × (other.new.name ≡ other.old.name) }
+    ensures agreed { specs.talk_of mine.old ≡ specs.talk_of other.old }
+    ensures talks {
+        (specs.talk_of mine.new ≡ specs.answered answer (specs.talk_of mine.old))
+        × (specs.talk_of other.new ≡ specs.answered answer (specs.talk_of mine.old))
+    }
+{
+    change(mine, other);
+}
+
+impl Stream {
+    /// 頼みごとを置く。すぐには何も起きない。
+    fn ask(&mut self, errand: Errand)
+        requires sane { specs.IsSane errand }
+        requires idle { self.old.talk.pending ≡ specs.nothing }
+        ensures { self.new ≡ record self.old { talk = specs.asking (specs.order_of errand) self.old.talk } }
+    {
+        let (mailbox, told) = (&*self.mailbox, &mut self.told);
+        mailbox.with(move |state|
+            requires { (told.old.name ≡ state.old.told.name) × ((specs.talk_of told.old).pending ≡ specs.nothing) × specs.IsSane errand }
+            ensures key { (state.new.told.name ≡ state.old.told.name) × (state.new.done ≡ state.old.done) }
+            ensures name { told.new.name ≡ told.old.name }
+            ensures talk { specs.talk_of told.new ≡ specs.asking (specs.order_of errand) (specs.talk_of told.old) }
+        {
+            raise(told, &mut state.told, errand);
+            state.phase = Phase::Asked(errand);
+        });
+    }
+
+    /// 返事が届いていれば受け取る。
+    fn collect(&mut self) -> Option<Answer>
+        ensures { specs.Collects result self.old self.new }
+    {
+        let (mailbox, told) = (&*self.mailbox, &mut self.told);
+        mailbox.with(move |state|
+            requires { told.old.name ≡ state.old.told.name }
+            ensures key { (state.new.told.name ≡ state.old.told.name) × (state.new.done ≡ state.old.done) }
+            ensures name { told.new.name ≡ told.old.name }
+            ensures talk { specs.Gets result (specs.talk_of told.old) (specs.talk_of told.new) }
+        {
+            let own = told;
+            let Phase::Done(answer) = state.phase else {
+                return None;
+            };
+            settle(own, &mut state.told, answer);
+            state.phase = Phase::Idle;
+            Some(answer)
+        })
+    }
+}
+
+impl Driver {
+    /// 頼みごとがあれば引き受ける。
+    fn take(&mut self) -> Option<Errand>
+        requires { self.old.talk.pending ≡ specs.nothing }
+        ensures { specs.Takes result self.old self.new }
+    {
+        let (mailbox, done) = (&*self.mailbox, &mut self.done);
+        mailbox.with(move |state|
+            requires { (done.old.name ≡ state.old.done.name) × ((specs.talk_of done.old).pending ≡ specs.nothing) }
+            ensures key { (state.new.done.name ≡ state.old.done.name) × (state.new.told ≡ state.old.told) }
+            ensures name { done.new.name ≡ done.old.name }
+            ensures talk { specs.Receives result (specs.talk_of done.old) (specs.talk_of done.new) }
+        {
+            let own = done;
+            let Phase::Asked(errand) = state.phase else {
+                return None;
+            };
+            raise(own, &mut state.done, errand);
+            state.phase = Phase::Taken;
+            Some(errand)
+        })
+    }
+
+    /// 引き受けた頼みごとの返事を置く。
+    fn post(&mut self, answer: Answer)
+        requires fits { specs.Fits self.old.talk.pending answer }
+        ensures { self.new ≡ record self.old { talk = specs.answered answer self.old.talk } }
+    {
+        let (mailbox, done) = (&*self.mailbox, &mut self.done);
+        mailbox.with(move |state|
+            requires { (done.old.name ≡ state.old.done.name) × specs.Fits (specs.talk_of done.old).pending answer }
+            ensures key { (state.new.done.name ≡ state.old.done.name) × (state.new.told ≡ state.old.told) }
+            ensures name { done.new.name ≡ done.old.name }
+            ensures talk { specs.talk_of done.new ≡ specs.answered answer (specs.talk_of done.old) }
+        {
+            settle(done, &mut state.done, answer);
+            state.phase = Phase::Done(answer);
+        });
+    }
+}
+
+/// 一度だけ実行器に戻る。
+#[derive(Drop)]
+struct Pause {
+    is_over: bool,
+}
+
+impl Future for Pause {
+    type Output = ();
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        if self.is_over {
+            return Poll::Ready(());
+        }
+        self.is_over = true;
+        Poll::Pending
+    }
+
+    fn finish(pin self) {}
+}
+
+impl Stream {
+    /// 届くまで待って読む。`count` が 0 なら、相手が閉じたか、失敗した。
+    pub async fn read(&mut self) -> Answer
+        requires { self.old.talk.pending ≡ specs.nothing }
+        ensures at_most { result.count ≤ 64 }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures talk { self.new.talk ≡ specs.after specs.reading result self.old.talk }
+    {
+        self.ask(Errand { is_read: true, bytes: [0; SIZE], size: 0 });
+        loop {
+            if let Some(answer) = self.collect() {
+                return answer;
+            }
+            Pause { is_over: false }.await;
+        }
+    }
+
+    /// 先頭から何 bytes 書けたかを返す。0 なら失敗した。
+    pub async fn write(&mut self, bytes: &[u8]) -> usize
+        requires idle { self.old.talk.pending ≡ specs.nothing }
+        requires size { (0 < length bytes.now) × (length bytes.now ≤ 64) }
+        ensures at_most { result ≤ length bytes.now }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures talk { self.new.talk ≡ record self.old.talk { sent = self.old.talk.sent ++ take result bytes.now } }
+    {
+        let mut copied = [0; SIZE];
+        let (front, _rest) = copied.split_at_mut(bytes.len());
+        front.copy_from_slice(bytes);
+        self.ask(Errand { is_read: false, bytes: copied, size: bytes.len() });
+        loop {
+            if let Some(answer) = self.collect() {
+                return answer.count;
+            }
+            Pause { is_over: false }.await;
+        }
+    }
+}
+
+/// 頼みごとの system call を 1 回だけ行う。
+fn perform(descriptor: u32, errand: Errand) -> Answer
+    requires { specs.IsSane errand }
+    ensures { specs.Fits (specs.order_of errand) result }
+    always io { specs.Own (specs.Working descriptor io.old) io.log }
+    ensures io { specs.Performs descriptor errand result io.old io.new }
+{
+    if errand.is_read {
+        let mut bytes = [0; SIZE];
+        return match io::read(descriptor, &mut bytes) {
+            Ok(count) => Answer { bytes, count },
+            Err(_error) => Answer { bytes, count: 0 },
+        };
+    }
+    let (wanted, _rest) = errand.bytes.split_at(errand.size);
+    match io::write(descriptor, wanted) {
+        Ok(count) => Answer { bytes: errand.bytes, count },
+        Err(_error) => Answer { bytes: errand.bytes, count: 0 },
+    }
+}
+
+impl Driver {
+    /// 頼みごとがあれば、それを行って返事を置く。
+    fn work(&mut self, descriptor: u32)
+        requires { self.old.talk.pending ≡ specs.nothing }
+        ensures { self.new.talk.pending ≡ specs.nothing }
+        always io { specs.Own (specs.Working descriptor io.old) io.log }
+        ensures io { specs.Served descriptor self.old self.new io.old io.new }
+    {
+        let Some(errand) = self.take() else {
+            return;
+        };
+        let answer = perform(descriptor, errand);
+        self.post(answer);
+    }
+
+    /// future が終わるまで、進めることと、頼まれた system call を行うことを繰り返す。
+    pub fn run<F: Future + Drop>(&mut self, descriptor: u32, mut future: F) -> F::Output
+        requires future { F-Future.reaches future future Poll.Pending }
+        requires idle { self.old.talk.pending ≡ specs.nothing }
+        ensures { (last : F) × F-Future.reaches future last (Poll.Ready result) }
+        ensures idle { self.new.talk.pending ≡ specs.nothing }
+        always io { specs.Own (specs.Working descriptor io.old) io.log }
+        ensures io { specs.Served descriptor self.old self.new io.old io.new }
+    {
+        let mut context = Context::from_waker(Waker::noop());
+        loop {
+            if let Poll::Ready(output) = F::poll(&pin mut future, &mut context) {
+                return output;
+            }
+            self.work(descriptor);
+        }
+    }
+}
+
+/// async 側が終わったら、その履歴は実行器の履歴と同じである。
+pub fn settled(stream: &mut Stream, driver: &mut Driver)
+    requires id { stream.old.id ≡ driver.old.id }
+    requires idle { (stream.old.talk.pending ≡ specs.nothing) × (driver.old.talk.pending ≡ specs.nothing) }
+    ensures same { (stream.new ≡ stream.old) × (driver.new ≡ driver.old) }
+    ensures talks { stream.old.talk ≡ driver.old.talk }
+{
+    let (mailbox, told, done) = (&*stream.mailbox, &mut stream.told, &mut driver.done);
+    mailbox.with(move |state|
+        requires names { (told.old.name ≡ state.old.told.name) × (done.old.name ≡ state.old.done.name) }
+        requires idle {
+            ((specs.talk_of told.old).pending ≡ specs.nothing) × ((specs.talk_of done.old).pending ≡ specs.nothing)
+        }
+        ensures key { (state.new.told.name ≡ state.old.told.name) × (state.new.done.name ≡ state.old.done.name) }
+        ensures names { (told.new.name ≡ told.old.name) × (done.new.name ≡ done.old.name) }
+        ensures talks { (specs.talk_of told.new ≡ specs.talk_of told.old) × (specs.talk_of done.new ≡ specs.talk_of done.old) }
+        ensures same { specs.talk_of told.old ≡ specs.talk_of done.old }
+    {
+        compare(told, &mut state.told);
+        compare(done, &mut state.done);
+    });
+}
+
+/// 2 つの持ち分が一致していることを確かめる。
+fn compare(mine: &mut Share, other: &mut Share)
+    requires { mine.old.name ≡ other.old.name }
+    ensures names { (mine.new.name ≡ mine.old.name) × (other.new.name ≡ other.old.name) }
+    ensures agreed { specs.talk_of mine.old ≡ specs.talk_of other.old }
+    ensures talks { (specs.talk_of mine.new ≡ specs.talk_of mine.old) × (specs.talk_of other.new ≡ specs.talk_of mine.old) }
+{
+    change(mine, other);
+}

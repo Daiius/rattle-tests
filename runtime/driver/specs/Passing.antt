@@ -1,0 +1,61 @@
+-- 頼みごとの受け渡し。mailbox の状態と、両側の履歴の関係。
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
+from Rattle.driver.types use Answer, Asked, Done, Errand, Idle, Phase, Taken
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use length, take
+from std.Bool use cond, false
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- 契約から見た Stream と Driver
+pub record End : Type 0 where
+  pub id : ℕ × ℕ
+  pub talk : Talk
+
+abbrev pub order_of : Errand → Order
+order_of it = cond it.is_read reading (writing (take it.size it.bytes))
+
+abbrev pub IsSane : Errand → Type 0
+IsSane it = (it.size ≤ 64) × (it.is_read ≡ false → 0 < it.size)
+
+abbrev pub asking : Order → Talk → Talk
+asking order talk = record talk { pending = order }
+
+-- 頼んでいた処理が `count` bytes 進んだあとの履歴
+abbrev pub after : Order → Answer → Talk → Talk
+after nothing _ talk = talk
+after reading it talk =
+    record { pending = nothing; received = talk.received ++ take it.count it.bytes; sent = talk.sent }
+after (writing bytes) it talk =
+    record { pending = nothing; received = talk.received; sent = talk.sent ++ take it.count bytes }
+
+abbrev pub answered : Answer → Talk → Talk
+answered it talk = after talk.pending it talk
+
+-- 返事が、頼んだ大きさを超えていない
+abbrev pub Fits : Order → Answer → Type 0
+Fits nothing _ = ⊥
+Fits reading it = it.count ≤ 64
+Fits (writing bytes) it = it.count ≤ length bytes
+
+-- **両側の履歴のずれは、mailbox にある分だけ。**
+abbrev pub Linked : Phase → (told done : Talk) → Type 0
+Linked Idle told done = (told.pending ≡ nothing) × (done ≡ told)
+Linked (Asked it) told done = IsSane it × (told.pending ≡ order_of it) × (done ≡ asking nothing told)
+Linked Taken told done = done ≡ told
+Linked (Done it) told done = Fits told.pending it × (done ≡ answered it told)
+
+abbrev pub Gets : Option Answer → (old new : Talk) → Type 0
+Gets None old new = new ≡ old
+Gets (Some it) old new = Fits old.pending it × (new ≡ answered it old)
+
+abbrev pub Collects : Option Answer → (old new : End) → Type 0
+Collects it old new = (new.id ≡ old.id) × Gets it old.talk new.talk
+
+abbrev pub Receives : Option Errand → (old new : Talk) → Type 0
+Receives None old new = new ≡ old
+Receives (Some it) old new = IsSane it × (new ≡ asking (order_of it) old)
+
+abbrev pub Takes : Option Errand → (old new : End) → Type 0
+Takes it old new = (new.id ≡ old.id) × Receives it old.talk new.talk

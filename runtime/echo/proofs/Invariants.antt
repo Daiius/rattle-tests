@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.echo.crate.given as given
+from Prim.Native.Nat use ◌≤◌
+from Rattle.driver.contracts use impl-Stream-2-read-future-Hidden, impl-Stream-2-write-future-Hidden
+from Rattle.echo.specs use nothing
+from native.List use drop, length
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub echo {𝓁} :
+    ⦃the-impl-Stream-2-read-future : impl-Stream-2-read-future-Hidden {𝓁}⦄
+    → ⦃the-impl-Stream-2-write-future : impl-Stream-2-write-future-Hidden {𝓁}⦄ → given.echo-given {𝓁, _}
+echo = record {
+  -- 次を読む前には、受け取ったものを全部返し終えている
+  loop-answer = λ now.
+      (now.stream.talk.pending ≡ nothing) × (now.stream.id ≡ now.args.stream.id) × (now.stream.talk.sent ≡ now.stream.talk.received);
+  -- 書いている途中では、まだ返していないのは `arrived` の残りだけ
+  loop-start = λ now.
+      (now.stream.talk.pending ≡ nothing) × (now.stream.id ≡ now.args.stream.id) × (now.start ≤ length now.arrived.now)
+      × (now.stream.talk.sent ++ drop now.start now.arrived.now ≡ now.stream.talk.received);
+}

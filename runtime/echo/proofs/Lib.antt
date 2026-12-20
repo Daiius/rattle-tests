@@ -1,0 +1,75 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Pieces
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.echo.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.driver.contracts use impl-Stream-2-read-future-Hidden, impl-Stream-2-write-future-Hidden
+from Rattle.driver.specs use Talk
+from Rattle.echo.crate.proofs.Pieces use all_dropped, length_take_is, one_piece, split_length
+from native.List use drop, length, take
+from std.Bool use false≢true
+from std.List use List, [], append-nil, ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 0 bytes しか読めなかった。履歴は増えていない
+pub echo-returns-then-count-eq0 {𝓁} :
+    ⦃the-impl-Stream-2-read-future : impl-Stream-2-read-future-Hidden {𝓁}⦄
+    → ⦃the-impl-Stream-2-write-future : impl-Stream-2-write-future-Hidden {𝓁}⦄ → needs.echo-returns-then-count-eq0-goal {𝓁}
+echo-returns-then-count-eq0 known =
+    let (_, same, is_all) = known.loop-answer.invariant in
+    let now = known.await-answer.ensures.lower in
+    let old = known.loop-answer.stream.talk in
+    let nothing_new = ap (λ (n : ℕ). old.received ++ take n known.await-answer.result.bytes) known.if-count-eq0.is ∙ append-nil old.received in
+    let whole = ap (λ (it : Talk). it.sent) now.talk ∙ is_all ∙ sym (ap (λ (it : Talk). it.received) now.talk ∙ nothing_new) in
+    record { lower = record {
+      id = now.id ∙ same;
+      idle = ap (λ (it : Talk). it.pending) now.talk;
+      echoes = (([], append-nil _ ∙ whole), λ _. whole);
+    } }
+
+-- 書けなかった。返したのは、受け取ったものの先頭部分
+pub echo-returns-then-count-eq0-2 {𝓁} :
+    ⦃the-impl-Stream-2-read-future : impl-Stream-2-read-future-Hidden {𝓁}⦄
+    → ⦃the-impl-Stream-2-write-future : impl-Stream-2-write-future-Hidden {𝓁}⦄ → needs.echo-returns-then-count-eq0-2-goal {𝓁}
+echo-returns-then-count-eq0-2 known =
+    let (idle, same, _, so_far) = known.loop-start.invariant in
+    let now = known.await-count.ensures.lower in
+    let old = known.loop-start.stream.talk in
+    let left = known.split_at-_before.result.1.now in
+    let nothing_new = ap (λ (n : ℕ). old.sent ++ take n left) known.if-count-eq0-2.is ∙ append-nil old.sent in
+    let rest = drop known.loop-start.start known.split_at-arrived.result.0.now in
+    record { lower = record {
+      id = now.id ∙ same;
+      idle = ap (λ (it : Talk). it.pending) now.talk ∙ idle;
+      echoes = ((rest, ap (◌++ rest) (ap (λ (it : Talk). it.sent) now.talk ∙ nothing_new) ∙ so_far
+          ∙ sym (ap (λ (it : Talk). it.received) now.talk)),
+        λ wrong. absurd (false≢true wrong));
+    } }
+
+pub echo-loop-start-preserved {𝓁} :
+    ⦃the-impl-Stream-2-read-future : impl-Stream-2-read-future-Hidden {𝓁}⦄
+    → ⦃the-impl-Stream-2-write-future : impl-Stream-2-write-future-Hidden {𝓁}⦄ → needs.echo-loop-start-preserved-goal {𝓁}
+echo-loop-start-preserved known =
+    let (idle, same, few, so_far) = known.loop-start.invariant in
+    let now = known.await-count.ensures.lower in
+    let old = known.loop-start.stream.talk in
+    let arrived = known.split_at-arrived.result.0.now in
+    let start = known.loop-start.start in
+    let count = known.await-count.result in
+    let rest = known.split_at-_before.ensures.rest in
+    let sent = ap (λ (it : Talk). it.sent) now.talk ∙ ap (λ (it : List ℕ). old.sent ++ take count it) rest in
+    (ap (λ (it : Talk). it.pending) now.talk ∙ idle, now.id ∙ same,
+      omega only (known.start.is, now.at_most, ap length rest, split_length start arrived, length_take_is start arrived few, few, known.loop-start-test.is, known.len.ensures.value),
+      (λ i. sent i ++ drop (known.start.is i) arrived) ∙ one_piece start count arrived so_far
+        ∙ sym (ap (λ (it : Talk). it.received) now.talk))
+
+pub echo-loop-answer-preserved {𝓁} :
+    ⦃the-impl-Stream-2-read-future : impl-Stream-2-read-future-Hidden {𝓁}⦄
+    → ⦃the-impl-Stream-2-write-future : impl-Stream-2-write-future-Hidden {𝓁}⦄ → needs.echo-loop-answer-preserved-goal {𝓁}
+echo-loop-answer-preserved known =
+    let (idle, same, few, so_far) = known.loop-start.invariant in
+    let arrived = known.split_at-arrived.result.0.now in
+    let done = all_dropped known.loop-start.start arrived (omega only (known.loop-start-test.is, known.len.ensures.value)) in
+    (idle, same, sym (append-nil _) ∙ ap (known.loop-start.stream.talk.sent ++◌) (sym done) ∙ so_far)

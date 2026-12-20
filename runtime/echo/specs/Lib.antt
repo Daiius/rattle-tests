@@ -1,0 +1,19 @@
+-- echo の約束。
+from Prim.Native.Nat use ℕ
+pub from Rattle.driver.specs use Own, Working, at_first, nothing
+from Rattle.std.specs.System.Io use Exchange, Transfers
+from std.Bool use Bool, true
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- 返したものは、受け取ったものの先頭部分。`whole` なら、受け取ったもの全部。
+abbrev pub Echoes : (whole : Bool) (received sent : List ℕ) → Type 0
+Echoes whole received sent =
+    ((rest : List ℕ) × (sent ++ rest ≡ received)) × (whole ≡ true → sent ≡ received)
+
+-- **この接続への system call は read と write だけで、書いた bytes は、読んだ bytes を順番どおりに返したもの。**
+abbrev pub Echoed : (whole : Bool) (descriptor : ℕ) (before after : List Exchange) → Type 0
+Echoed whole descriptor before after =
+    (calls : List Exchange) × (received sent : List ℕ) × (before ++ calls ≡ after)
+    × Transfers descriptor descriptor calls received sent
+    × Echoes whole received sent

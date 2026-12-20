@@ -1,0 +1,40 @@
+-- 少しずつ書いても、順番どおりにつながる。
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from native.List use drop, length, take
+from Rattle.std.specs.Lemmas.Io use length_joined, take-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+drop_twice : (n m : ℕ) (a : List ℕ) → drop m (drop n a) ≡ drop (n + m) a
+drop_twice zero m a = let same : m ≡ 0 + m = omega in ap (λ k. drop k a) same
+drop_twice (suc n) zero [] = let same : suc n ≡ suc n + 0 = omega in ap (λ k. drop k []) same
+drop_twice (suc n) (suc m) [] = let same : suc (n + suc m) ≡ suc n + suc m = omega in ap (λ k. drop k []) same
+drop_twice (suc n) m (x ∷ a) =
+    let same : suc (n + m) ≡ suc n + m = omega in drop_twice n m a ∙ ap (λ k. drop k (x ∷ a)) same
+
+pub split_length : (n : ℕ) (a : List ℕ) → length (take n a) + length (drop n a) ≡ length a
+split_length n a = sym (length_joined (take n a) (drop n a)) ∙ ap length (take-drop n a)
+
+pub all_dropped : (n : ℕ) (a : List ℕ) → length a ≤ n → drop n a ≡ []
+all_dropped zero [] _ = refl
+all_dropped zero (_ ∷ _) few = absurd (omega only few)
+all_dropped (suc _) [] _ = refl
+all_dropped (suc n) (_ ∷ a) few = all_dropped n a (omega only few)
+
+pub length_take : (n : ℕ) (a : List ℕ) → length (take n a) ≤ length a
+length_take zero _ = omega
+length_take (suc _) [] = omega
+length_take (suc n) (_ ∷ a) = omega (length_take n a)
+
+pub length_take_is : (n : ℕ) (a : List ℕ) → n ≤ length a → length (take n a) ≡ n
+length_take_is zero _ _ = refl
+length_take_is (suc _) [] few = absurd (omega only few)
+length_take_is (suc n) (_ ∷ a) few = ap suc (length_take_is n a (omega only few))
+
+pub one_piece : {sent received : List ℕ} (start count : ℕ) (arrived : List ℕ)
+    → sent ++ drop start arrived ≡ received
+    → (sent ++ take count (drop start arrived)) ++ drop (start + count) arrived ≡ received
+one_piece {sent} start count arrived so_far =
+    ap ((sent ++ take count (drop start arrived)) ++◌) (sym (drop_twice start count arrived))
+    ∙ append_assoc sent (take count (drop start arrived)) (drop count (drop start arrived))
+    ∙ ap (sent ++◌) (take-drop count (drop start arrived)) ∙ so_far
