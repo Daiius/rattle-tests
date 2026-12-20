@@ -1,0 +1,115 @@
+-- このサーバーの約束。ここを読めば、コードや証明を読まなくても何が保証されるか分かる。
+
+from Prim.Native.Char use code
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.core.specs.Sequences.Search use starts_with
+pub from Rattle.std.specs.System.Io use Own, Transfers, all_calls
+from Rattle.std.specs.System.Io use Exchange, count_of
+from native.Bool use eqb, ltb
+from native.List use length, take
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- 応答の形
+
+abbrev pub text : String → List ℕ
+text String.[] = []
+text (String.◌∷◌ c rest) = code c ∷ text rest
+
+abbrev pub new_line : List ℕ
+new_line = [ 13, 10 ]
+
+abbrev pub line : String → List ℕ
+line it = text it ++ new_line
+
+-- 100 より小さい数を 10 進で書いたもの。
+abbrev pub decimal : ℕ → List ℕ
+decimal n = cond (ltb n 10) [ 48 + n ] [ 48 + n / 10, 48 + n % 10 ]
+
+-- Content-Length は本文の長さから計算するので、食い違うことがない。
+abbrev pub page : (status kind body : String) → List ℕ
+page status kind body =
+    let content = text body ++ [ 10 ] in
+    text "HTTP/1.1 " ++ line status
+    ++ (text "Content-Type: " ++ text kind ++ line "; charset=utf-8")
+    ++ (text "Content-Length: " ++ decimal (length content) ++ new_line)
+    ++ line "Connection: close"
+    ++ line "Cache-Control: no-store"
+    ++ line "X-Content-Type-Options: nosniff"
+    ++ line "Content-Security-Policy: default-src 'none'"
+    ++ new_line
+    ++ content
+
+abbrev pub home : List ℕ
+home = page "200 OK" "text/html"
+    "<!doctype html><title>Rattle</title><h1>Hello from a verified server</h1>"
+
+abbrev pub health : List ℕ
+health = page "200 OK" "text/plain" "ok"
+
+abbrev pub not_found : List ℕ
+not_found = page "404 Not Found" "text/plain" "not found"
+
+abbrev pub bad_request : List ℕ
+bad_request = page "400 Bad Request" "text/plain" "bad request"
+
+abbrev pub too_large : List ℕ
+too_large = page "431 Request Header Fields Too Large" "text/plain" "request too large"
+
+-- ---- どの応答を返すか
+
+abbrev pub blank_line : List ℕ
+blank_line = new_line ++ new_line
+
+abbrev pub has_end : (input : List ℕ) → Bool
+has_end [] = false
+has_end (byte ∷ rest) = starts_with eqb (byte ∷ rest) blank_line || has_end rest
+
+-- 応答は、読んだバイト列だけで決まる。返すものは、上の 5 つのどれかに限る。
+abbrev pub respond : (input : List ℕ) → List ℕ
+respond input =
+    cond (has_end input)
+      (cond (starts_with eqb input (line "GET / HTTP/1.1")) home
+        (cond (starts_with eqb input (line "GET /health HTTP/1.1")) health
+          (cond (starts_with eqb input (text "GET /")) not_found bad_request)))
+      too_large
+
+-- ---- システムコールについての約束
+
+-- 空行まで読んだか、上限まで読んだ。これより前に応答を始めてはいけない。
+abbrev pub IsReady : (input : List ℕ) → Type 0
+IsReady input = (has_end input ≡ true) ⊎ (length input ≡ 4096)
+
+-- どの時点でも: 標準入力を読み、標準出力へ書く以外のことはしていない。読んだのは 4096 バイトまで。
+-- 書いたものは、その入力への応答の先頭部分である。まだ何も書いていないか、入力を受け取り終えている。
+abbrev pub Serving : List Exchange → Type 0
+Serving calls =
+    (input written rest : List ℕ)
+    × Transfers 0 1 calls input written
+    × (length input ≤ 4096)
+    × (written ++ rest ≡ respond input)
+    × ((written ≡ []) ⊎ IsReady input)
+
+-- 入力を受け取り終え、応答を最後まで書いた。
+abbrev pub Answered : List Exchange → Type 0
+Answered calls = (input : List ℕ) × Transfers 0 1 calls input (respond input) × IsReady input
+
+-- 最後のシステムコールが失敗したか、1 バイトも進まなかった（相手が切断したなど）。
+abbrev pub Stopped : List Exchange → Type 0
+Stopped calls =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+    × (count_of last ≡ 0)
+
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls = ((status ≡ 0) × Answered calls) ⊎ ((status ≡ 1) × Stopped calls)
+
+-- ---- 内部の関数の約束
+
+abbrev pub Received : Option ℕ → (buffer : List ℕ) → List Exchange → Type 0
+Received none _ calls = Stopped calls
+Received (some count) buffer calls =
+    Transfers 0 1 calls (take count buffer) [] × IsReady (take count buffer)

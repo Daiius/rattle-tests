@@ -5,6 +5,16 @@ out/
 __pycache__/
 # make_broken.py が作るもの
 /httpd/broken/*/
+# 手で作ったもの
+!/httpd/broken/early_reply/
+!/httpd/broken/false_success/
+!/httpd/broken/leak/
+!/httpd/broken/log_secretly/
+!/httpd/broken/no_bound_check/
+!/httpd/broken/no_heap_bad/
+!/httpd/broken/read_file/
+!/httpd/broken/reflect/
+!/httpd/broken/wrong_length/
 /runtime/broken/driver_*/
 /runtime/broken/echo_*/
 /runtime/broken/server_*/

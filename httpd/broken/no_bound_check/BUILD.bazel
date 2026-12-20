@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "no_bound_check",
+    deps = ["@rattle//library/std"],
+)

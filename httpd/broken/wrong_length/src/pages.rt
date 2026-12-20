@@ -1,0 +1,11 @@
+//! 応答とリクエストの決まり文句。正しい中身は `specs/Lib.antt` が決め、ずれていれば証明が通らない。
+
+pub const END: [u8; 4] = *b"\r\n\r\n";
+pub const GET: [u8; 5] = *b"GET /";
+pub const GET_HOME: [u8; 16] = *b"GET / HTTP/1.1\r\n";
+pub const GET_HEALTH: [u8; 22] = *b"GET /health HTTP/1.1\r\n";
+pub const HOME: [u8; 275] = *b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 75\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\n<!doctype html><title>Rattle</title><h1>Hello from a verified server</h1>\n";
+pub const HEALTH: [u8; 204] = *b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 3\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nok\n";
+pub const NOT_FOUND: [u8; 219] = *b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 10\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nnot found\n";
+pub const BAD_REQUEST: [u8; 223] = *b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 12\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nbad request\n";
+pub const TOO_LARGE: [u8; 249] = *b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 18\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nrequest too large\n";

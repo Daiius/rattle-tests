@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌
+from Rattle.no_heap_bad.crate.given use has_end-given, receive-given
+from Rattle.no_heap_bad.specs use has_end as ends
+from Rattle.std.specs.System.Io use Transfers
+from native.List use length, take
+from std.List use []
+from std.Path use ◌≡◌
+
+abbrev pub has_end {𝓁} : has_end-given {𝓁, _}
+has_end = record { loop-rest = λ now. ends now.rest.now ≡ ends now.input.now }
+
+abbrev pub receive {𝓁} : receive-given {𝓁, _}
+receive = record {
+  loop-buffer = λ now.
+      (now.count < 4096) × (length now.buffer.old ≡ 4096)
+      × Transfers 0 1 now.io.now (take now.count now.buffer.old) [];
+}

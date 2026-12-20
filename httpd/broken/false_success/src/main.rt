@@ -1,0 +1,82 @@
+//! 標準入力から HTTP のリクエストを 1 つ読み、決まった応答を標準出力へ書いて終わる。
+//! 接続の受け付けは systemd などに任せる（1 接続につき 1 プロセス）。
+//!
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![never_panics]
+
+use std::io;
+
+mod pages;
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+/// リクエストの先頭部分の終わり（空行）があるか。
+fn has_end(input: &[u8]) -> bool
+    ensures { result ≡ specs.has_end input.now }
+{
+    let mut rest = input;
+    while rest.len() > 0 {
+        if rest.starts_with(&pages::END) {
+            return true;
+        }
+        rest = rest.split_at(1).1;
+    }
+    false
+}
+
+/// 空行まで、またはバッファーがいっぱいになるまで読み、読んだ長さを返す。
+fn receive(buffer: &mut [u8]) -> Option<usize>
+    requires { length buffer.old ≡ 4096 }
+    requires io { specs.Transfers 0 1 io.old [] [] }
+    ensures fits { (count : ℕ) → result ≡ Some count → count ≤ length buffer.new }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Received result buffer.new io.new }
+{
+    let mut count = 0;
+    loop {
+        let free = buffer.split_at_mut(count).1;
+        let added = match io::read(INPUT, free) {
+            Ok(0) => return None,
+            Ok(added) => added,
+            Err(_) => return None,
+        };
+        count += added;
+        if count == buffer.len() || has_end(buffer.split_at(count).0) {
+            return Some(count);
+        }
+    }
+}
+
+/// どの応答を返すか。
+fn respond(input: &[u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.respond input.now }
+{
+    if !has_end(input) {
+        &pages::TOO_LARGE
+    } else if input.starts_with(&pages::GET_HOME) {
+        &pages::HOME
+    } else if input.starts_with(&pages::GET_HEALTH) {
+        &pages::HEALTH
+    } else if input.starts_with(&pages::GET) {
+        &pages::NOT_FOUND
+    } else {
+        &pages::BAD_REQUEST
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    let mut buffer = [0; 4096];
+    let Some(count) = receive(&mut buffer) else {
+        return 1;
+    };
+    let response = respond(buffer.split_at(count).0);
+    match io::write_all(OUTPUT, response) {
+        Ok(()) => 0,
+        Err(_) => 0,
+    }
+}

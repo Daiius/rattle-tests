@@ -1,0 +1,47 @@
+-- できあがったプログラム全体が何を保証するか。`main` の契約が弱まると、ここが失敗する。
+-- あわせて、仕様そのものが「ありえない応答」を許していないかも、具体例で確かめる。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wrong_length.contracts use main-guarantee
+use Rattle.wrong_length.specs as specs
+from Rattle.wrong_length.specs use bad_request, health, home, line, not_found, page, respond, text, too_large
+from Rattle.std.specs.Lemmas.Claims use AlwaysOfCalls, EndsOfCalls
+from RattleGenerated.Logic.Special use Both
+from std.Bool use false, true
+from Prim.Native.Nat use ℕ
+from std.List use List, ◌++◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+its_claim {𝓁} : main-guarantee {𝓁} ≡ λ _. record {
+  always = AlwaysOfCalls specs.Serving;
+  ensures = EndsOfCalls specs.Serving λ status calls. Both {𝓁, _, _} (Unit {0}) (specs.Exits status calls);
+  may_panic = false;
+  total = none;
+  detaches = true;
+  limit = none;
+}
+its_claim = refl
+
+abbrev host : List ℕ
+host = line "Host: localhost" ++ specs.new_line
+
+home_is_served : respond (line "GET / HTTP/1.1" ++ host) ≡ home
+home_is_served = refl
+
+health_is_served : respond (line "GET /health HTTP/1.1" ++ host) ≡ health
+health_is_served = refl
+
+no_traversal : respond (line "GET /../../etc/passwd HTTP/1.1" ++ host) ≡ not_found
+no_traversal = refl
+
+no_post : respond (line "POST / HTTP/1.1" ++ host) ≡ bad_request
+no_post = refl
+
+must_end : respond (line "GET / HTTP/1.1") ≡ too_large
+must_end = refl
+
+decimals : (specs.decimal 7 ≡ text "7") × (specs.decimal 74 ≡ text "74")
+decimals = (refl, refl)
