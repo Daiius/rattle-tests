@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""壊した版の「開始地点」と「結果」を broken/results.md に記録し、ビルドの中間生成物を消す。check.sh が呼ぶ。
+"""壊した版がすべて拒否されたかを out/broken.log から判定する。check.sh が呼ぶ。
+
+「開始地点」と「結果」を broken/results.md に記録し、ビルドの中間生成物を消す。一部だけを検査したときは、その版の節だけを差し替える。
 
 開始地点は Rattle の commit と source のハッシュ、結果は拒否の理由である。同じ開始地点からなら、いつでも作り直せる。
 """
@@ -23,11 +25,16 @@ def digest(folder):
 
 
 def reasons():
-    """log から、パッケージごとの error と goal を集める。"""
+    """log から、パッケージごとの error と goal を集める。
+
+    検査が「証明が正しくない」と答えて終わったもの（Exit 1）だけを数える。メモリ不足や timeout で止まったものは、拒否ではない。
+    """
     found, package = {}, None
     for line in LOG.read_text(errors="replace").splitlines():
-        if it := re.search(r"Checking the (?:theorem|contracts) of //([^\s:]+):.* failed", line):
+        if it := re.search(r"Checking the (?:theorem|contracts) of //([^\s:]+):.* failed: \(Exit 1\)", line):
             package = it[1]
+        elif line.startswith("ERROR:"):
+            package = None
         elif package and re.match(r"\s*(error:|goal )", line):
             found.setdefault(package, {})[" ".join(line.split())[:160]] = None
     return {name: list(lines) for name, lines in found.items()}
@@ -42,17 +49,29 @@ def drop_outputs(package):
         shutil.rmtree(folder)
 
 
+packages = sys.argv[1:]
 why = reasons()
-commit = subprocess.run(["git", "-C", str(ROOT.parent / "rattle"), "rev-parse", "HEAD"],
-                        capture_output=True, text=True, check=True).stdout.strip()
-groups = {}
-for package in sys.argv[1:]:
-    groups.setdefault(pathlib.PurePosixPath(package).parent, []).append(package)
-for parent, packages in groups.items():
-    text = [f"# 壊した版の検査結果\n\ncheck.sh が書き出す（手で直さない）。Rattle の commit は `{commit}`。\n"]
-    for package in sorted(packages):
-        text.append(f"## {pathlib.PurePosixPath(package).name}\n\nsource: `{digest(ROOT / package)}`\n")
-        text.append("```\n" + "\n".join(why.get(package, ["拒否されていない"])) + "\n```\n")
-    (ROOT / parent / "results.md").write_text("\n".join(text))
-for package in sys.argv[1:]:
+missed = [package for package in packages if not why.get(package)]
+for package in missed:
+    print(f"拒否されていない: {package}")
+print(f"正しく拒否された: {len(packages) - len(missed)} / {len(packages)} 件")
+
+# CI の image に入れた Rattle には git の履歴がない。記録は手元で付けるものなので、そのときは省く。
+if (ROOT.parent / "rattle/.git").exists():
+    commit = subprocess.run(["git", "-C", str(ROOT.parent / "rattle"), "rev-parse", "--short=9", "HEAD"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    for parent in {(ROOT / package).parent for package in packages}:
+        given = {package for package in packages if (ROOT / package).parent == parent}
+        file = parent / "results.md"
+        sections = {}
+        if given != {str(it.parent.relative_to(ROOT)) for it in parent.glob("*/BUILD.bazel")} and file.exists():
+            sections = {it.split("\n", 1)[0]: it for it in file.read_text().split("\n## ")[1:]}
+        for package in given:
+            name = pathlib.PurePosixPath(package).name
+            lines = "\n".join(why.get(package, ["拒否されていない"]))
+            sections[name] = f"{name}\n\nsource: `{digest(ROOT / package)}`、Rattle: `{commit}`\n\n```\n{lines}\n```\n"
+        file.write_text("# 壊した版の検査結果\n\ncheck.sh が書き出す（手で直さない）。\n"
+                        + "".join(f"\n## {sections[name]}" for name in sorted(sections)))
+for package in packages:
     drop_outputs(package)
+sys.exit(bool(missed))

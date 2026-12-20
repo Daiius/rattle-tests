@@ -1,0 +1,56 @@
+name: Proofs
+
+# 変えた crate と、それに依存する crate の証明だけを検査する。説明は ci/README.md。
+# 全部の検査（壊した版も含む）は、手元の ./check.sh で行う。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: read   # image の pull
+  actions: read    # 最後に成功した run を調べる
+
+concurrency:
+  group: proofs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # v7.0.1。比べる commit まで遡るので、履歴を全部取る。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # PR なら base branch、main への push なら、最後にこの検査が成功した commit と比べる。
+      # 直前の commit と比べると、失敗したり cancel されたりした run の分が、次の run で検査されないまま成功になる。
+      # 比べる commit が HEAD の祖先にない（初回、force push）ときは、正しい版をすべて検査する。
+      - name: Choose the base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            BASE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/proofs.yml/runs?branch=main&event=push&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""')
+          fi
+          git merge-base --is-ancestor "${BASE:-none}" HEAD 2> /dev/null || BASE=all
+          echo "BASE=$BASE" | tee -a "$GITHUB_ENV"
+
+      - name: Log in to the container registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Check
+        run: ci/run.sh "$BASE"
+
+      - name: Show the disk space left
+        if: always()
+        run: df -h /

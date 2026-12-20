@@ -1,0 +1,8 @@
+# image の中だけで使う Bazel の設定。tools/bazel.sh が、リポジトリの .bazelrc に重ねる。
+# 標準ライブラリの検査結果は、image に入れたものをそのまま使う（検査し直さない）。
+common --define=checked=take
+common --local_resources=memory=HOST_RAM*.7
+common --local_resources=cpu=HOST_CPUS
+common --disk_cache=
+# mount した checkout の bazel-bin などを、container の中の path に書き換えない
+common --symlink_prefix=/

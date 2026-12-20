@@ -1,10 +1,10 @@
 # 壊した版の検査結果
 
-check.sh が書き出す（手で直さない）。Rattle の commit は `3237c1496bb7566637d2bacf51c67d8c984d4e56`。
+check.sh が書き出す（手で直さない）。
 
 ## sneaky_write
 
-source: `78c369d1708b540b`
+source: `78c369d1708b540b`、Rattle: `3237c1496`
 
 ```
 error: computed as far as they go, the two sides are `Path Bool (all is_read known.write.io) true` (left) and `Path Bool (all is_read known.io.old) true` (right

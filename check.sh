@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # 全部を検査する。broken/ の下は「拒否されるのが正しい」ので、通ってしまったら失敗とする。
-#   ./check.sh             全部        ./check.sh httpd   そのフォルダーだけ
+#   ./check.sh             全部        ./check.sh httpd io   そのフォルダーだけ（いくつでも）
+#   ./check.sh --changed origin/main   その commit から変えた crate と、それに依存する crate だけ
 set -uo pipefail
-cd "$(dirname "$0")"; top=${1:-}; top=${top%/}; mkdir -p out; status=0
-mapfile -t all < <(find ${top:-*} -name BUILD.bazel -not -path 'bazel-*' -printf '%h\n' | sort)
+cd "$(dirname "$0")"; mkdir -p out; status=0
+if [[ ${1:-} == --changed ]]; then
+  list=$(tools/affected.py "${2:?使い方: ./check.sh --changed 比べる commit}") || exit 1
+  [[ -n $list ]] || { echo "検査の要る変更はない"; exit 0; }
+  mapfile -t tops <<< "$list"; printf '検査する: %s\n' "${tops[@]}"
+elif (($#)); then tops=("${@%/}"); else tops=(*/); tops=("${tops[@]%/}"); fi
+found=$(find "${tops[@]}" -name BUILD.bazel -not -path 'bazel-*' -printf '%h\n') && [[ -n $found ]] || { echo "検査するものが見つからない" >&2; exit 1; }
+mapfile -t all < <(sort -u <<< "$found")
 
 # Rattle は、proofs/ と lemmas/ に .antt 以外のファイルがあるとビルドを断る。vim の .swp がよく当たる。
 mapfile -t others < <(find "${all[@]}" -type f \( -path '*/proofs/*' -o -path '*/lemmas/*' \) ! -name '*.antt' | sort -u)
@@ -13,8 +20,12 @@ if ((${#others[@]})); then
 fi
 
 # 壊した版が古い元から作られていると、壊した箇所と関係のない理由で拒否されてしまう。
-if [[ -z $top || $top == httpd || $top == httpd/broken ]]; then python3 httpd/make_broken.py --check || exit 1; fi
-if [[ -z $top || $top == runtime || $top == runtime/broken ]]; then python3 runtime/make_broken.py --check || exit 1; fi
+for script in */make_broken.py; do
+  area=${script%/*}
+  for top in "${tops[@]}"; do
+    if [[ $top == "$area" || $top == "$area/broken"* ]]; then python3 "$script" --check || exit 1; break; fi
+  done
+done
 
 good=(); bad=()
 for p in "${all[@]}"; do case "/$p/" in */broken/*) bad+=("$p") ;; *) good+=("$p") ;; esac; done
@@ -24,14 +35,7 @@ if ((${#good[@]})); then
   else status=1; echo "失敗あり（out/good.log）"; grep -E '^error|^    goal' out/good.log | cut -c1-200 | head -40; fi
 fi
 if ((${#bad[@]})); then
-  # 「証明の失敗」で止まったものだけを数える。設定の誤りなどで止まったものは、拒否とは認めない。
-  tools/bazel.sh build "${bad[@]/#///}" > out/broken.log 2>&1; refused=0
-  for p in "${bad[@]}"; do
-    if grep -qE "Checking the (theorem|contracts) of //$p:.* failed" out/broken.log; then refused=$((refused + 1))
-    else status=1; echo "拒否されていない: $p"; fi
-  done
-  echo "正しく拒否された: $refused / ${#bad[@]} 件"
-  # 開始地点と結果を broken/results.md に残し、中間生成物は消す。
+  tools/bazel.sh build "${bad[@]/#///}" > out/broken.log 2>&1
   python3 tools/record_refusals.py "${bad[@]}" || status=1
 fi
 exit $status

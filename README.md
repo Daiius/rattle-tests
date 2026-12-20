@@ -7,6 +7,7 @@
 |---|---|
 | `./new.sh フォルダー [--bin]` | 新しいクレートの雛形を作る |
 | `./check.sh [フォルダー]` | 証明を検査する。`broken/` の下は拒否されることを確かめ、理由を `broken/results.md` に記録して、ビルドの中間生成物を消す |
+| `./check.sh --changed origin/main` | 変えた crate と、それに依存する crate だけを検査する |
 | `tools/bazel.sh run //フォルダー:名前.dev` | 1 つの crate を素早く検査し、残ったゴールを見る |
 | `tools/bazel.sh run //フォルダー` | 証明してから実行する |
 
