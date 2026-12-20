@@ -8,8 +8,9 @@ pub mod History
 pub mod Sharing
 pub mod Passing
 pub mod Calls
-pub from Rattle.driver.specs.History use Order, Talk, at_first, nothing, reading, writing
+pub from Rattle.driver.specs.History use Allows, Order, Talk, at_first, nothing, reading, writing
 pub from Rattle.driver.specs.Sharing use composition, talk_of
 pub from Rattle.driver.specs.Passing use
-    Collects, End, Fits, Gets, IsSane, Linked, Receives, Takes, after, answered, asking, order_of
-pub from Rattle.driver.specs.Calls use Own, Performs, Served, Worked, Working
+    Collects, End, Fits, Gets, Holds, IsAllowed, IsSane, Linked, Receives, Takes, after, answered, asking, order_of, settled
+pub from Rattle.driver.specs.Calls use
+    Blocked, Continues, Continuing, EndsBlocked, Gave, IsFor, Own, Performs, Talks, Works, begins, grown, moves, waits

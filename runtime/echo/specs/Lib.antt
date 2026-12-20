@@ -1,19 +1,13 @@
--- echo の約束。
-from Prim.Native.Nat use ℕ
-pub from Rattle.driver.specs use Own, Working, at_first, nothing
-from Rattle.std.specs.System.Io use Exchange, Transfers
-from std.Bool use Bool, true
-from std.List use List, ◌++◌
-from std.Path use ◌≡◌
-
--- 返したものは、受け取ったものの先頭部分。`whole` なら、受け取ったもの全部。
-abbrev pub Echoes : (whole : Bool) (received sent : List ℕ) → Type 0
-Echoes whole received sent =
-    ((rest : List ℕ) × (sent ++ rest ≡ received)) × (whole ≡ true → sent ≡ received)
-
--- **この接続への system call は read と write だけで、書いた bytes は、読んだ bytes を順番どおりに返したもの。**
-abbrev pub Echoed : (whole : Bool) (descriptor : ℕ) (before after : List Exchange) → Type 0
-Echoed whole descriptor before after =
-    (calls : List Exchange) × (received sent : List ℕ) × (before ++ calls ≡ after)
-    × Transfers descriptor descriptor calls received sent
-    × Echoes whole received sent
+-- 約束の全体。
+--   Talking.antt  **まずここを読む。** 接続 1 本との会話の規則
+--   Server.antt   複数の接続を並行に進める server 全体の約束
+--   Calls.antt    system call 1 回ずつの形
+--   Steps.antt    内部の関数の約束。読まなくてよい
+pub mod Calls
+pub mod Server
+pub mod Steps
+pub mod Talking
+pub from Rattle.driver.specs use Continuing, Own, at_first
+pub from Rattle.echo.specs.Talking use EchoRule, Finishes
+pub from Rattle.echo.specs.Server use Listening, Preparing, Serving, Underway
+pub from Rattle.echo.specs.Steps use Advances, After, IsAny,  Opened, Remains, Sorts, Taken, Taking, Watched, Welcomed, state_of

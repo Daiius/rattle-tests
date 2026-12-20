@@ -3,7 +3,7 @@ from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use IsAlgebra, IsValid, MaySplit, composed, invalid
 from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
 from Rattle.driver.specs.Sharing use
-    bytes_in, bytes_model, compose, composition, half, order_in, order_model, same, talk_in, talk_model, whole
+    bit_in, bit_model, bytes_in, bytes_model, compose, composition, half, order_in, order_model, same, talk_in, talk_model, whole
 from RattleOwnership.Model use Model, number, pair, right_of
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -118,9 +118,14 @@ order_back nothing = refl
 order_back reading = refl
 order_back (writing bytes) = ap writing (bytes_back bytes)
 
+bit_back : (it : Bool) → bit_in (bit_model it) ≡ it
+bit_back true = refl
+bit_back false = refl
+
 pub talk_back : (it : Talk) → talk_in (talk_model it) ≡ it
 talk_back it i = record {
   pending = order_back it.pending i;
   received = bytes_back it.received i;
   sent = bytes_back it.sent i;
+  stopped = bit_back it.stopped i;
 }

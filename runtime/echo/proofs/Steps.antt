@@ -1,0 +1,152 @@
+-- 接続 1 本の記録についての補題。
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
+from Rattle.driver.specs use Blocked, Continues, Continuing, EndsBlocked, Talk, Talks, at_first, begins, settled
+from Rattle.echo.specs.Calls use Accepts, Closes, Succeeded, WatchesClient
+from Rattle.echo.specs.Server use Resting, Turned, Underway, Visit, calm, closes, closing, empty, keeps, talking, waiting, yields
+from Rattle.echo.specs.Steps use Advanced, Follows, Matches, State, Taken, mark_of
+from Rattle.echo.specs.Talking use EchoRule
+from Rattle.std.specs.System.Io use Exchange
+from RattleGenerated.Prelude use None, Some
+from RattleIntegers.Integer use pos
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub joins : {a m z : List Exchange} (b c : List Exchange) → a ++ b ≡ m → m ++ c ≡ z → a ++ (b ++ c) ≡ z
+joins {a} b c first second = sym (append_assoc a b c) ∙ ap (◌++ c) first ∙ second
+
+-- ---- 進めている途中
+
+abbrev pub SoFar : (descriptor : ℕ) (old new : Talk) (before now : List Exchange) → Type 0
+SoFar descriptor old new before now = (more : List Exchange) × (before ++ more ≡ now) × Continues EchoRule descriptor old new more
+
+abbrev pub none_yet : {descriptor : ℕ} (talk : Talk) (now : List Exchange) → SoFar descriptor talk talk now now
+none_yet {descriptor} talk now =
+    ([], append-nil now, λ calls so_far. subst (λ it. Talks EchoRule descriptor it (settled talk)) (sym (append-nil calls)) so_far)
+
+abbrev pub adds_up : {descriptor : ℕ} {a b c : Talk} {x y z : List Exchange} (so_far : SoFar descriptor a b x y) (more : List Exchange)
+    → y ++ more ≡ z → Continues EchoRule descriptor b c more → SoFar descriptor a c x z
+adds_up {descriptor} {a} {b} {c} (first, next, how) more next' how' =
+    (first ++ more, joins first more next next', λ calls so_far.
+      subst (λ it. Talks EchoRule descriptor it (settled c)) (append_assoc calls first more) (how' (calls ++ first) (how calls so_far)))
+
+pub on_the_way : {descriptor : ℕ} {a b : Talk} {x y z : List Exchange} → SoFar descriptor a b x y
+    → Continuing EchoRule descriptor b y z → Continuing EchoRule descriptor a x z
+on_the_way {descriptor} (first, next, how) (more, next', how') =
+    (first ++ more, joins first more next next', λ calls so_far.
+      let (talk, it) = how' (calls ++ first) (how calls so_far) in
+      (talk, subst (λ calls. Talks EchoRule descriptor calls talk) (append_assoc calls first more) it))
+
+pub blocked_after : (first more : List Exchange) → EndsBlocked more → EndsBlocked (first ++ more)
+blocked_after first more (earlier, last, is, blocked) =
+    (first ++ earlier, last, append_assoc first earlier [ last ] ∙ ap (first ++◌) is, blocked)
+
+-- ---- slot 1 つの番
+
+mod _ {listener epoll number client : ℕ} where
+
+  -- 記録を伸ばす
+  grows : {old new : Talk} {whole : List Exchange} (more : List Exchange) → Visit listener epoll number client old whole
+      → ((calls : List Exchange) → Talks EchoRule client calls old → Talks EchoRule client (calls ++ more) new)
+      → Visit listener epoll number client new (whole ++ more)
+  grows more it how = record {
+    accept = it.accept; adding = it.adding; talks = it.talks ++ more; in_order = ap (◌++ more) it.in_order; accepts = it.accepts;
+    is_client = it.is_client; adds = it.adds; is_added = it.is_added; follows = how it.talks it.follows;
+  }
+
+  pub opened : (accept adding : Exchange) → Accepts listener accept → accept.result ≡ pos client → WatchesClient epoll number client adding
+      → Succeeded adding → Visit listener epoll number client at_first [ accept, adding ]
+  opened accept adding accepts is_client adds is_added = record {
+    accept = accept; adding = adding; talks = []; in_order = refl; accepts = accepts; is_client = is_client; adds = adds; is_added = is_added;
+    follows = begins;
+  }
+
+  pub talks_on : {old : Talk} {more whole : List Exchange}
+      → ((calls : List Exchange) → Talks EchoRule client calls (settled old) → (talk : Talk) × Talks EchoRule client (calls ++ more) talk)
+      → Visit listener epoll number client (settled old) whole → Underway listener epoll number (whole ++ more)
+  talks_on {more = more} {whole = whole} how it =
+      let (talk, _) = how it.talks it.follows in
+      talking client talk (whole ++ more) (record {
+        accept = it.accept; adding = it.adding; talks = it.talks ++ more; in_order = ap (◌++ more) it.in_order; accepts = it.accepts;
+        is_client = it.is_client; adds = it.adds; is_added = it.is_added; follows = (how it.talks it.follows).1;
+      })
+
+  pub still_closing : {is_paused : Bool} {old : Talk} {more whole : List Exchange} (close : Exchange) → Advanced client old is_paused None more
+      → Closes client close → Visit listener epoll number client (settled old) whole → Underway listener epoll number (whole ++ (more ++ [ close ]))
+  still_closing {more = more} {whole = whole} close (new, how, stopped, _) closes_it it =
+      subst (Underway listener epoll number) (append_assoc whole more [ close ])
+        (closing client (settled new) (whole ++ more) close (grows more it how) stopped closes_it)
+
+  pub ends : {is_paused : Bool} {old : Talk} {more whole : List Exchange} (close : Exchange) → Advanced client old is_paused None more
+      → Closes client close → Visit listener epoll number client (settled old) whole
+      → Turned listener epoll number (whole ++ (more ++ [ close ])) [] calm
+  ends {more = more} {whole = whole} close (new, how, stopped, _) closes_it it =
+      subst (λ calls. Turned listener epoll number calls [] calm) (append_assoc whole more [ close ])
+        (closes client (settled new) (whole ++ more) close (grows more it how) stopped closes_it)
+
+  -- 待ちになったか、譲った
+  pub rests : {old new : Talk} {same : ℕ} {more whole : List Exchange} (is_paused : Bool) → Advanced client old is_paused (Some (same, new)) more
+      → Visit listener epoll number client (settled old) whole
+      → Turned listener epoll number (whole ++ more) (whole ++ more) (mark_of is_paused)
+        × Follows listener epoll number (Some (same, new)) (whole ++ more)
+        × (is_paused ≡ false → Matches listener epoll number (Some (same, new)) (whole ++ more))
+  rests {new = new} {same = same} {more = more} {whole = whole} is_paused (same_client, how, blocked) it =
+      (turned is_paused refl, back, λ is. (back, blocked_after whole more (blocked is)))
+    where
+      now : Visit listener epoll number client (settled new) (whole ++ more)
+      now = grows more it how
+      back : Follows listener epoll number (Some (same, new)) (whole ++ more)
+      back = subst (λ client. Visit listener epoll number client (settled new) (whole ++ more)) (sym same_client) now
+      turned : (it : Bool) → is_paused ≡ it → Turned listener epoll number (whole ++ more) (whole ++ more) (mark_of it)
+      turned true _ = yields client (settled new) (whole ++ more) now
+      turned false is = keeps (whole ++ more) (waiting client (settled new) (whole ++ more) now (blocked_after whole more (blocked is)))
+
+pub longer : {A : Type 0} (a b : List A) → length (a ++ b) ≡ length a + length b
+longer [] _ = omega
+longer (_ ∷ a) b = omega only (longer a b)
+
+mod _ {client : ℕ} {old : Talk} {more : List Exchange} {is_ready is_paused : Bool} (few : length more ≤ 64) where
+
+  -- 終わったので閉じた
+  pub closed_now : (close : Exchange) → Advanced client old is_paused None more → Closes client close
+      → Taken is_ready is_paused (Some (client, old)) None (more ++ [ close ])
+  closed_now close advanced closes_it listener epoll number whole it _ =
+      ([], subst (λ it. Turned listener epoll number (whole ++ (more ++ [ close ])) [] (mark_of it)) (sym advanced.3)
+          (ends {old = old} close advanced closes_it it),
+        refl, (λ _. refl), (λ _ _. inl refl), omega only (longer more [ close ], few))
+
+  -- また待ちになったか、譲った
+  pub waits_again : (state : State) → (state ≡ None → ⊥) → Advanced client old is_paused state more
+      → Taken is_ready is_paused (Some (client, old)) state more
+  waits_again None is_open _ = absurd (is_open refl)
+  waits_again (Some (same, new)) _ advanced = λ _ _ _ whole it _.
+      let (turned, follows, matches) = rests {old = old} {new = new} is_paused advanced it in
+      (whole ++ more, turned, follows, matches, (λ _ is. inr (advanced.2 is)), omega only few)
+
+pub unfollow : {listener epoll number : ℕ} (state : State) {whole : List Exchange}
+    → Matches listener epoll number state whole → Follows listener epoll number state whole
+unfollow None is = is
+unfollow (Some _) (it, _) = it
+
+-- 何もしなかった
+pub unchanged : {is_ready : Bool} (state : State) → (is_ready ≡ true → state ≡ None) → Taken is_ready false state state []
+unchanged {is_ready} state none listener epoll number whole follows matches = result (either is_ready refl)
+  where
+    either : (it : Bool) → is_ready ≡ it → Matches listener epoll number state whole
+    either false is = matches is
+    either true is = go state (none is) follows
+      where
+        go : (state : State) → state ≡ None → Follows listener epoll number state whole → Matches listener epoll number state whole
+        go None _ is = is
+        go (Some _) never _ = absurd (cc only never)
+    rest : (state : State) → Matches listener epoll number state whole → Resting listener epoll number whole
+    rest None is = subst (Resting listener epoll number) (sym is) empty
+    rest (Some (client, talk)) (it, blocked) = waiting client (settled talk) whole it blocked
+    result : Matches listener epoll number state whole
+        → (left : List Exchange) × Turned listener epoll number (whole ++ []) left calm × Follows listener epoll number state left
+          × (false ≡ false → Matches listener epoll number state left)
+          × (is_ready ≡ true → false ≡ false → (left ≡ []) ⊎ EndsBlocked []) × (0 ≤ 65)
+    result it = (whole, subst (λ calls. Turned listener epoll number calls whole calm) (sym (append-nil whole)) (keeps whole (rest state it)),
+      follows, (λ _. it), (λ is _. inl (subst (λ state. Matches listener epoll number state whole) (none is) it)), omega)

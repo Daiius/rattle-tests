@@ -14,12 +14,16 @@ ONLY_CHECK = sys.argv[1:] == ["--check"]
 # 名前: (説明, [(元の文, 壊した文), ...])
 DRIVER = {
     "twice": ("頼まれた system call を 2 回行い、履歴には 1 回分しか残さない。",
-              [("        let answer = perform(descriptor, errand);\n",
-                "        perform(descriptor, errand);\n        let answer = perform(descriptor, errand);\n")]),
+              [("        let Some(answer) = perform(descriptor, errand) else {",
+                "        perform(descriptor, errand);\n        let Some(answer) = perform(descriptor, errand) else {")]),
     "claims_all": ("一部しか書けなくても、全部書けたと返事をする。",
-                   [("Ok(count) => Answer { bytes: errand.bytes, count },", "Ok(_count) => Answer { bytes: errand.bytes, count: errand.size },")]),
+                   [("Ok(count) => Some(Answer { bytes: errand.bytes, count }),", "Ok(_count) => Some(Answer { bytes: errand.bytes, count: errand.size }),")]),
     "hides_failure": ("書けなかったのに、1 byte 進んだと返事をする。",
-                      [("Err(_error) => Answer { bytes: errand.bytes, count: 0 },", "Err(_error) => Answer { bytes: errand.bytes, count: 1 },")]),
+                      [("Some(Answer { bytes: errand.bytes, count: 0 })", "Some(Answer { bytes: errand.bytes, count: 1 })")]),
+    "confuses_again": ("読めるものがまだないだけ（EAGAIN）なのに、終わったと返事をする。",
+                       [("Err(error) => if error.0 == 11 { None } else { Some(Answer { bytes, count: 0 }) },", "Err(_error) => Some(Answer { bytes, count: 0 }),")]),
+    "loses_errand": ("待つことになったとき、引き受けた頼みごとを忘れる。async 側は永久に返事をもらえない。",
+                     [("            return false;\n        };\n        self.post", "            self.held = None;\n            return false;\n        };\n        self.post")]),
     "forgets_taking": ("引き受けたのに、mailbox を頼まれたままにしておく。もう一度引き受けてしまう。",
                        [("state.phase = Phase::Taken;", "state.phase = Phase::Asked(errand);")]),
     "keeps_answer": ("返事を渡したあとも、mailbox に残しておく。同じ bytes をもう一度受け取ってしまう。",
@@ -32,14 +36,23 @@ DRIVER = {
                       "let zeros = [0; SIZE];\n    let (wanted, _rest) = zeros.split_at(errand.size);")]),
 }
 ECHO = {
-    "claims_whole": ("途中で書けなくなったのに、全部返したと言う。", [("return (stream, false);", "return (stream, true);")]),
     "skips": ("実際に書けた数より 1 byte 多く進める。1 byte 抜ける。", [("start += count;", "start += count + 1;")]),
     "repeats": ("書けた分を進めずに、先頭から書き直す。同じ bytes を 2 回返す。",
                 [("let (_before, left) = arrived.split_at(start);", "let (_before, left) = arrived.split_at(0);")]),
     "greets": ("受け取る前に、頼まれていない 1 byte を送る。",
                [("    loop {\n        let answer = stream.read()", "    stream.write(&[33]).await;\n    loop {\n        let answer = stream.read()")]),
-    "other_connection": ("頼まれた接続とは別の file descriptor へ送る。",
-                         [("driver.run(descriptor, echo(stream))", "driver.run(1, echo(stream))")]),
+    "reads_ahead": ("受け取ったものを返さずに、次を読む。", [("        let answer = stream.read().await;", "        stream.read().await;\n        let answer = stream.read().await;")]),
+    "hangs_up": ("1 回返しただけで、相手が続けて送るかもしれないのに閉じる。",
+                 [("            start += count;\n        }\n", "            start += count;\n        }\n        return stream;\n")]),
+    "other_connection": ("頼まれた接続とは別の file descriptor を読み書きする。", [("driver.work(descriptor)", "driver.work(1)")]),
+    "greedy": ("1 つの番で、1000 回まで読み書きする。送り続ける接続が、ほかを待たせる。", [("const BUDGET: usize = 64;", "const BUDGET: usize = 1000;")]),
+    "hides_pause": ("譲っただけなのに、待ちになったと言う。知らせはもう来ないので、その接続が止まる。", [("    is_paused\n}", "    false\n}")]),
+    "sleeps_anyway": ("譲った接続が残っているのに、残っていないことにして眠る。", [("        if paused[number] {\n            return true;", "        if paused[number] {\n            return false;")]),
+    "ignores_news": ("epoll の知らせに応じない。", [("                ready[number] = true;", "                ready[number] = false;")]),
+    "wrong_mark": ("どの接続も slot 0 の目印で epoll に登録する。知らせが別の接続のものになる。", [("welcome(listener, epoll, number as u8)", "welcome(listener, epoll, 0)")]),
+    "leaks": ("終わった接続を閉じずに、別の file descriptor を閉じる。", [("        unsafe { linux::close(descriptor) };\n    }\n    is_paused", "        unsafe { linux::close(0) };\n    }\n    is_paused")]),
+    "closes_waiting": ("待っているだけの接続を、終わったことにして閉じる。",
+                       [("return (Some(Running { descriptor, driver, future }), false);", "return (None, false);")]),
 }
 
 

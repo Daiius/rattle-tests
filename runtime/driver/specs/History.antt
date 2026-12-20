@@ -1,5 +1,6 @@
 -- 接続 1 本の履歴。
 from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false
 from std.List use List, []
 
 -- async 側がいま頼んでいる処理
@@ -8,10 +9,16 @@ pub data Order : Type 0 where
   reading : Order
   writing : (bytes : List ℕ) → Order
 
+-- `stopped` は、最後に終わった処理が 1 byte も進まなかったか（切断か失敗）。待っているだけ（EAGAIN）なら、まだ終わっていない。
 pub record Talk : Type 0 where
   pub pending : Order
   pub received : List ℕ
   pub sent : List ℕ
+  pub stopped : Bool
 
 abbrev pub at_first : Talk
-at_first = record { pending = nothing; received = []; sent = [] }
+at_first = record { pending = nothing; received = []; sent = []; stopped = false }
+
+-- 「この履歴のとき、この処理を頼んでよい」
+abbrev pub Allows : Type 1
+Allows = Talk → Order → Type 0

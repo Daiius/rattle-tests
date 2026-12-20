@@ -1,0 +1,23 @@
+-- `EchoRule` から言えること。`Serving` の `Visit` は、どの接続の記録も `EchoRule` に従うと約束しているので、これはどの接続にも当てはまる。
+from Prim.Native.Nat use ℕ
+from Rattle.driver.specs use Talk, Talks, begins, moves, nothing, reading, waits, writing
+from Rattle.echo.specs.Talking use EchoRule
+from Rattle.std.specs.Lemmas.Io use take-drop
+from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
+from native.List use drop, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- **いつ見ても、その接続で書いた bytes は、読んだ bytes の先頭部分である。** 順番も中身も同じで、抜けも重複もない。
+pub in_order : {client : ℕ} {calls : List Exchange} {talk : Talk} → Talks EchoRule client calls talk
+    → (rest : List ℕ) × (talk.sent ++ rest ≡ talk.received)
+in_order begins = ([], refl)
+in_order (waits _ _ _ _ so_far _ _ _) = in_order so_far
+in_order (moves _ talk nothing _ _ never _ _) = absurd never
+in_order (moves _ talk reading call _ is_all _ _) = (bytes_read call, ap (◌++ bytes_read call) is_all)
+in_order (moves _ talk (writing bytes) call _ (rest, left) _ _) =
+    (drop (count_of call) bytes ++ rest,
+      append_assoc talk.sent (take (count_of call) bytes) (drop (count_of call) bytes ++ rest)
+      ∙ ap (talk.sent ++◌) (sym (append_assoc (take (count_of call) bytes) (drop (count_of call) bytes) rest)
+        ∙ ap (◌++ rest) (take-drop (count_of call) bytes))
+      ∙ left)

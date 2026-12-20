@@ -1,0 +1,16 @@
+-- 接続 1 本との会話。**まず `EchoRule` を読む。**
+from Prim.Native.Nat use ℕ
+from Rattle.driver.specs use Allows, End, Talk, nothing, reading, writing
+from std.Bool use true
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- **読んでよいのは、受け取ったものを全部返し終えたとき。書いてよいのは、受け取ったもののうち、まだ返していない部分の先頭だけ。**
+abbrev pub EchoRule : Allows
+EchoRule _ nothing = ⊥
+EchoRule talk reading = talk.sent ≡ talk.received
+EchoRule talk (writing bytes) = (rest : List ℕ) × (talk.sent ++ (bytes ++ rest) ≡ talk.received)
+
+-- async 側が終わったときの Stream。**終わってよいのは、最後の処理が 1 byte も進まなかったとき（切断か失敗）だけ。**
+abbrev pub Finishes : (id : ℕ × ℕ) → End → Type 0
+Finishes id stream = (stream.id ≡ id) × (stream.talk.pending ≡ nothing) × (stream.talk.stopped ≡ true)

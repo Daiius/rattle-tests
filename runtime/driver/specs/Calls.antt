@@ -1,29 +1,82 @@
--- 実行器が行った system call と、履歴の関係。
-from Prim.Native.Nat use ℕ
-from Rattle.driver.specs.History use Talk
-from Rattle.driver.specs.Passing use End, after, order_of
+-- 接続 1 本で行った system call と、履歴の関係。**まず `Talks` を読む。**
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.driver.specs.History use Allows, Order, Talk, at_first, nothing, reading, writing
+from Rattle.driver.specs.Passing use End, after, order_of, settled
 from Rattle.driver.types use Answer, Errand
+from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
 pub from Rattle.std.specs.System.Io use Own
-from Rattle.std.specs.System.Io use Exchange, Transfers
-from std.List use List, [], ◌++◌
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use negsuc
+from native.Bool use eqb
+from native.List use length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
--- 増えた呼び出しは、この descriptor への read と write だけ
-abbrev pub Working : (descriptor : ℕ) (before now : List Exchange) → Type 0
-Working descriptor before now =
-    (calls : List Exchange) × (read written : List ℕ) × (before ++ calls ≡ now)
-    × Transfers descriptor descriptor calls read written
+-- 頼まれた処理を行う system call
+abbrev pub IsFor : (descriptor : ℕ) → Order → Exchange → Type 0
+IsFor _ nothing _ = ⊥
+IsFor descriptor reading call =
+    (call.request.name ≡ "read") × (call.request.arguments ≡ [ descriptor, 64 ])
+    × (count_of call ≤ 64) × (length (bytes_read call) ≡ count_of call)
+IsFor descriptor (writing bytes) call =
+    (call.request.name ≡ "write") × (call.request.arguments ≡ [ descriptor, length bytes ]) × (call.request.sent ≡ [ bytes ])
+    × (count_of call ≤ length bytes)
 
--- **履歴が増えた分は、実際の read と write で受け取った bytes と送った bytes に等しい**
-abbrev pub Worked : (descriptor : ℕ) (old new : Talk) (before now : List Exchange) → Type 0
-Worked descriptor old new before now =
-    (calls : List Exchange) × (read written : List ℕ) × (before ++ calls ≡ now)
-    × Transfers descriptor descriptor calls read written
-    × (new.received ≡ old.received ++ read) × (new.sent ≡ old.sent ++ written)
+-- 今はできないと言われた（-11 は EAGAIN）。何も進んでいない
+abbrev pub Blocked : Exchange → Type 0
+Blocked call = call.result ≡ negsuc 10
 
-abbrev pub Performs : (descriptor : ℕ) → Errand → Answer → (before now : List Exchange) → Type 0
+-- その system call が終わったあとの履歴
+abbrev pub grown : Order → Exchange → Talk → Talk
+grown nothing _ talk = talk
+grown reading call talk = record talk { received = talk.received ++ bytes_read call; stopped = eqb (count_of call) 0 }
+grown (writing bytes) call talk = record talk { sent = talk.sent ++ take (count_of call) bytes; stopped = eqb (count_of call) 0 }
+
+-- **`calls` は、この接続で行った system call の全部。どの 1 回も、そのときの履歴で、規則が許した処理である。**
+-- `talk` は、その結果の履歴（受け取った bytes と、送った bytes）。
+pub data Talks (allows : Allows) (descriptor : ℕ) : (calls : List Exchange) → (talk : Talk) → Type 0 where
+  begins : Talks allows descriptor [] at_first
+  -- 今はできなかったので、履歴は変わらない
+  waits : (calls : List Exchange) (talk : Talk) (order : Order) (call : Exchange)
+      → Talks allows descriptor calls talk
+      → allows talk order → IsFor descriptor order call → Blocked call
+      → Talks allows descriptor (calls ++ [ call ]) talk
+  moves : (calls : List Exchange) (talk : Talk) (order : Order) (call : Exchange)
+      → Talks allows descriptor calls talk
+      → allows talk order → IsFor descriptor order call → (Blocked call → ⊥)
+      → Talks allows descriptor (calls ++ [ call ]) (grown order call talk)
+
+-- `more` は、それまでの記録がどんなものでも、その続きとして正しい
+abbrev pub Continues : Allows → (descriptor : ℕ) (old new : Talk) (more : List Exchange) → Type 0
+Continues allows descriptor old new more =
+    (calls : List Exchange) → Talks allows descriptor calls (settled old) → Talks allows descriptor (calls ++ more) (settled new)
+
+-- 途中のどこでも、ここまでは正しい
+abbrev pub Continuing : Allows → (descriptor : ℕ) (old : Talk) (before now : List Exchange) → Type 0
+Continuing allows descriptor old before now =
+    (more : List Exchange) × (before ++ more ≡ now)
+    × ((calls : List Exchange) → Talks allows descriptor calls (settled old)
+      → (talk : Talk) × Talks allows descriptor (calls ++ more) talk)
+
+-- 最後の system call が EAGAIN だった
+abbrev pub EndsBlocked : List Exchange → Type 0
+EndsBlocked calls = (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Blocked last
+
+-- 返事と、その system call の結果が合っている。返事がないのは EAGAIN のとき
+abbrev pub Gave : Order → Option Answer → Exchange → Type 0
+Gave _ None call = Blocked call
+Gave order (Some it) call = (Blocked call → ⊥) × ((talk : Talk) → after order it talk ≡ settled (grown order call talk))
+
+abbrev pub Performs : (descriptor : ℕ) → Errand → Option Answer → (before now : List Exchange) → Type 0
 Performs descriptor errand answer before now =
-    (talk : Talk) → Worked descriptor talk (after (order_of errand) answer talk) before now
+    (call : Exchange) × (before ++ [ call ] ≡ now) × IsFor descriptor (order_of errand) call × Gave (order_of errand) answer call
 
-abbrev pub Served : (descriptor : ℕ) (old new : End) (before now : List Exchange) → Type 0
-Served descriptor old new before now = (new.id ≡ old.id) × Worked descriptor old.talk new.talk before now
+-- `moved` が false なら、EAGAIN だったので待つ。system call は、あっても 1 回
+abbrev pub Works : Allows → (descriptor : ℕ) (moved : Bool) (old new : End) (before now : List Exchange) → Type 0
+Works allows descriptor moved old new before now =
+    (more : List Exchange) × (before ++ more ≡ now) × (new.id ≡ old.id)
+    × Continues allows descriptor old.talk new.talk more
+    × (moved ≡ true → new.talk.pending ≡ nothing)
+    × (moved ≡ false → EndsBlocked more)
+    × (length more ≤ 1)

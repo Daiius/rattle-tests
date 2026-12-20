@@ -1,134 +1,64 @@
--- system call の記録と履歴をつなぐ補題。前半は httpd/files の `Records` から写した。
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
-from Rattle.driver.specs.Calls use Performs, Worked
-from Rattle.driver.specs.Passing use Fits, after, order_of
+-- system call の記録と履歴をつなぐ補題。
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from Rattle.driver.specs.Calls use Blocked, Continues, Continuing, Gave, IsFor, Performs, Talks, Works, begins, grown, moves, waits
+from Rattle.driver.specs.History use Allows, Order, Talk, nothing, reading, writing
+from Rattle.driver.specs.Passing use End, Fits, Holds, after, answered, order_of, settled
 from Rattle.driver.types use Answer, Errand
-from Rattle.driver.specs.History use Order, Talk, reading, writing
-from Rattle.std.specs.Lemmas.Io use append_nothing, count_is, read_transfers, write_transfers
-from Rattle.std.specs.System.Io use
-    Exchange, Reads, StartsWith, Transfers, Writes, bytes_in, bytes_out, bytes_read, count_of, decode, input_of, is_counted,
-    joined, output_of
+from Rattle.std.specs.Lemmas.Io use count_is
+from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Writes, bytes_read, count_of, decode
 from Rattle.std.types use io-Errno
-from RattleGenerated.Prelude use Err, Ok, Result
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleIntegers.Integer use negsuc, pos, ℤ
-from RattleLanguage.Options use all
+from native.Bool use eqb
 from native.List use length, take
-from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-pub joins : {a m z : List Exchange} (b c : List Exchange) → a ++ b ≡ m → m ++ c ≡ z → a ++ (b ++ c) ≡ z
-joins {a} b c first second = sym (append_assoc a b c) ∙ ap (◌++ c) first ∙ second
-
-abbrev pub read_alone : {file size : ℕ} {before after : List Exchange} (it : Reads file size before after)
-    → Reads file size [] [ it.call ]
-read_alone it = record {
-  call = it.call; is_next = refl; name = it.name; arguments = it.arguments;
-  not_empty = it.not_empty; at_most = it.at_most; has_bytes = it.has_bytes;
-}
-
-abbrev pub write_alone : {file : ℕ} {bytes : List ℕ} {before after : List Exchange} (it : Writes file bytes before after)
-    → Writes file bytes [] [ it.call ]
-write_alone it = record {
-  call = it.call; is_next = refl; name = it.name; arguments = it.arguments;
-  not_empty = it.not_empty; sent = it.sent; at_most = it.at_most;
-}
-
-pub no_calls : {file : ℕ} → Transfers file file [] [] []
-no_calls = record { nothing_else = refl; reads = refl; writes = refl }
-
-abbrev pub as_error : ℕ → Result ℕ io-Errno
-as_error error = Err (record { field-0 = error })
-
-pub moved : (added : ℕ) (call : Exchange) → Ok added ≡ decode Ok as_error call.result → count_of call ≡ added
-moved added call is = go call.result refl is
-  where
-    go : (answer : ℤ) → call.result ≡ answer → Ok added ≡ decode Ok as_error answer → count_of call ≡ added
-    go (pos count) answered e = let same : added ≡ count = cc only e in count_is call count answered ∙ sym same
-    go (negsuc _) _ e = absurd (cc only e)
-
-pub did_not_move : (error : io-Errno) (call : Exchange) → Err error ≡ decode Ok as_error call.result → count_of call ≡ 0
-did_not_move error call is = go call.result refl is
-  where
-    go : (answer : ℤ) → call.result ≡ answer → Err error ≡ decode Ok as_error answer → count_of call ≡ 0
-    go (pos _) _ e = absurd (cc only e)
-    go (negsuc _) answered _ = ap (λ (it : ℤ). count_of (record call { result = it })) answered
 
 pub take_whole : (bytes rest : List ℕ) → take (length bytes) (bytes ++ rest) ≡ bytes
 take_whole [] _ = refl
 take_whole (x ∷ bytes) rest = ap (x ∷◌) (take_whole bytes rest)
 
--- ---- 記録を 2 つつなぐ
-
-all_both : (test : Exchange → Bool) (a b : List Exchange) → all test a ≡ true → all test b ≡ true → all test (a ++ b) ≡ true
-all_both _ [] _ _ second = second
-all_both test (x ∷ a) b first second = go (test x) first (λ e. all_both test a b e second)
+ten_or_not : (n : ℕ) → (n ≡ 10) ⊎ (n ≡ 10 → ⊥)
+ten_or_not n = go n 10
   where
-    go : (it : Bool) → (it && all test a) ≡ true → (all test a ≡ true → all test (a ++ b) ≡ true) → (it && all test (a ++ b)) ≡ true
-    go true e rest = rest e
-    go false e _ = cc only e
-
-gathers : (part : Exchange → List ℕ) (a b : List Exchange)
-    → joined (map part (a ++ b)) ≡ joined (map part a) ++ joined (map part b)
-gathers _ [] _ = refl
-gathers part (x ∷ a) b = ap (part x ++◌) (gathers part a b) ∙ sym (append_assoc (part x) _ _)
-
-pub both : {file : ℕ} {a b : List Exchange} {read more written also : List ℕ}
-    → Transfers file file a read written → Transfers file file b more also
-    → Transfers file file (a ++ b) (read ++ more) (written ++ also)
-both {file} {a} {b} one two = record {
-  nothing_else = all_both (is_counted file file) a b one.nothing_else two.nothing_else;
-  reads = gathers (input_of file) a b ∙ λ i. one.reads i ++ two.reads i;
-  writes = gathers (output_of file) a b ∙ λ i. one.writes i ++ two.writes i;
-}
+    go : (n m : ℕ) → (n ≡ m) ⊎ (n ≡ m → ⊥)
+    go zero zero = inl refl
+    go zero (suc m) = inr λ is. absurd (cc only is)
+    go (suc n) zero = inr λ is. absurd (cc only is)
+    go (suc n) (suc m) = elim (go n m) [ inl is ↦ inl (ap suc is) | inr other ↦ inr λ is. other (omega only is) ]
 
 -- ---- 履歴が増えた分
 
-pub no_work : {file : ℕ} (talk : Talk) (now : List Exchange) → Worked file talk talk now now
-no_work talk now =
-    ([], [], [], append-nil now, no_calls, sym (append-nil talk.received), sym (append-nil talk.sent))
+-- 頼みごとを除いてから進めても、進めてから除いても、同じ
+swaps : (order : Order) (call : Exchange) (talk : Talk) → grown order call (settled talk) ≡ settled (grown order call talk)
+swaps nothing _ _ = refl
+swaps reading _ _ = refl
+swaps (writing _) _ _ = refl
 
-pub more_work : {file : ℕ} {a b c : Talk} {x y z : List Exchange}
-    → Worked file a b x y → Worked file b c y z → Worked file a c x z
-more_work {a} (calls, read, written, next, moves, received, sent) (calls', read', written', next', moves', received', sent') =
-    (calls ++ calls', read ++ read', written ++ written', joins calls calls' next next', both moves moves',
-      received' ∙ ap (◌++ read') received ∙ append_assoc a.received read read',
-      sent' ∙ ap (◌++ written') sent ∙ append_assoc a.sent written written')
+pub goes_on : {allows : Allows} {file : ℕ} {old : Talk} {order : Order} {call : Exchange} → allows (settled old) order → IsFor file order call
+    → (calls : List Exchange) → Talks allows file calls (settled old) → (talk : Talk) × Talks allows file (calls ++ [ call ]) talk
+goes_on {allows} {file} {old} {order} {call} allowed is calls so_far = go call.result refl
+  where
+    go : (answer : ℤ) → call.result ≡ answer → (talk : Talk) × Talks allows file (calls ++ [ call ]) talk
+    go (pos _) answered = (_, moves calls (settled old) order call so_far allowed is (λ blocked. cc only (answered, blocked)))
+    go (negsuc n) answered = elim (ten_or_not n) [
+      | inl same ↦ (_, waits calls (settled old) order call so_far allowed is (answered ∙ ap negsuc same))
+      | inr other ↦ (_, moves calls (settled old) order call so_far allowed is (λ blocked. other (cc only (answered, blocked))))
+    ]
 
--- ---- 1 回の read と write
+pub nothing_done : {allows : Allows} {file : ℕ} (old : Talk) → Continues allows file old old []
+nothing_done {allows} {file} old calls so_far = subst (λ it. Talks allows file it (settled old)) (sym (append-nil calls)) so_far
 
-pub has_read : {file size : ℕ} {before now : List Exchange} (errand : Errand) (answer : Answer)
-    → errand.is_read ≡ true
-    → (it : Reads file size before now)
-    → StartsWith answer.bytes it.call
-    → count_of it.call ≡ answer.count
-    → Performs file errand answer before now
-has_read {file} {before = before} {now = now} errand answer is_read it starts count talk =
-    let is : order_of errand ≡ reading = ap (λ b. cond b reading (writing (take errand.size errand.bytes))) is_read in
-    let got : bytes_read it.call ≡ take answer.count answer.bytes = sym starts ∙ ap (λ n. take n answer.bytes) count in
-    subst (λ order. Worked file talk (after order answer talk) before now) (sym is) (
-      [ it.call ], bytes_read it.call, [], it.is_next, read_transfers no_calls (read_alone it),
-      ap (talk.received ++◌) (sym got), sym (append-nil talk.sent))
+pub is_waiting : {allows : Allows} {file : ℕ} {old : Talk} {order : Order} {call : Exchange} → allows (settled old) order → IsFor file order call
+    → Blocked call → Continues allows file old old [ call ]
+is_waiting {old = old} {order = order} {call = call} allowed is blocked calls so_far = waits calls (settled old) order call so_far allowed is blocked
 
-pub has_written : {file : ℕ} {bytes : List ℕ} {before now : List Exchange} (errand : Errand) (answer : Answer)
-    → errand.is_read ≡ false
-    → bytes ≡ take errand.size errand.bytes
-    → (it : Writes file bytes before now)
-    → count_of it.call ≡ answer.count
-    → Performs file errand answer before now
-has_written {file} {bytes} {before} {now} errand answer is_write wanted it count talk =
-    let is : order_of errand ≡ writing bytes =
-            ap (λ b. cond b reading (writing (take errand.size errand.bytes))) is_write ∙ ap writing (sym wanted) in
-    subst (λ order. Worked file talk (after order answer talk) before now) (sym is) (
-      [ it.call ], [], take (count_of it.call) bytes, it.is_next, write_transfers no_calls (write_alone it),
-      sym (append-nil talk.received), ap (λ n. talk.sent ++ take n bytes) (sym count))
-
-pub fits_read : (errand : Errand) (answer : Answer) → errand.is_read ≡ true → answer.count ≤ 64 → Fits (order_of errand) answer
-fits_read errand answer is_read few =
-    subst (λ b. Fits (cond b reading (writing (take errand.size errand.bytes))) answer) (sym is_read) few
-
-pub fits_written : {bytes : List ℕ} (errand : Errand) (answer : Answer) → errand.is_read ≡ false
-    → bytes ≡ take errand.size errand.bytes → answer.count ≤ length bytes → Fits (order_of errand) answer
-fits_written errand answer is_write wanted few =
-    subst (λ b. Fits (cond b reading (writing (take errand.size errand.bytes))) answer) (sym is_write)
-      (subst (λ (it : List ℕ). answer.count ≤ length it) wanted few)
+pub is_done : {allows : Allows} {file : ℕ} {old : Talk} {order : Order} {call : Exchange} (answer : Answer)
+    → old.pending ≡ order → allows (settled old) order → IsFor file order call → Gave order (Some answer) call
+    → Continues allows file old (answered answer old) [ call ]
+is_done {allows} {file} {old} {order} {call} answer pending allowed is (other, same) calls so_far =
+    let grows : grown order call (settled old) ≡ settled (answered answer old) =
+            swaps order call old ∙ ap settled (sym (same old) ∙ ap (λ o. after o answer old) (sym pending)) in
+    subst (Talks allows file (calls ++ [ call ])) grows (moves calls (settled old) order call so_far allowed is other)

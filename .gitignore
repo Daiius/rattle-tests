@@ -17,4 +17,3 @@ __pycache__/
 !/httpd/broken/wrong_length/
 /runtime/broken/driver_*/
 /runtime/broken/echo_*/
-/runtime/broken/server_*/

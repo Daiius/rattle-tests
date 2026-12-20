@@ -47,14 +47,23 @@ order_in (number zero) = nothing
 order_in (number (suc _)) = reading
 order_in (pair _ bytes) = writing (bytes_in bytes)
 
+abbrev pub bit_model : Bool → Model
+bit_model true = number (suc zero)
+bit_model false = number zero
+
+abbrev pub bit_in : Model → Bool
+bit_in (number (suc _)) = true
+bit_in _ = false
+
 abbrev pub talk_model : Talk → Model
-talk_model it = pair (order_model it.pending) (pair (bytes_model it.received) (bytes_model it.sent))
+talk_model it = pair (pair (order_model it.pending) (bit_model it.stopped)) (pair (bytes_model it.received) (bytes_model it.sent))
 
 abbrev pub talk_in : Model → Talk
 talk_in m = record {
-  pending = order_in (left_of m);
+  pending = order_in (left_of (left_of m));
   received = bytes_in (left_of (right_of m));
   sent = bytes_in (right_of (right_of m));
+  stopped = bit_in (right_of (left_of m));
 }
 
 abbrev pub talk_of : Owned → Talk

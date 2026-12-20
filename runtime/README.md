@@ -41,32 +41,53 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 
 | 置き場所 | 中身 |
 |---|---|
-| `driver/src/lib.rt` | `Stream`（async 側の `read`・`write`）、`Driver`（実行器）、`Mailbox`（容量 1 の受け渡し口） |
+| `driver/src/lib.rt` | `Stream`（async 側の `read`・`write`）、`Driver`（実行器側）、`Mailbox`（容量 1 の受け渡し口）、`Rule`（接続の規則） |
 | `driver/specs/Passing.antt` | 要の `Linked`。両側の履歴のずれは、mailbox にある分だけ |
+| `driver/specs/Calls.antt` | 外に見せる約束 `Talks`。どの system call も、そのときの履歴で規則が許したもの |
 | `driver/src/share.rt` | 2 者が持ち合って必ず一致する ghost state。実行時には何も残らない |
-| `echo/` | 受け取ったものをそのまま返す server（127.0.0.1:18083、1 本ずつ） |
+| `echo/` | 受け取ったものをそのまま返す server（127.0.0.1:18083）。1 スレッドで、32 本までの接続を epoll で並行に進める |
 
 つなぎ方: `Stream` と `Driver` は、接続の履歴（頼んでいる処理、受け取った bytes、送った bytes）をそれぞれ ghost state として持つ。
-`async fn` は `Stream` の履歴について普通の `ensures` を書く。実行器は「`Driver` の履歴が増えた分＝実際の system call」を
-`ensures io` で約束する。最後に `settled` が、2 つの履歴が同じであることを示す。
+`Stream` の `read`・`write` には「規則（`Rule`）が今の履歴で許す処理であること」という `requires` がある。
+そのため実行器は、`async fn` の中身を知らなくても「行う system call は、どれも規則どおり」と `always io` で約束できる。
 
-### `serve` が保証すること（`echo/specs/Lib.antt` の `Echoed`）
+### 並行に進める仕組み（`echo/src/main.rt`）
 
-- この接続の処理中に増える system call は、その file descriptor への `read` と `write` だけ。
-- 書いた bytes は、読んだ bytes の先頭部分と、順番も中身も同じ。`true` を返したら、全部を返し終えている。
+- slot ごとに `Running { descriptor, driver, future }` を持つ。future は動かせないので `Pin<Box<F>>` で heap に置く。
+- `advance`: `work`（system call を 1 回）→ `poll` → `take`（次の頼みごとを引き受ける）を繰り返す。
+  EAGAIN なら頼みごとを引き受けたまま抜け、epoll の知らせが来たら同じ system call からやり直す。
+- 1 つの番の読み書きは 64 回まで（`BUDGET`）。使い切ったら順番を譲り、譲った接続がある間は眠らない。tokio の coop budget と同じ考え方。
+
+### `echo` が保証すること（`echo/specs/` の `EchoRule` と `Serving`）
+
+- 接続ごとに、ほかの接続の記録を除いてつなぐと、`accept` → epoll への登録 → `read`・`write` → `close`（1 回だけ）になっている。
+- **いつ見ても**、書いた bytes は読んだ bytes の先頭部分（`echo/proofs/Meaning.antt` の `in_order`）。読むのは、全部を返し終えたときだけ。
+- 閉じるのは、最後の `read` か `write` が 1 byte も進まなかったとき（切断か失敗）だけ。待っているだけの接続は閉じない。
+- 眠るのは、開いている接続の最後の system call がどれも EAGAIN のとき。epoll の知らせがあった slot と、前の周で譲った slot には、次の `epoll_wait` までに必ず番が回る。
+- 1 つの番で行う system call は 67 回まで。1 つの接続が、ほかを待たせ続けることはない。
 
 ### 保証しないこと
 
-- いつか終わること、速さ、相手に届いたこと（`write` が受け付けた数までしか分からない）。
-- 処理の途中の順番。約束しているのは終わったときの合計である。
-- `main` の待ち受けと受け付け（`always io { ⊤ }`、つまり何をしてもよいとしか書いていない）。
-- 複数の接続。いまは 1 本ずつで、`read` で待つ間は server 全体が待つ。
+- いつか終わること、実時間での速さ、相手に届いたこと（`write` が受け付けた数までしか分からない）。
+- 番の中で必ず system call を行うこと。`async fn` が何も頼まずに待つと、`BUDGET` を空回りで使う（`echo` はそうしないが、証明には入れていない）。
+- 33 本目の接続。黙っている接続で slot が全部埋まると、次の接続は空くまで待つ。timeout はない（`httpd/` にはある）。
+- kernel と epoll 自体の正しさ。「EAGAIN のあと、読めるようになれば知らせが来る」は前提である。
+
+### 証明していなかったために見逃したこと
+
+最初の版は、1 つの接続を EAGAIN になるまで進めていた。上の約束は、番の上限を除いて全部証明できていたが、動かすと、
+送り続ける接続が 1 本あるだけで、ほかの接続が 2.8 秒待たされた。**証明は、仕様に書いたことしか見つけてくれない。**
+上限を仕様とコードに加えたあとは、同じ条件で中央値 65 μs、最大 205 μs になった。
 
 動かして確かめる: `python3 runtime/try_echo.py bazel-bin/runtime/echo/echo`
-壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 7 件、`echo` 5 件。すべて拒否される）。
+壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 9 件、`echo` 13 件。すべて拒否される）。
 
-### 速さ（2026-12-20、loopback、32 bytes の往復）
+### 速さ（2026-12-20、loopback、32 bytes の往復、1 本）
 
-同じ動きの C の echo（`read`・`write` を直接呼ぶ）と比べた。往復は 13.7〜13.9 μs と 13.5〜13.7 μs。
-server の CPU 時間は 1 往復あたり user 0.25 μs と 0.15 μs、system 約 7 μs。受け渡しの手間は約 0.1 μs である。
-大きなデータと多数の接続では測っていない。
+| | 往復 |
+|---|---|
+| C の echo（1 本ずつ、`read`・`write` を直接呼ぶ） | 13.5〜13.7 μs |
+| 1 本ずつの版（以前の commit `6e7118f`） | 13.7〜13.9 μs |
+| epoll 版 | 約 15 μs |
+
+epoll 版では、1 往復ごとに `epoll_wait` と EAGAIN になる `read` が 1 回ずつ増える。多数の接続での性能は測っていない。
