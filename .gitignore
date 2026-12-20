@@ -1,0 +1,10 @@
+/bazel-*
+/user.bazelrc
+*.log
+out/
+__pycache__/
+# make_broken.py が作るもの
+/httpd/broken/*/
+/runtime/broken/driver_*/
+/runtime/broken/echo_*/
+/runtime/broken/server_*/

@@ -1,0 +1,7 @@
+# 実メモリ 13 GiB のホストに合わせた上限。標準ライブラリの検査結果は disk_cache で使い回す。
+common --local_resources=memory=9000
+common --local_resources=cpu=12
+common --disk_cache=~/.cache/rattle-bazel-disk
+common --curses=no --color=no --show_progress_rate_limit=10
+build --keep_going
+try-import %workspace%/user.bazelrc
