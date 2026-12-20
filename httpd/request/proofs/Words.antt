@@ -1,0 +1,59 @@
+-- 値の中の語と数を読むループのための補題。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.request.specs.Fields use filled, is_blank, is_digit, largest, number, until_blank
+from native.Bool use leb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub no_longer_word : (l : List ℕ) → length (until_blank l) ≤ length l
+no_longer_word [] = omega
+no_longer_word (x ∷ rest) = go (is_blank x) (no_longer_word rest)
+  where
+    go : (blank : Bool) → length (until_blank rest) ≤ length rest
+        → length (cond blank [] (x ∷ until_blank rest)) ≤ suc (length rest)
+    go true _ = omega
+    go false shorter = omega shorter
+
+pub front_word : (l : List ℕ) → take (length (until_blank l)) l ≡ until_blank l
+front_word [] = refl
+front_word (x ∷ rest) = go (is_blank x) (front_word rest)
+  where
+    go : (blank : Bool) → take (length (until_blank rest)) rest ≡ until_blank rest
+        → take (length (cond blank [] (x ∷ until_blank rest))) (x ∷ rest) ≡ cond blank [] (x ∷ until_blank rest)
+    go true _ = refl
+    go false is = ap (λ it. x ∷ it) is
+
+-- 次の 1 文字が空白か、そうでないか
+pub at_blank : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ some x → is_blank x ≡ true → length (until_blank (drop i l)) ≡ 0
+at_blank l i x here is =
+    ap (λ it. length (until_blank it)) (drop_next l i here) ∙ ap (λ it. length (cond it [] (x ∷ until_blank (drop (i + 1) l)))) is
+
+pub at_letter : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ some x → is_blank x ≡ false
+    → length (until_blank (drop i l)) ≡ suc (length (until_blank (drop (i + 1) l)))
+at_letter l i x here is =
+    ap (λ it. length (until_blank it)) (drop_next l i here) ∙ ap (λ it. length (cond it [] (x ∷ until_blank (drop (i + 1) l)))) is
+
+-- 桁を読み足しても、数は小さくならない。だから途中で上限を超えたら、最後まで読まなくてよい
+pub grows : (so_far : ℕ) (digits : List ℕ) → so_far ≤ number so_far digits
+grows so_far [] = omega
+grows so_far (x ∷ rest) = omega (grows (so_far * 10 + (x - 48)) rest)
+
+pub too_large : (digits rest : List ℕ) (so_far : ℕ) → largest < so_far → number 0 digits ≡ number so_far rest
+    → none ≡ cond (filled is_digit digits && leb (number 0 digits) largest) (some (number 0 digits)) none
+too_large digits rest so_far over is =
+    ap (λ it. cond it (some (number 0 digits)) none)
+      (never (filled is_digit digits) ∙ ap (λ it. filled is_digit digits && it) (sym (above (number 0 digits) (omega (over, is, grows so_far rest)))))
+  where
+    above : (n : ℕ) → largest < n → leb n largest ≡ false
+    above n over = grind
+    never : (a : Bool) → false ≡ a && false
+    never true = refl
+    never false = refl

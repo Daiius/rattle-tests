@@ -1,0 +1,38 @@
+-- 仕様 `line` が、意図どおりの意味になっているかの確認。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.journal.specs use line, show_all, shown
+from Rattle.request.specs use before
+from native.Bool use leb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 全部が表示できる文字である。とくに、改行（10）も ESC（27）も入っていない
+abbrev pub AllShown : List ℕ → Type 0
+AllShown [] = Unit {0}
+AllShown (byte ∷ rest) = ((32 ≤ byte) × (byte ≤ 126)) × AllShown rest
+
+one_shown : (byte : ℕ) → (32 ≤ shown byte) × (shown byte ≤ 126)
+one_shown byte = go (leb 32 byte && leb byte 126) refl
+  where
+    go : (it : Bool) → (leb 32 byte && leb byte 126) ≡ it → (32 ≤ cond it byte 63) × (cond it byte 63 ≤ 126)
+    go true is = (grind only is, grind only is)
+    go false _ = (omega, omega)
+
+all_shown : (bytes : List ℕ) → AllShown (show_all bytes)
+all_shown [] = tt
+all_shown (byte ∷ rest) = (one_shown byte, all_shown rest)
+
+both_shown : (a b : List ℕ) → AllShown a → AllShown b → AllShown (a ++ b)
+both_shown [] _ _ it = it
+both_shown (_ ∷ rest) b (first, others) it = (first, both_shown rest b others it)
+
+-- **リクエストに何が書いてあっても、ログはちょうど 1 行になる。** 改行は最後の 1 つだけ
+pub one_line : (request response : List ℕ) → (text : List ℕ) × (line request response ≡ text ++ [ 10 ]) × AllShown text
+one_line request response =
+    let status = show_all (take 3 (drop 9 response)) in
+    (_, refl, both_shown (status ++ [ 32 ]) _ (both_shown status [ 32 ] (all_shown _) ((omega, omega), tt)) (all_shown _))

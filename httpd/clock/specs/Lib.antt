@@ -1,0 +1,40 @@
+-- 時計の読み方と、時間切れの決め方。
+
+from Prim.Native.Nat use zero, ℕ, ◌-◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use request
+from RattleIntegers.Integer use pos
+from native.Bool use leb
+from native.List use get_or, take
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs.System.Io use Own
+
+-- 時計（CLOCK_MONOTONIC）を読む
+abbrev pub AsksClock : Exchange → Type 0
+AsksClock call = call.request ≡ request "clock_gettime" [ 1 ] []
+
+-- 読めた時刻の秒の部分。失敗したら none
+abbrev pub seconds : Exchange → Option ℕ
+seconds call = elim call.result [ pos zero ↦ some (of_little_endian (take 8 (get_or call.received 0 []))) | _ ↦ none ]
+
+-- ここで使う時計は秒単位なので、実際に打ち切るのは 9 秒を過ぎてから 10 秒までの間になる。
+abbrev pub time_limit : ℕ
+time_limit = 10
+
+-- 時計が読めなかったときも、時間切れとして扱う。
+abbrev pub is_late : (started now : Option ℕ) → Bool
+is_late (some started) (some now) = leb time_limit (now - started)
+is_late _ _ = true
+
+-- ---- 関数の約束
+
+abbrev pub Asked : Option ℕ → (before after : List Exchange) → Type 0
+Asked answer before after =
+    (call : Exchange) × (before ++ [ call ] ≡ after) × AsksClock call × (answer ≡ seconds call)
+
+abbrev pub Asking : (before after : List Exchange) → Type 0
+Asking before after = (call : Exchange) × (before ++ [ call ] ≡ after) × AsksClock call

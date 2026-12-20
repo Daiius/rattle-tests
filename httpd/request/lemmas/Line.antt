@@ -1,0 +1,83 @@
+-- 1 行目の読み取りが、文法と一致すること。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.request.specs.Headers use every
+from Rattle.request.specs.Grammar use RequestLine, is_method, is_method_byte, is_target, is_visible
+from Rattle.request.specs.Lemmas.Tools use both, cut, cut_there, found_if_left, front_is, picked
+from Rattle.request.specs.Parse use after, before, parse_line
+from Rattle.request.specs.Text use line, text
+from native.Bool use eqb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+method_bytes : (method : List ℕ) → is_method method ≡ true → every is_method_byte method ≡ true
+method_bytes [] is = absurd (false≢true is)
+method_bytes (_ ∷ _) is = is
+
+target_bytes : (target : List ℕ) → is_target target ≡ true → every is_visible target ≡ true
+target_bytes [] is = absurd (false≢true is)
+target_bytes (x ∷ rest) is = (both (eqb x 47) _ is).1
+
+not_empty : (l : List ℕ) → is_target (before 32 l) ≡ true → 0 < length l
+not_empty [] is = absurd (false≢true is)
+not_empty (_ ∷ _) _ = omega
+
+some_version : (l : List ℕ) → starts_with eqb l (line "HTTP/1.1") ≡ true → 0 < length l
+some_version [] is = absurd (false≢true is)
+some_version (_ ∷ _) _ = omega
+
+-- 文法の式の、括弧の付け替え
+regroup : (method target version rest : List ℕ)
+    → method ++ [ 32 ] ++ target ++ [ 32 ] ++ version ++ rest ≡ method ++ 32 ∷ (target ++ 32 ∷ (version ++ rest))
+regroup method target version rest =
+    append_assoc (method ++ [ 32 ] ++ target ++ [ 32 ]) version rest
+    ∙ append_assoc (method ++ [ 32 ] ++ target) [ 32 ] (version ++ rest)
+    ∙ append_assoc (method ++ [ 32 ]) target (32 ∷ (version ++ rest))
+    ∙ append_assoc method [ 32 ] (target ++ 32 ∷ (version ++ rest))
+
+-- ---- 読み取れたなら、その形をしている
+
+pub line_sound : (input method target left : List ℕ) → parse_line input ≡ some (method, target, left)
+    → RequestLine input method target left
+line_sound input method target left is =
+    let m = before 32 input in
+    let after_method = after 32 input in
+    let t = before 32 after_method in
+    let after_target = after 32 after_method in
+    let (passed, same) = picked (is_method m && is_target t && starts_with eqb after_target (line "HTTP/1.1")) 
+            (m, t, drop 10 after_target) (method, target, left) is in
+    let (goods, version) = both (is_method m && is_target t) _ passed in
+    let (good_method, good_target) = both (is_method m) _ goods in
+    let (rest, splits) = front_is after_target (line "HTTP/1.1") version in
+    let first = cut 32 input (found_if_left 32 input (not_empty after_method good_target)) in
+    let second = cut 32 after_method (found_if_left 32 after_method (some_version after_target version)) in
+    subst (λ it. RequestLine input it.0 it.1 it.2) same record {
+      splits = first ∙ ap (λ it. m ++ 32 ∷ it) (second ∙ ap (λ it. t ++ 32 ∷ it) splits)
+          ∙ sym (regroup m t (line "HTTP/1.1") rest)
+          ∙ ap (λ it. m ++ text " " ++ t ++ text " " ++ line "HTTP/1.1" ++ it) (sym (ap (drop 10) splits));
+      method_is_good = good_method;
+      target_is_good = good_target;
+    }
+
+-- ---- その形をしているなら、読み取れる
+
+pub line_complete : (input method target rest : List ℕ) → RequestLine input method target rest
+    → parse_line input ≡ some (method, target, rest)
+line_complete input method target rest it =
+    let version = line "HTTP/1.1" ++ rest in
+    let first = cut_there 32 is_method_byte refl method (target ++ 32 ∷ version) (method_bytes method it.method_is_good) in
+    let second = cut_there 32 is_visible refl target version (target_bytes target it.target_is_good) in
+    let splits : input ≡ method ++ 32 ∷ (target ++ 32 ∷ version) =
+        it.splits ∙ regroup method target (line "HTTP/1.1") rest in
+    let m_is = ap (before 32) splits ∙ first.0 in
+    let after_is = ap (after 32) splits ∙ first.1 in
+    let t_is = ap (before 32) after_is ∙ second.0 in
+    let rest_is = ap (after 32) after_is ∙ second.1 in
+    (λ i. cond (is_method (m_is i) && is_target (t_is i) && starts_with eqb (rest_is i) (line "HTTP/1.1")) (some (m_is i, t_is i, drop 10 (rest_is i))) none)
+    ∙ ap (λ test. cond (test && is_target target && true) (some (method, target, rest)) none) it.method_is_good
+    ∙ ap (λ test. cond (test && true) (some (method, target, rest)) none) it.target_is_good
+

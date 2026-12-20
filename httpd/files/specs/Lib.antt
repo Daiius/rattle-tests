@@ -1,0 +1,17 @@
+-- `public/` の中の file を 1 つ読み、応答を作る library の約束。
+--   Names.antt  **どの名前なら配信してよいか**
+--   Fetch.antt  開いてから閉じるまでの system call
+--   Pages.antt  応答の形
+
+pub mod Names
+pub mod Pages
+pub mod Fetch
+pub mod Lemmas
+
+pub from Rattle.files.specs.Names use is_file_byte, is_file_name, path_of
+pub from Rattle.files.specs.Pages use after_size, before_kind, before_size, decimal, file_page, kind_of, largest, unless_staying
+pub from Rattle.files.specs.Fetch use
+    AT_FDCWD, After, ClosesFile, Ended, Fetched, Fetching, Opened, OpensFile, ReadAll, ReadsOn, closed, done,
+    found_in, how, no_file, opening, reading
+pub from Rattle.request.specs use line, new_line, text
+pub from Rattle.std.specs.System.Io use Own, Transfers

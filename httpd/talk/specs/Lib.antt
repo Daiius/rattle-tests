@@ -1,0 +1,12 @@
+-- 接続 1 本との会話の約束。
+--   Conversation.antt   **会話の全体。まずここを読む**
+--   Steps.antt  関数どうしの受け渡し。読まなくてよい
+
+pub mod Conversation
+pub mod Steps
+pub mod Lemmas
+
+pub from Rattle.talk.specs.Conversation use
+    Answers, AtMostOneClock, InTime, IsOver, IsReady, Progress, Receiving, SentInTime, Stopped, Talk, Writing, cut_off, fixed,
+    from_file, looking, no_files, not_sent, not_yet, one_more, only_checked, only_looked, ran_out, sent_more, time_of, timed_out, timeout
+pub from Rattle.talk.specs.Steps use Reading, Received, Sending, SendingFile, Sent, SentFile, SentSoFar, SoFar, Talked, Talking

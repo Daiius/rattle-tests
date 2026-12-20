@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.listener.crate.given use
+    impl-Connection-receive-given, impl-Connection-send-given, main-given
+from Rattle.listener.specs use Between, SentSoFar, SoFar
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub impl-Connection-receive {𝓁} : impl-Connection-receive-given {𝓁, _}
+impl-Connection-receive = record {
+  loop-started = λ now.
+      (now.count < 4096) × (length now.buffer.old ≡ 4096)
+      × SoFar now.self.now.descriptor now.io.old now.io.now now.started (take now.count now.buffer.old);
+}
+
+abbrev pub impl-Connection-send {𝓁} : impl-Connection-send-given {𝓁, _}
+impl-Connection-send = record {
+  loop-count = λ now.
+      (now.count ≤ length now.response.now)
+      × SentSoFar now.self.now.descriptor now.io.old now.io.now now.started (take now.count now.response.now);
+}
+
+-- ループの頭では、いつも「接続の合間」にいる。
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record { loop = λ now. Between now.listener now.io.now }

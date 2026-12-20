@@ -1,0 +1,293 @@
+-- 仕様が意図どおりの意味になっているかの確認。コードには触れず、仕様だけから導く。
+
+use Rattle.answers.specs as specs
+from Rattle.answers.specs.Lemmas.Fixed use always_fixed, head_then_body
+from Rattle.answers.specs use
+    answer, bad_request, blank_line, content_too_large, full_reply, has_end, head_of, health, home, is_enough, is_exact, persists,
+    is_ready, limit, line, not_allowed, not_found, reply, request_timeout, respond, route, same, text, too_large,
+    is_file_name, decode, escaped, named, put, path_in, wanted, wanted_by
+from Rattle.request.specs use Header, Request, before, parse, stays_open
+from Rattle.request.specs.Headers use contains
+from Rattle.request.specs.Lemmas.Meaning use complete, sound
+from Rattle.request.specs.Lemmas.Tools use front_is
+from Rattle.core.specs.Sequences.Search use starts_with
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use or-true, Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from Prim.Native.Nat use ℕ, ◌≤◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev host : List ℕ
+host = line "Host: localhost" ++ specs.new_line
+
+home_is_served : (stays : Bool) → respond stays (line "GET / HTTP/1.1" ++ host) ≡ home stays
+home_is_served _ = refl
+
+health_is_served : (stays : Bool) → respond stays (line "GET /health HTTP/1.1" ++ host) ≡ health stays
+health_is_served _ = refl
+
+no_traversal : (stays : Bool) → respond stays (line "GET /../../etc/passwd HTTP/1.1" ++ host) ≡ not_found stays
+no_traversal _ = refl
+
+with_query : (stays : Bool) → respond stays (line "GET /health?verbose=1 HTTP/1.1" ++ host) ≡ health stays
+with_query _ = refl
+
+no_post : (stays : Bool) → respond stays (line "POST / HTTP/1.1" ++ host) ≡ not_allowed stays
+no_post _ = refl
+
+post_nowhere : (stays : Bool) → respond stays (line "POST /nowhere HTTP/1.1" ++ host) ≡ not_found stays
+post_nowhere _ = refl
+
+broken_line : (stays : Bool) → respond stays (line "GET  / HTTP/1.1" ++ host) ≡ bad_request
+broken_line _ = refl
+
+no_host : (stays : Bool) → respond stays (line "GET / HTTP/1.1" ++ line "Accept: */*" ++ specs.new_line) ≡ bad_request
+no_host _ = refl
+
+two_hosts : (stays : Bool) → respond stays (line "GET / HTTP/1.1" ++ line "Host: a" ++ line "host: b" ++ specs.new_line) ≡ bad_request
+two_hosts _ = refl
+
+broken_header : (stays : Bool) → respond stays (line "GET / HTTP/1.1" ++ line "Host: a" ++ line "X : b" ++ specs.new_line) ≡ bad_request
+broken_header _ = refl
+
+must_end : (stays : Bool) → respond stays (line "GET / HTTP/1.1") ≡ too_large
+must_end _ = refl
+
+-- HEAD の応答に、決まった本文を続けると、GET の応答になる
+head_of_health : (stays : Bool) → respond stays (line "HEAD /health HTTP/1.1" ++ host) ++ text "ok" ++ [ 10 ] ≡ respond stays (line "GET /health HTTP/1.1" ++ host)
+head_of_health true = refl
+head_of_health false = refl
+
+head_of_nowhere : (stays : Bool) → respond stays (line "HEAD /nowhere HTTP/1.1" ++ host) ++ text "not found" ++ [ 10 ] ≡ not_found stays
+head_of_nowhere true = refl
+head_of_nowhere false = refl
+
+-- ---- 本文をどこまで待つか
+
+abbrev post : (headers : List ℕ) → List ℕ
+post headers = line "POST / HTTP/1.1" ++ line "Host: a" ++ headers ++ specs.new_line
+
+no_body : is_ready (post []) ≡ true
+no_body = refl
+
+waits : is_ready (post (line "Content-Length: 5") ++ text "hell") ≡ false
+waits = refl
+
+whole : is_ready (post (line "Content-Length: 5") ++ text "hello") ≡ true
+whole = refl
+
+-- 大きすぎるものは、本文を待たずに断る
+no_wait : (is_ready (post (line "Content-Length: 5000")) ≡ true) × (respond true (post (line "Content-Length: 5000")) ≡ content_too_large)
+no_wait = (refl, refl)
+
+decimals : (specs.decimal 7 ≡ text "7") × (specs.decimal 74 ≡ text "74")
+decimals = (refl, refl)
+
+-- ---- 仕様が十分に厳しいこと（コードとは関係なく成り立つ）
+
+-- ---- file
+
+a_style : wanted (line "GET /style.css?v=2 HTTP/1.1" ++ host) ≡ some (text "style.css", true)
+a_style = refl
+
+a_style_head : wanted (line "HEAD /style.css HTTP/1.1" ++ host) ≡ some (text "style.css", false)
+a_style_head = refl
+
+-- 次のものでは、file system に触らない
+untouched :
+    (wanted (line "POST /style.css HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /../etc/passwd HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET //etc/passwd HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /.env HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /%2e%2e HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET / HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /health HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /style.css HTTP/1.1" ++ specs.new_line) ≡ none)
+untouched = (refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- `%` の復号。空白も日本語も名前に使える
+a_space : wanted (line "GET /a%20b.html HTTP/1.1" ++ host) ≡ some (text "a b.html", true)
+a_space = refl
+
+a_kanji : wanted (line "GET /%E6%9C%ac.css HTTP/1.1" ++ host) ≡ some (230 ∷ 156 ∷ 172 ∷ text ".css", true)
+a_kanji = refl
+
+-- 復号すると `public/` の外や隠し file を指すもの、NUL になるもの、2 回復号すれば危ないもの、16 進でないもの
+still_untouched :
+    (wanted (line "GET /%2e%2e%2fsecret HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /%2Fetc%2Fpasswd HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /%2eenv HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /a.css%00.html HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /%252e%252e%252fsecret HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /%zz HTTP/1.1" ++ host) ≡ none)
+    × (wanted (line "GET /a%2 HTTP/1.1" ++ host) ≡ none)
+still_untouched = (refl, refl, refl, refl, refl, refl, refl)
+
+-- 書き方が違っても、復号して同じなら同じ path である。`/%68ealth` は file の `health` ではなく `/health`
+same_path_same_answer : (stays : Bool) (method one other : List ℕ) (size : ℕ) → path_in one ≡ path_in other
+    → (answer stays (some (method, one, size)) ≡ answer stays (some (method, other, size)))
+      × (wanted_by (some (method, one, size)) ≡ wanted_by (some (method, other, size)))
+same_path_same_answer stays method _ _ size agree =
+    (ap (reply stays size method) agree,
+      ap (λ path. cond (ltb limit size || same path (text "/health")) none
+        (cond (same method (text "GET")) (named path true) (cond (same method (text "HEAD")) (named path false) none))) agree)
+
+spelled_out : path_in (text "/%68ealth") ≡ path_in (text "/health")
+spelled_out = refl
+
+-- `%` がなければ、そのまま
+unchanged : (path : List ℕ) → ((byte : ℕ) → contains path byte ≡ true → eqb byte 37 ≡ false) → decode path ≡ some path
+unchanged [] _ = refl
+unchanged (x ∷ rest) plain =
+    ap (λ it. cond it (escaped rest) (put x (decode rest))) (plain x (ap (◌|| contains rest x) (itself x)))
+    ∙ ap (put x) (unchanged rest λ byte inside. plain byte (ap (eqb byte x ||◌) inside ∙ or-true (eqb byte x)))
+  where
+    itself : (n : ℕ) → eqb n n ≡ true
+    itself _ = grind
+
+named_is : (path name : List ℕ) (get with_body : Bool) → named path get ≡ some (name, with_body)
+    → (path ≡ 47 ∷ name) × (is_file_name name ≡ true)
+named_is [] _ _ _ never = absurd (cc only never)
+named_is (first ∷ rest) name get with_body is = go (eqb first 47) refl (is_file_name rest) refl is
+  where
+    go : (slash : Bool) → eqb first 47 ≡ slash → (good : Bool) → is_file_name rest ≡ good
+        → cond {A = Option (List ℕ × Bool)} (slash && good) (some (rest, get)) none ≡ some (name, with_body)
+        → (first ∷ rest ≡ 47 ∷ name) × (is_file_name name ≡ true)
+    go true slash true good is =
+        let same : rest ≡ name = cc only is in
+        let start : first ≡ 47 = grind only slash in
+        ((λ i. start i ∷ same i), ap is_file_name (sym same) ∙ good)
+    go true _ false _ never = absurd (cc only never)
+    go false _ _ _ never = absurd (cc only never)
+
+-- 探す名前があるなら、path はその名前に `/` を付けたもので、`/health` ではない。
+wanted_by_is : (method target : List ℕ) (size : ℕ) (name : List ℕ) (with_body : Bool)
+    → wanted_by (some (method, target, size)) ≡ some (name, with_body)
+    → (ltb limit size ≡ false) × (same (path_in target) (text "/health") ≡ false)
+      × (path_in target ≡ 47 ∷ name) × (is_file_name name ≡ true)
+      × ((same method (text "GET") ≡ true) ⊎ (same method (text "HEAD") ≡ true))
+wanted_by_is method target size name with_body is =
+    go (ltb limit size) refl (same path (text "/health")) refl (same method (text "GET")) refl (same method (text "HEAD")) refl is
+  where
+    path : List ℕ
+    path = path_in target
+    go : (big : Bool) → ltb limit size ≡ big → (health_too : Bool) → same path (text "/health") ≡ health_too
+        → (get : Bool) → same method (text "GET") ≡ get → (head : Bool) → same method (text "HEAD") ≡ head
+        → cond (big || health_too) none (cond get (named path true) (cond head (named path false) none)) ≡ some (name, with_body)
+        → (ltb limit size ≡ false) × (same path (text "/health") ≡ false) × (path ≡ 47 ∷ name) × (is_file_name name ≡ true)
+          × ((same method (text "GET") ≡ true) ⊎ (same method (text "HEAD") ≡ true))
+    go true _ _ _ _ _ _ _ never = absurd (cc only never)
+    go false _ true _ _ _ _ _ never = absurd (cc only never)
+    go false small false other true get _ _ is =
+        let (path_is, good) = named_is path name true with_body is in (small, other, path_is, good, inl get)
+    go false small false other false _ true head is =
+        let (path_is, good) = named_is path name false with_body is in (small, other, path_is, good, inr head)
+    go false _ false _ false _ false _ never = absurd (cc only never)
+
+-- **どんな入力でも、探す名前は必ず `is_file_name` を満たす。** `/` を含まず `.` で始まらないことは
+-- `files/proofs/Meaning.antt` の `stays_inside` が示す。
+only_good_names : (input name : List ℕ) (with_body : Bool) → wanted input ≡ some (name, with_body) → is_file_name name ≡ true
+only_good_names input name with_body is = go (has_end input) (parse input) is
+  where
+    go : (ended : Bool) (read : Option (List ℕ × List ℕ × ℕ)) → cond ended (wanted_by read) none ≡ some (name, with_body)
+        → is_file_name name ≡ true
+    go true none never = absurd (cc only never)
+    go true (some (method, target, size)) is =
+        let (_, _, _, good, _) = wanted_by_is method target size name with_body is in good
+    go false _ never = absurd (cc only never)
+
+-- ---- HEAD
+
+-- どのrequest target ・大きさでも、HEAD の応答は GET の応答から本文を除いたものと同じ。
+head_like_get : (stays : Bool) (target : List ℕ) (size : ℕ)
+    → answer stays (some (text "HEAD", target, size)) ≡ head_of (answer stays (some (text "GET", target, size)))
+head_like_get stays target size = refl
+
+-- ---- 正しいリクエストと、そうでないもの
+
+-- どう区切っても正しいリクエストにならないなら、必ず 400。
+malformed_is_refused : (stays : Bool) (input : List ℕ) → has_end input ≡ true
+    → ((method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ) → Request input method target size headers body → ⊥)
+    → respond stays input ≡ bad_request
+malformed_is_refused stays input ended never =
+    ap (λ it. cond it (answer stays (parse input)) too_large) ended ∙ go (parse input) (sound input)
+  where
+    go : (read : Option (List ℕ × List ℕ × ℕ))
+        → ((method target : List ℕ) (size : ℕ) → read ≡ some (method, target, size)
+          → (headers : List Header) × (body : List ℕ) × Request input method target size headers body)
+        → answer stays read ≡ bad_request
+    go (some (method, target, size)) is =
+        let (headers, body, it) = is method target size refl in absurd (never method target size headers body it)
+    go none _ = refl
+
+-- 正しいリクエストなら、メソッド・パス・大きさだけで決まる。ほかのヘッダーや本文の中身は影響しない。
+well_formed_is_answered : (stays : Bool) (input method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ)
+    → has_end input ≡ true
+    → Request input method target size headers body
+    → respond stays input ≡ reply stays size method (path_in target)
+well_formed_is_answered stays input method target size headers body ended it =
+    ap (λ it. cond it (answer stays (parse input)) too_large) ended ∙ ap (answer stays) (complete input method target size headers body it)
+
+-- 応答を始めてよいなら、本文まで全部届いている。
+ready_means_whole : (input method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ)
+    → Request input method target size headers body → size ≤ limit
+    → is_ready input ≡ true → size ≤ length input
+ready_means_whole input method target size headers body it small is =
+    go (has_end input) (ap (λ read. cond (has_end input) (is_enough (length input) read) false)
+        (sym (complete input method target size headers body it)) ∙ is)
+  where
+    go : (ended : Bool) → cond ended (ltb limit size || leb size (length input)) false ≡ true → size ≤ length input
+    go true is = grind only (is, small)
+    go false is = absurd (false≢true is)
+
+-- ページの中身が返るのは GET だけ（HEAD は、その本文を除いたもの）。
+only_get : (stays : Bool) (method path : List ℕ) → same method (text "GET") ≡ false
+    → (route stays method path ≡ not_allowed stays) ⊎ (route stays method path ≡ not_found stays)
+only_get stays method path other =
+    subst (λ get. let it = cond (same path (text "/")) (cond get (home stays) (not_allowed stays))
+              (cond (same path (text "/health")) (cond get (health stays) (not_allowed stays)) (not_found stays)) in
+          (it ≡ (not_allowed stays)) ⊎ (it ≡ (not_found stays)))
+      (sym other) (go (same path (text "/")) (same path (text "/health")))
+  where
+    go : (at_home at_health : Bool)
+        → let it = cond at_home (not_allowed stays) (cond at_health (not_allowed stays) (not_found stays)) in
+          (it ≡ (not_allowed stays)) ⊎ (it ≡ (not_found stays))
+    go true _ = inl refl
+    go false true = inl refl
+    go false false = inr refl
+
+-- ---- 応答のあとも続けてよいか
+
+-- **続けるのは、正しいリクエストがちょうど 1 つ分だけ届いているときだけ。** 余った byte を次のリクエストの始まりとみなすことはない。
+pub one_whole_request : (input : List ℕ) → persists input ≡ true
+    → (method target : List ℕ) × (headers : List Header) × (body : List ℕ) × Request input method target (length input) headers body
+one_whole_request input is = go (has_end input) (parse input) refl is
+  where
+    go : (ended : Bool) (read : Option (List ℕ × List ℕ × ℕ)) → parse input ≡ read
+        → (ended && is_exact (length input) read) && stays_open input ≡ true
+        → (method target : List ℕ) × (headers : List Header) × (body : List ℕ) × Request input method target (length input) headers body
+    go true (some (method, target, size)) is_read is =
+        let (headers, body, it) = sound input method target size is_read in
+        let same : size ≡ length input = exact size (length input) (stays_open input) is in
+        (method, target, headers, body, subst (λ size. Request input method target size headers body) same it)
+      where
+        exact : (a b : ℕ) (rest : Bool) → eqb a b && rest ≡ true → a ≡ b
+        exact a b rest is = grind only is
+    go true none _ never = absurd (cc only never)
+    go false _ _ never = absurd (cc only never)
+
+stays_example : persists (line "GET / HTTP/1.1" ++ host) ≡ true
+stays_example = refl
+
+-- 次のリクエストの先頭が 1 byte でも届いていれば、続けない
+not_with_more : persists (line "GET / HTTP/1.1" ++ host ++ text "G") ≡ false
+not_with_more = refl
+
+not_when_asked : persists (line "GET / HTTP/1.1" ++ line "Connection: close" ++ host) ≡ false
+not_when_asked = refl
+
+not_when_broken : persists (line "GET  / HTTP/1.1" ++ host) ≡ false
+not_when_broken = refl

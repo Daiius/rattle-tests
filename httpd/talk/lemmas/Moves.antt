@@ -1,0 +1,257 @@
+-- 読み書きの記録について、どの関数の証明でも使う補題。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use is_ready
+from Rattle.clock.specs use Asked, AsksClock, is_late, seconds
+from Rattle.talk.specs.Conversation use
+    Answers, InTime, Progress, Receiving, Talk, Writing, no_files, not_sent, one_more, sent_more, timed_out
+from Rattle.talk.specs.Steps use Sending, Sent, SentSoFar, SoFar, Talked, Talking
+from Rattle.std.specs.Lemmas.Io use
+    append_nothing, count_is, length_joined, read_transfers, take-drop, write_transfers
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, Transfers, Writes, bytes_read, count_of, decode, is_counted
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, positive_part, ℤ, ◌<ℤ◌, ◌≤ℤ◌
+from RattleSpecs.SystemCalls use
+    CallSignature, IsAnswer, returns_number, returns_word, stops_program, takes_attribute, takes_buffers,
+    takes_header
+from native.List use drop, length, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.files.specs.Lemmas.Records use
+    as_error, did_not_move, fails, is_negative, joins, length_take, moved, not_negative, nothing, read_after, split_length,
+    take_shortens, took, write_after
+
+-- ---- 戻り値の符号
+
+abbrev pub limit_of : CallSignature → Option ℕ
+limit_of (returns_number _ _ limit) = limit
+limit_of _ = none
+
+is_zero : (signature : CallSignature) (call : Exchange) (answer : ℤ)
+    → limit_of signature ≡ some 1
+    → IsAnswer signature call answer
+    → pos 0 ≤ℤ answer
+    → answer ≡ pos 0
+is_zero (returns_number _ _ (some limit)) _ (pos n) is it _ =
+    let one : limit ≡ 1 = cc only is in
+    let none : n ≡ 0 = omega only (it.0, one) in ap pos none
+is_zero (returns_number _ _ none) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (returns_word _ _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (takes_buffers _ _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (takes_header _ _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (takes_attribute _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero stops_program _ (pos _) is _ _ = absurd (cc only is)
+is_zero _ _ (negsuc _) _ _ it = absurd (omega only it.by_parts)
+
+-- 成功すると 0 を返す種類の呼び出しは、負でなければ 0 を返している。
+pub succeeds : (signature : CallSignature) (call : Exchange) {result : ℤ}
+    → limit_of signature ≡ some 1
+    → IsAnswer signature call call.result
+    → result ≡ call.result
+    → pos 0 ≤ℤ result
+    → call.result ≡ pos 0
+succeeds signature call limit answer same it =
+    is_zero signature call call.result limit answer (subst (pos 0 ≤ℤ◌) same it)
+
+-- 今までに読んだ長さと、バッファーの空きを足しても、上限を超えない。
+pub room : (count : ℕ) (buffer back : List ℕ) → back ≡ drop count buffer → length buffer ≡ 4096
+    → length (take count buffer) + length back ≤ 4096
+room count buffer back rest full = omega only (ap length rest, split_length count buffer, full)
+
+pub still_fits : (count added total : ℕ) (buffer back : List ℕ)
+    → count < 4096 → length buffer ≡ 4096 → back ≡ drop count buffer → added ≤ length back → total ≡ count + added
+    → total ≤ 4096
+still_fits count _ _ buffer _ few full rest at_most sum =
+    omega only (sum, at_most, ap length rest, split_length count buffer,
+      length_take count buffer (omega only (few, full)), full)
+
+-- 足りないと分かっているところで時計を読んだ。まだ read はしていない。
+abbrev pub only_clock : {client : ℕ} {before now after : List Exchange} {started : Option ℕ} {input : List ℕ}
+    → (it : SoFar client before now started input) → length input ≤ 4096
+    → (clock : Exchange) → now ++ [ clock ] ≡ after → AsksClock clock
+    → (before ++ (it.first ∷ (it.pairs ++ [ clock ])) ≡ after)
+      × Receiving client (it.first ∷ (it.pairs ++ [ clock ])) input
+only_clock it few clock next asks =
+    (joins (it.first ∷ it.pairs) [ clock ] it.next next, record {
+      first = [ it.first ]; pairs = it.pairs; last = [ clock ]; reads = it.reads; in_order = refl;
+      first_clock = it.asks; last_clock = asks; in_time = it.in_time; reading = it.reading; at_most = few;
+    })
+
+-- 時間内だと確かめて、もう 1 回読んだ。
+mod _ {client count size : ℕ} {old : List ℕ} {before now middle after : List Exchange} {started answer : Option ℕ}
+    (so_far : SoFar client before now started (take count old))
+    (asked : Asked answer now middle) (on_time : is_late started answer ≡ false)
+    (it : Reads client size middle after) where
+
+  abbrev pub calls_then : List Exchange
+  calls_then = so_far.first ∷ (so_far.pairs ++ [ asked.0, it.call ])
+
+  pub reaches_then : before ++ calls_then ≡ after
+  reaches_then = joins (so_far.first ∷ so_far.pairs) [ asked.0, it.call ] so_far.next (joins [ asked.0 ] [ it.call ] asked.1 it.is_next)
+
+  pub in_time_then : InTime client (seconds so_far.first) (so_far.pairs ++ [ asked.0, it.call ]) (so_far.reads ++ [ it.call ])
+  in_time_then = one_more so_far.pairs so_far.reads asked.0 it.call so_far.in_time
+      (ap is_ready so_far.reading.reads ∙ so_far.short) asked.2
+      (sym (λ i. is_late (so_far.is_started i) (asked.3 i)) ∙ on_time)
+
+  -- 続けて読むとき
+  pub goes_on : {input : List ℕ} → Transfers client client (so_far.reads ++ [ it.call ]) input []
+      → is_ready input ≡ false → SoFar client before after started input
+  goes_on reading short = record {
+    first = so_far.first; pairs = so_far.pairs ++ [ asked.0, it.call ]; reads = so_far.reads ++ [ it.call ];
+    next = reaches_then; asks = so_far.asks; is_started = so_far.is_started; in_time = in_time_then;
+    reading = reading; short = short;
+  }
+
+  -- ここで読み終えるとき。最後が read なので、時間切れではない
+  abbrev pub has_read : {input : List ℕ} → Transfers client client (so_far.reads ++ [ it.call ]) input []
+      → length input ≤ 4096 → Receiving client (so_far.first ∷ (so_far.pairs ++ [ asked.0, it.call ])) input
+  has_read reading few = record {
+    first = [ so_far.first ]; pairs = so_far.pairs ++ [ asked.0, it.call ]; last = []; reads = so_far.reads ++ [ it.call ];
+    in_order = ap (so_far.first ∷◌) (append-nil _); first_clock = so_far.asks; last_clock = tt;
+    in_time = in_time_then; reading = reading; at_most = few;
+  }
+
+  pub read_more : length (take count old) + size ≤ 4096
+      → Transfers client client (so_far.reads ++ [ it.call ]) (take count old ++ bytes_read it.call) []
+        × (length (take count old ++ bytes_read it.call) ≤ 4096)
+  read_more few =
+      (read_transfers so_far.reading (read_after it so_far.reads),
+        omega only (length_joined (take count old) (bytes_read it.call), it.has_bytes, it.at_most, few))
+
+-- read も write も、`Stopped` で「最後の呼び出し」に数えてよい種類である。
+first_of_both : (a b : Bool) → a && b ≡ true → a ≡ true
+first_of_both true _ _ = refl
+first_of_both false _ never = absurd (cc only never)
+
+pub a_read : {client size : ℕ} {before after : List Exchange} (it : Reads client size before after)
+    → is_counted client client it.call ≡ true
+a_read it = first_of_both _ _ (read_transfers nothing (read_after it [])).nothing_else
+
+pub a_write : {client : ℕ} {bytes : List ℕ} {before after : List Exchange} (it : Writes client bytes before after)
+    → is_counted client client it.call ≡ true
+a_write it = first_of_both _ _ (write_transfers nothing (write_after it [])).nothing_else
+
+-- ---- 送信
+
+abbrev pub nothing_sent : {client : ℕ} → Writing client [] []
+nothing_sent = record {
+  first = []; pairs = []; last = []; writes = []; in_order = refl; first_clock = tt; last_clock = tt;
+  in_time = not_sent; writing = nothing;
+}
+
+take_none : (count : ℕ) → take {A = ℕ} count [] ≡ []
+take_none zero = refl
+take_none (suc _) = refl
+
+-- 続けて書いたものは、元の列の、より長い先頭部分になる。
+pub take_on : (count added : ℕ) (bytes : List ℕ)
+    → take count bytes ++ take added (drop count bytes) ≡ take (count + added) bytes
+take_on zero added bytes = let same : added ≡ 0 + added = omega in ap (λ n. take n bytes) same
+take_on (suc count) added [] = take_none added ∙ sym (take_none (suc count + added))
+take_on (suc count) added (x ∷ rest) =
+    let same : suc (count + added) ≡ suc count + added = omega in
+    ap (x ∷◌) (take_on count added rest) ∙ ap (λ n. take n (x ∷ rest)) same
+
+pub take_all : (bytes : List ℕ) → take (length bytes) bytes ≡ bytes
+take_all [] = refl
+take_all (x ∷ rest) = ap (x ∷◌) (take_all rest)
+
+-- ここまでで終わるとき。最後が write（か始めの時計）なので、時間切れではない。
+abbrev pub sent_up_to : {client : ℕ} {before now : List Exchange} {started : Option ℕ} {sent : List ℕ}
+    → (it : SentSoFar client before now started sent) → Writing client (it.first ∷ it.pairs) sent
+sent_up_to it = record {
+  first = [ it.first ]; pairs = it.pairs; last = []; writes = it.writes;
+  in_order = ap (it.first ∷◌) (append-nil _); first_clock = it.asks; last_clock = tt;
+  in_time = it.in_time; writing = it.writing;
+}
+
+-- 続けて時計を読んだ。まだ write はしていない。
+abbrev pub clock_after : {client : ℕ} {before now : List Exchange} {started : Option ℕ} {sent : List ℕ}
+    → (it : SentSoFar client before now started sent)
+    → (clock : Exchange) → AsksClock clock → Writing client (it.first ∷ (it.pairs ++ [ clock ])) sent
+clock_after it clock asks = record {
+  first = [ it.first ]; pairs = it.pairs; last = [ clock ]; writes = it.writes; in_order = refl;
+  first_clock = it.asks; last_clock = asks; in_time = it.in_time; writing = it.writing;
+}
+
+-- 時間内だと確かめて、残りをもう 1 回書いた。
+abbrev pub write_more : {client count : ℕ} {bytes rest : List ℕ} {before now middle after : List Exchange} {started answer : Option ℕ}
+    → (so_far : SentSoFar client before now started (take count bytes))
+    → (asked : Asked answer now middle) → is_late started answer ≡ false
+    → rest ≡ drop count bytes
+    → (it : Writes client rest middle after)
+    → SentSoFar client before after started (take (count + count_of it.call) bytes)
+write_more {client} {count} {bytes} so_far asked on_time is_rest it = record {
+  first = so_far.first; pairs = so_far.pairs ++ [ asked.0, it.call ]; writes = so_far.writes ++ [ it.call ];
+  next = joins (so_far.first ∷ so_far.pairs) [ asked.0, it.call ] so_far.next (joins [ asked.0 ] [ it.call ] asked.1 it.is_next);
+  asks = so_far.asks; is_started = so_far.is_started;
+  in_time = sent_more so_far.pairs so_far.writes asked.0 it.call so_far.in_time asked.2
+      (sym (λ i. is_late (so_far.is_started i) (asked.3 i)) ∙ on_time);
+  writing = subst (λ sent. Transfers client client (so_far.writes ++ [ it.call ]) [] sent)
+      (ap (λ left. take count bytes ++ take (count_of it.call) left) is_rest ∙ take_on count (count_of it.call) bytes)
+      (write_transfers so_far.writing (write_after it so_far.writes));
+}
+
+-- ---- 会話
+
+abbrev pub only_read : {stays : Bool} {client : ℕ} {calls : List Exchange} {input : List ℕ} → Receiving client calls input → Talk stays client calls input []
+only_read {calls = calls} it = record {
+  receiving = calls; files = []; sending = []; in_order = append-nil calls; received = it; progress = no_files;
+  sent = nothing_sent; is_response = inl (refl, refl);
+}
+
+-- 応答が決まり、その先頭部分まで書いた。
+abbrev pub answering : {stays : Bool} {client : ℕ} {calls files sending : List Exchange} {input sent rest bytes : List ℕ}
+    → (it : Receiving client calls input)
+    → Progress (timed_out it) input files
+    → Answers stays (timed_out it) input files bytes
+    → Writing client sending sent
+    → sent ++ rest ≡ bytes
+    → Talk stays client (calls ++ (files ++ sending)) input sent
+answering {calls = calls} {files = files} {sending = sending} {rest = rest} {bytes = bytes} it progress answers wrote is_all = record {
+  receiving = calls; files = files; sending = sending; in_order = refl; received = it; progress = progress;
+  sent = wrote; is_response = inr (bytes, answers, rest, is_all);
+}
+
+-- file を開いて読んでいるところ。まだ何も書いていない。
+abbrev pub reading_file : {stays : Bool} {client : ℕ} {calls files : List Exchange} {input : List ℕ}
+    → (it : Receiving client calls input)
+    → Progress (timed_out it) input files
+    → Talk stays client (calls ++ (files ++ [])) input []
+reading_file {calls = calls} {files = files} it progress = record {
+  receiving = calls; files = files; sending = []; in_order = refl; received = it; progress = progress;
+  sent = nothing_sent; is_response = inl (refl, refl);
+}
+
+-- 応答を書いている途中
+pub talking : {client : ℕ} {calls files before middle later after : List Exchange} {input bytes : List ℕ}
+    → (it : Receiving client calls input)
+    → Progress (timed_out it) input files
+    → Answers false (timed_out it) input files bytes
+    → before ++ calls ≡ middle → middle ++ files ≡ later → Sending client bytes later after
+    → Talking client before after
+talking {calls = calls} {files = files} {input = input} it progress answers next next_too (sending, sent, rest, then, wrote, is_all) =
+    (calls ++ (files ++ sending), input, sent, joins calls (files ++ sending) next (joins files sending next_too then),
+      answering it progress answers wrote is_all)
+
+-- 書き終えたか、書けなくなったか。どちらでも、会話は終わりでよい。
+pub finished : {client : ℕ} {calls files before middle later after : List Exchange} {input bytes : List ℕ}
+    → (it : Receiving client calls input)
+    → Progress (timed_out it) input files
+    → Answers false (timed_out it) input files bytes
+    → before ++ calls ≡ middle → middle ++ files ≡ later → Sent client bytes later after
+    → Talked client before after
+finished {calls = calls} {files = files} {input = input} it progress answers next next_too (sending, sent, rest, then, wrote, is_all, how) =
+    (calls ++ (files ++ sending), input, sent, joins calls (files ++ sending) next (joins files sending next_too then),
+      answering it progress answers wrote is_all,
+      elim how [
+        | inl whole ↦ inl (subst (Answers false (timed_out it) input files) (sym whole) answers)
+        | inr cut ↦ inr (inr cut)
+      ])

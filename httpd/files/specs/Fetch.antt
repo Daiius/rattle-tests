@@ -1,0 +1,83 @@
+-- file を 1 つ開き、読み、閉じるまでの system call。
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.files.specs.Names use path_of
+from Rattle.files.specs.Pages use largest
+from Rattle.std.specs.System.Io use Exchange, Transfers
+from Rattle.std.specs.System.Linux use request
+from RattleIntegers.Integer use negsuc, pos
+from native.List use length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- path の起点。-100 は「今の作業フォルダー」の意味
+abbrev pub AT_FDCWD : ℕ
+AT_FDCWD = 0xffffff9c
+
+-- 8 byte ずつ flags, mode, resolve
+--   flags: O_RDONLY（書き込めない） + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC
+--   resolve: RESOLVE_BENEATH（起点の外へ出ない） + RESOLVE_NO_SYMLINKS + RESOLVE_NO_MAGICLINKS
+abbrev pub how : List ℕ
+how = [ 0, 0x09, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub OpensFile : (name : List ℕ) → Exchange → Type 0
+OpensFile name call = call.request ≡ request "openat2" [ AT_FDCWD, 1, 24 ] [ path_of name, how ]
+
+abbrev pub ClosesFile : (file : ℕ) → Exchange → Type 0
+ClosesFile file call = call.request ≡ request "close" [ file ] []
+
+-- 開いて、読んでいる途中。`contents` はこれまでに読んだ全部
+pub record Opened (name : List ℕ) (file : ℕ) (calls : List Exchange) (contents : List ℕ) : Type 0 where
+  pub opened : Exchange
+  pub reads : List Exchange
+  pub in_order : opened ∷ reads ≡ calls
+  pub opens : OpensFile name opened
+  pub is_file : opened.result ≡ pos file
+  pub reading : Transfers file file reads contents []
+  pub at_most : length contents ≤ largest
+
+-- 読み終わり方。`some` なら、file の終わり（read が 0 を返す）か、上限まで読んだ
+abbrev pub Ended : (reads : List Exchange) (contents : List ℕ) → (found : Option (List ℕ)) → Type 0
+Ended reads _ none =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ reads)
+    × (error : ℕ) × (last.result ≡ negsuc error)
+Ended reads contents (some it) =
+    (it ≡ contents)
+    × (((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ reads) × (last.result ≡ pos 0))
+      ⊎ (length contents ≡ largest))
+
+-- 終わったあと。開けた file は、必ず 1 回だけ閉じてある
+pub data Fetched (name : List ℕ) : (calls : List Exchange) (found : Option (List ℕ)) → Type 0 where
+  no_file : (opened : Exchange) (error : ℕ) → OpensFile name opened → opened.result ≡ negsuc error → Fetched name [ opened ] none
+  closed : (file : ℕ) (calls : List Exchange) (close : Exchange) (contents : List ℕ) (found : Option (List ℕ))
+      → (it : Opened name file calls contents)
+      → Ended it.reads contents found
+      → ClosesFile file close
+      → Fetched name (calls ++ [ close ]) found
+
+-- 途中のどの時点でも
+pub data Fetching (name : List ℕ) : (calls : List Exchange) → Type 0 where
+  opening : (opened : Exchange) → OpensFile name opened → Fetching name [ opened ]
+  reading : (file : ℕ) (calls : List Exchange) (contents : List ℕ) → Opened name file calls contents → Fetching name calls
+  done : (calls : List Exchange) (found : Option (List ℕ)) → Fetched name calls found → Fetching name calls
+
+-- ---- 関数どうしの受け渡し
+
+abbrev pub found_in : Option ℕ → (buffer : List ℕ) → Option (List ℕ)
+found_in none _ = none
+found_in (some count) buffer = some (take count buffer)
+
+abbrev pub After : (Claim : List Exchange → Type 0) (before after : List Exchange) → Type 0
+After Claim before after = (calls : List Exchange) × (before ++ calls ≡ after) × Claim calls
+
+abbrev pub ReadsOn : (file : ℕ) (before after : List Exchange) → Type 0
+ReadsOn file before after =
+    (reads : List Exchange) × (contents : List ℕ) × (before ++ reads ≡ after)
+    × Transfers file file reads contents [] × (length contents ≤ largest)
+
+abbrev pub ReadAll : (file : ℕ) (found : Option (List ℕ)) (before after : List Exchange) → Type 0
+ReadAll file found before after =
+    (reads : List Exchange) × (contents : List ℕ) × (before ++ reads ≡ after)
+    × Transfers file file reads contents [] × (length contents ≤ largest) × Ended reads contents found

@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.epoll.crate.given use is_empty-given, main-given, read_news-given
+from Rattle.epoll.crate.proofs.Table use AllClosed, InRound, Standing
+from Rattle.epoll.specs use Sorts
+
+-- 知らせの読み取りでは、見た分だけが振り分けてある。
+abbrev pub read_news {𝓁} : read_news-given {𝓁, _}
+read_news = record {
+  loop-index = λ now. Sorts now.events.now now.count now.ready now.arrived now.called now.index;
+}
+
+-- 見た slot は、どれも空いていた。
+abbrev pub is_empty {𝓁} : is_empty-given {𝓁, _}
+is_empty = record {
+  loop-number = λ now. AllClosed now.slots.now now.number;
+}
+
+-- ループの頭ではいつも「合間」にいて、slot の中身は記録と合っている。
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-stopping = λ now. Standing now.listener now.epoll now.stopping now.slots now.pending now.again now.io.now;
+  loop-number = λ now. InRound now.listener now.epoll now.number now.number now.news.ready now.crowded now.stopping now.pending now.trying now.again now.slots now.io.now;
+}

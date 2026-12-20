@@ -1,0 +1,426 @@
+//! リクエストの 1 行目（`GET /path?query HTTP/1.1`）とヘッダーを読み取る。
+//!
+//! どんな形を正しいとするかは `specs/Grammar.antt` にある。
+//! システムコールは使わず、メモリも確保しない。どんな入力でも、パニックせずに必ず終わる。
+
+#![targets("x86_64-linux")]
+#![total]
+
+/// リクエストから取り出したもの。メソッドと request target は元の入力の一部を指すだけで、写しは作らない。
+#[derive(Drop)]
+pub struct Request<'a> {
+    pub method: &'a [u8],
+    pub target: &'a [u8],
+    /// 本文まで含めたリクエスト全体の長さ。今ある入力より長ければ、本文はまだ途中である。
+    pub size: usize,
+}
+
+/// 1 行目を分けたもの。
+#[derive(Drop)]
+struct Line<'a> {
+    method: &'a [u8],
+    target: &'a [u8],
+    rest: &'a [u8],
+}
+
+/// ヘッダー 1 行を分けたもの。
+#[derive(Drop)]
+struct Header<'a> {
+    name: &'a [u8],
+    value: &'a [u8],
+}
+
+const AFTER_TARGET: [u8; 10] = *b"HTTP/1.1\r\n";
+const HOST: [u8; 4] = *b"Host";
+const TRANSFER_ENCODING: [u8; 17] = *b"Transfer-Encoding";
+const CONTENT_LENGTH: [u8; 14] = *b"Content-Length";
+const CONNECTION: [u8; 10] = *b"Connection";
+const KEEP_ALIVE: [u8; 10] = *b"keep-alive";
+const LARGEST: usize = 1000000000000000;
+
+/// 最初の `byte` より前の部分。`byte` がなければ全部。
+pub fn before<'a>(byte: u8, input: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.before byte input.now }
+{
+    let mut count = 0;
+    while count < input.len() {
+        if input[count] == byte {
+            return input.split_at(count).0;
+        }
+        count += 1;
+    }
+    input
+}
+
+/// 最初の `byte` より後ろの部分。`byte` がなければ空。
+fn after<'a>(byte: u8, input: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.after byte input.now }
+{
+    let count = before(byte, input).len();
+    if count < input.len() {
+        input.split_at(count + 1).1
+    } else {
+        input.split_at(count).1
+    }
+}
+
+/// 空でなく、英大文字と `-` だけか。
+fn is_method(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.is_method bytes.now }
+{
+    for &byte in bytes {
+        if !((65 <= byte && byte <= 90) || byte == 45) {
+            return false;
+        }
+    }
+    bytes.len() > 0
+}
+
+/// `/` で始まり、目に見える ASCII 文字だけか。
+fn is_target(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.is_target bytes.now }
+{
+    for &byte in bytes {
+        if !(33 <= byte && byte <= 126) {
+            return false;
+        }
+    }
+    bytes.len() > 0 && bytes[0] == 47
+}
+
+/// 1 行目を読み取る。正しい形でなければ `None`。
+fn parse_line<'a>(input: &'a [u8]) -> Option<Line<'a>>
+    ensures {
+        elim result [
+            Some it ↦ specs.parse_line input.now ≡ Some (it.method.now, it.target.now, it.rest.now)
+            | None ↦ specs.parse_line input.now ≡ None
+        ]
+    }
+{
+    let method = before(32, input);
+    let rest = after(32, input);
+    let target = before(32, rest);
+    let rest = after(32, rest);
+    if is_method(method) && is_target(target) && rest.starts_with(&AFTER_TARGET) {
+        Some(Line { method, target, rest: rest.split_at(10).1 })
+    } else {
+        None
+    }
+}
+
+/// ヘッダーの名前に使ってよい文字か。
+fn is_name_byte(byte: u8) -> bool
+    ensures { result ≡ specs.is_name_byte byte }
+{
+    (97 <= byte && byte <= 122)
+        || (65 <= byte && byte <= 90)
+        || (48 <= byte && byte <= 57)
+        || byte == 33
+        || (35 <= byte && byte <= 39)
+        || byte == 42
+        || byte == 43
+        || byte == 45
+        || byte == 46
+        || (94 <= byte && byte <= 96)
+        || byte == 124
+        || byte == 126
+}
+
+fn is_name(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.is_name bytes.now }
+{
+    for &byte in bytes {
+        if !is_name_byte(byte) {
+            return false;
+        }
+    }
+    bytes.len() > 0
+}
+
+/// 改行や NUL などの制御文字がないか。
+fn is_value(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.every specs.is_value_byte bytes.now }
+{
+    for &byte in bytes {
+        if !(byte == 9 || (32 <= byte && byte <= 126) || 128 <= byte) {
+            return false;
+        }
+    }
+    true
+}
+
+/// ヘッダー 1 行を、名前と値に分ける。`row` は LF の手前までで、CR で終わるはずである。
+fn parse_header<'a>(row: &'a [u8]) -> Option<Header<'a>>
+    ensures {
+        elim result [
+            Some it ↦ specs.parse_header row.now ≡ Some (it.name.now, it.value.now)
+            | None ↦ specs.parse_header row.now ≡ None
+        ]
+    }
+{
+    let name = before(58, row);
+    let rest = after(58, row);
+    let value = before(13, rest);
+    if is_name(name) && is_value(value) && value.len() + 1 == rest.len() {
+        Some(Header { name, value })
+    } else {
+        None
+    }
+}
+
+fn lower(byte: u8) -> u8
+    ensures { result ≡ specs.lower byte }
+{
+    if 65 <= byte && byte <= 90 { byte + 32 } else { byte }
+}
+
+/// 大文字と小文字を区別せずに比べる。
+fn same_name(one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ specs.same_name one.now other.now }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut at = 0;
+    while at < one.len() {
+        if lower(one[at]) != lower(other[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+fn is_blank(byte: u8) -> bool
+    ensures { result ≡ specs.is_blank byte }
+{
+    byte == 32 || byte == 9
+}
+
+fn skip_blanks<'a>(value: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.skip_blanks value.now }
+{
+    let mut rest = value;
+    while rest.len() > 0 {
+        if !is_blank(rest[0]) {
+            return rest;
+        }
+        rest = rest.split_at(1).1;
+    }
+    rest
+}
+
+/// 最初の空白までの長さ。
+fn word_length(value: &[u8]) -> usize
+    ensures { result ≡ length (specs.until_blank value.now) }
+{
+    let mut count = 0;
+    while count < value.len() {
+        if is_blank(value[count]) {
+            return count;
+        }
+        count += 1;
+    }
+    count
+}
+
+fn all_blank(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.every specs.is_blank bytes.now }
+{
+    for &byte in bytes {
+        if !is_blank(byte) {
+            return false;
+        }
+    }
+    true
+}
+
+/// 両端の空白を除く。途中に空白があれば空にする。
+fn word<'a>(value: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.word value.now }
+{
+    let inner = skip_blanks(value);
+    let parts = inner.split_at(word_length(inner));
+    if all_blank(parts.1) { parts.0 } else { inner.split_at(0).0 }
+}
+
+/// ホスト名・IP アドレス・ポート番号に使ってよい文字か。
+fn is_host_byte(byte: u8) -> bool
+    ensures { result ≡ specs.is_host_byte byte }
+{
+    (97 <= byte && byte <= 122)
+        || (65 <= byte && byte <= 90)
+        || byte == 33
+        || (36 <= byte && byte <= 46)
+        || (48 <= byte && byte <= 59)
+        || byte == 61
+        || byte == 91
+        || byte == 93
+        || byte == 95
+        || byte == 126
+}
+
+/// `Host` の値として正しいか。
+fn is_host(value: &[u8]) -> bool
+    ensures { result ≡ specs.is_host value.now }
+{
+    let host = word(value);
+    for &byte in host {
+        if !is_host_byte(byte) {
+            return false;
+        }
+    }
+    host.len() > 0
+}
+
+/// `Content-Length` の値を読む。数でないか、大きすぎれば `None`。
+fn content_length(value: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.content_length value.now }
+{
+    let digits = word(value);
+    if digits.len() == 0 {
+        return None;
+    }
+    let mut number = 0;
+    for &digit in digits {
+        if !(48 <= digit && digit <= 57) {
+            return None;
+        }
+        number = number * 10 + (digit - 48) as usize;
+        if number > LARGEST {
+            return None;
+        }
+    }
+    Some(number)
+}
+
+/// ヘッダーを 1 つ見て、「`Host` を見たか」と「本文の長さ」を更新する。断るときは `None`。
+fn take_header(host: bool, length: Option<usize>, header: Header<'_>) -> Option<(bool, Option<usize>)>
+    ensures { result ≡ specs.take_header host length (header.name.now, header.value.now) }
+{
+    let is_host_line = same_name(header.name, &HOST);
+    if is_host_line && (host || !is_host(header.value)) {
+        return None;
+    }
+    if same_name(header.name, &TRANSFER_ENCODING) {
+        return None;
+    }
+    let host = is_host_line || host;
+    if same_name(header.name, &CONTENT_LENGTH) {
+        match length {
+            Some(_) => None,
+            None => match content_length(header.value) {
+                Some(new) => Some((host, Some(new))),
+                None => None,
+            },
+        }
+    } else {
+        Some((host, length))
+    }
+}
+
+/// ヘッダーを全部見終えたところ。`Host` がなければ断る。
+fn finish(host: bool, length: Option<usize>, used: usize) -> Option<usize>
+    requires { (used < 2 ^ 63 + 2) × ((n : ℕ) → length ≡ Some n → n ≤ specs.largest) }
+    ensures { result ≡ specs.add_to used (specs.conclude host length) }
+{
+    if !host {
+        return None;
+    }
+    match length {
+        Some(length) => Some(used + length),
+        None => Some(used),
+    }
+}
+
+/// 空行までのヘッダーを全部調べ、リクエスト全体の長さを返す。`start` は、ヘッダーより前の長さ。
+fn read_headers(input: &[u8], start: usize) -> Option<usize>
+    requires { start + length input.now < 2 ^ 63 }
+    ensures { result ≡ specs.size_from false None start (specs.parse_headers input.now) }
+{
+    let mut rest = input;
+    let mut used = start;
+    let mut host = false;
+    let mut length = None;
+    'rows: loop {
+        let row = before(10, rest);
+        if row.len() == rest.len() {
+            return None;
+        }
+        if row.len() == 1 && row[0] == 13 {
+            return finish(host, length, used + 2);
+        }
+        let Some(header) = parse_header(row) else {
+            return None;
+        };
+        let Some(next) = take_header(host, length, header) else {
+            return None;
+        };
+        host = next.0;
+        length = next.1;
+        used += row.len() + 1;
+        rest = after(10, rest);
+    }
+}
+
+/// リクエストの 1 行目とヘッダーを読み取る。正しい形でなければ `None`。
+///
+/// - `follows_grammar`: 読み取れたなら入力は正しいリクエストで、`None` ならどう区切っても正しくない。
+/// - `computed`: 呼び出す側が、決まった入力への答えを計算で確かめるためのもの。
+pub fn parse<'a>(input: &'a [u8]) -> Option<Request<'a>>
+    ensures follows_grammar {
+        elim result [
+            Some it ↦ (headers : List specs.Header) × (body : List ℕ)
+                × specs.Request input.now it.method.now it.target.now it.size headers body
+            | None ↦ (method target : List ℕ) (size : ℕ) (headers : List specs.Header) (body : List ℕ)
+                → specs.Request input.now method target size headers body → ⊥
+        ]
+    }
+    ensures computed {
+        elim result [
+            Some it ↦ specs.parse input.now ≡ Some (it.method.now, it.target.now, it.size)
+            | None ↦ specs.parse input.now ≡ None
+        ]
+    }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    match read_headers(line.rest, input.len() - line.rest.len()) {
+        Some(size) => Some(Request { method: line.method, target: line.target, size }),
+        None => None,
+    }
+}
+
+/// 同じ接続で次のリクエストを待ってよいヘッダーか。
+fn allows_next(header: Header<'_>) -> bool
+    ensures { result ≡ specs.allows_next (header.name.now, header.value.now) }
+{
+    !same_name(header.name, &CONNECTION) || same_name(word(header.value), &KEEP_ALIVE)
+}
+
+/// client が、応答のあとも接続を続けてよいと言っているか。正しいリクエストでなければ `false`。
+pub fn stays_open(input: &[u8]) -> bool
+    ensures { result ≡ specs.stays_open input.now }
+{
+    let Some(line) = parse_line(input) else {
+        return false;
+    };
+    let mut rest = line.rest;
+    'rows: loop {
+        let row = before(10, rest);
+        if row.len() == rest.len() {
+            return false;
+        }
+        if row.len() == 1 && row[0] == 13 {
+            return true;
+        }
+        let Some(header) = parse_header(row) else {
+            return false;
+        };
+        if !allows_next(header) {
+            return false;
+        }
+        rest = after(10, rest);
+    }
+}

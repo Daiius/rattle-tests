@@ -1,0 +1,63 @@
+//! アクセスログの 1 行を組み立てる。書き出しはしない。
+//!
+//! 例: `200 GET /style.css HTTP/1.1`
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use request::before;
+
+/// 1 行の長さの上限。status が 3、空白が 1、リクエストの 1 行目が 200、改行が 1
+pub const LONGEST: usize = 205;
+
+/// 先頭の `count` byte。足りなければ全部。
+pub fn front(bytes: &[u8], count: usize) -> &[u8]
+    ensures { result.now ≡ take count bytes.now }
+{
+    if count < bytes.len() { bytes.split_at(count).0 } else { bytes }
+}
+
+/// 先頭の `count` byte を除いた残り。
+fn back(bytes: &[u8], count: usize) -> &[u8]
+    ensures { result.now ≡ drop count bytes.now }
+{
+    if count < bytes.len() { bytes.split_at(count).1 } else { &[] }
+}
+
+/// 表示できる ASCII の文字でなければ `?` にする。
+fn shown(byte: u8) -> u8
+    ensures { result ≡ specs.shown byte }
+{
+    if 32 <= byte && byte <= 126 { byte } else { 63 }
+}
+
+/// `place` の `count` byte 目から後ろへ `bytes` を書き、その終わりの位置を返す。
+fn put(place: &mut [u8], count: usize, bytes: &[u8]) -> usize
+    requires { count + length bytes.now ≤ length place.old }
+    ensures same_length { length place.new ≡ length place.old }
+    ensures size { result ≡ count + length bytes.now }
+    ensures adds { take result place.new ≡ take count place.old ++ specs.show_all bytes.now }
+{
+    let mut rest = bytes;
+    let mut end = count;
+    while rest.len() > 0 {
+        place[end] = shown(rest[0]);
+        end += 1;
+        rest = rest.split_at(1).1;
+    }
+    end
+}
+
+/// 1 行を `place` の先頭に書き、その長さを返す。
+pub fn line(request: &[u8], response: &[u8], place: &mut [u8]) -> usize
+    requires { length place.old ≡ 205 }
+    ensures same_length { length place.new ≡ length place.old }
+    ensures size { 0 < result × result ≤ 205 }
+    ensures value { take result place.new ≡ specs.line request.now response.now }
+{
+    let mut end = put(place, 0, front(back(response, 9), 3));
+    end = put(place, end, b" ");
+    end = put(place, end, front(before(13, request), 200));
+    place[end] = 10;
+    end + 1
+}

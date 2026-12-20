@@ -1,0 +1,733 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Phases
+pub mod Drives
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use file_response, file_too_large, head_of, is_ready, persists, respond, wanted
+from Rattle.clock.specs use AsksClock, is_late, seconds
+use Rattle.connection.crate.needs as needs
+from Rattle.connection.crate.proofs.Phases use
+    answers_of, may_ask, same_client, something_came, as_receiving, as_sending, hold_of, in_reply, may_send, pause_receiving, pause_sending, receiving_pause, reply_ready, resting, sending_pause, while_answering, while_receiving, while_sending
+from Rattle.connection.crate.proofs.Drives use HasMoved, Moves, during_step, goes_again, has_started, is_over, one_step, waits_or_yields, while_starting
+from Rattle.connection.specs.Lemmas.Rounds use
+    all_sent, checked, cut_short, gave_up, just_looked, only_reading, late_receiving, looked, read_last, read_none, read_on, read_somehow, still_waits, talk_of, waits_after, write_fails, write_on
+from Rattle.connection.specs use After, Answered, Answering, Driven, Drove, Enters, GoesOn, HasStepped, Holds, InRange, Logs, Pausing, Replying, Round, Sane, Since, Stepped, TalkDone, TalkEnded, Tried, WaitsOn, is_idle
+from Rattle.connection.types use Again, Connection, Over, Step, Wait
+from Rattle.journal.specs use line as journal_line
+from Rattle.files.specs use Fetched, file_page, found_in
+from Rattle.files.specs.Lemmas.Records use as_error, at_end, did_not_move, joins, length_take, moved, nothing, read_after, split_length, take_shortens, took
+from Rattle.std.specs.Lemmas.Io use take-drop
+from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Transfers, Writes, count_of, decode
+from Rattle.std.types use io-Errno
+from Rattle.talk.specs use IsReady, SoFar, not_yet, timed_out, timeout
+from Rattle.talk.specs.Lemmas.Moves use a_read, a_write, only_read, room, still_fits, take_all
+from RattleGenerated.Prelude use Err, Ok
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.Bool use ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- ---- 応答を決める
+
+pub answer-returns-else-wanted {𝓁} : needs.answer-returns-else-wanted-goal {𝓁}
+answer-returns-else-wanted known =
+    let none_wanted = sym (rw known.in-None.is at known.wanted-name.ensures.value) in
+    record {
+      plain = record {
+        same_length = ap length known.end-page ∙ known.append.ensures.same_length;
+        fits = omega only (known.append.ensures.size, known.respond.ensures.short);
+      };
+      io = ([], append-nil _, inl (refl, none_wanted,
+        ap (take known.append.result) known.end-page ∙ known.append.ensures.adds ∙ known.respond.ensures.value));
+    }
+
+-- 読んだ中身の長さで、応答が決まる
+small_file : (stays with_body : Bool) (input name contents : List ℕ) → length contents < 65536
+    → file_response stays input name with_body (some contents) ≡ file_page name contents with_body stays
+small_file stays with_body input name contents few = ap (λ it. cond it (file_page name contents with_body stays) (cond with_body (file_too_large stays) (head_of (file_too_large stays)))) (fits few)
+  where
+    fits : {n : ℕ} → n < 65536 → ltb n 65536 ≡ true
+    fits few = grind only few
+
+large_file : (stays with_body : Bool) (input name contents : List ℕ) → 65536 ≤ length contents
+    → file_response stays input name with_body (some contents) ≡ cond with_body (file_too_large stays) (head_of (file_too_large stays))
+large_file stays with_body input name contents many = ap (λ it. cond it (file_page name contents with_body stays) (cond with_body (file_too_large stays) (head_of (file_too_large stays)))) (over many)
+  where
+    over : {n : ℕ} → 65536 ≤ n → ltb n 65536 ≡ false
+    over many = grind only many
+
+pub answer-returns {𝓁} : needs.answer-returns-goal {𝓁}
+answer-returns known =
+    let stays = known.args.stays in
+    let name = known.in-Some.field-0.0.now in
+    let with_body = known.in-Some.field-0.1 in
+    let contents = take known.in-Some-fetch.field-0 known.borrow-fetch.new in
+    let got = known.if-count-lt65536 in
+    let is_wanted : wanted known.args.input.now ≡ some (name, with_body) =
+            sym (rw known.in-Some.is at known.wanted-name.ensures.value) in
+    let (files, next, fetched) = known.fetch-count.ensures.io in
+    let size : length contents ≡ known.in-Some-fetch.field-0 = length_take known.in-Some-fetch.field-0 known.borrow-fetch.new
+            (omega only (known.fetch-count.ensures.plain.fits _ known.in-Some-fetch.is, known.ranges-returned-contents.contents-length)) in
+    let found_it : Fetched name files (some contents) =
+            subst (λ result. Fetched name files (found_in result known.borrow-fetch.new)) known.in-Some-fetch.is fetched in
+    let answers : take got.value got.page ≡ file_response stays known.args.input.now name with_body (some contents) = elim got.branch [
+      | inl way ↦ (λ i. take (way.value-is i) (way.page-is i)) ∙ way.build.ensures.value
+          ∙ ap (λ c. file_page name c with_body stays) way.split_at.ensures.front
+          ∙ sym (small_file stays with_body known.args.input.now name contents (omega only (size, way.if-count-lt65536.is)))
+      | inr way ↦ (λ i. take (way.value-is i) (way.page-is i)) ∙ way.append-else-count-lt65536.ensures.adds ∙ way.file_too_large.ensures.value
+          ∙ sym (large_file stays with_body known.args.input.now name contents (omega only (size, way.if-count-lt65536.is)))
+    ] in
+    record {
+      plain = record {
+        same_length = ap length known.end-page ∙ got.page-keeps_length;
+        fits = elim got.branch [
+          | inl way ↦ omega only (way.value-is, way.build.ensures.fits, way.borrow-build.length, known.requires.plain)
+          | inr way ↦ omega only (way.value-is, way.append-else-count-lt65536.ensures.size, way.file_too_large.ensures.short)
+        ];
+      };
+      io = (files, next, inr (name, with_body, some contents, is_wanted, found_it, ap (take got.value) known.end-page ∙ answers));
+    }
+
+-- ---- 会話を始める
+
+pub impl-Connection-start-seconds-started-always {𝓁} : needs.impl-Connection-start-seconds-started-always-goal {𝓁}
+impl-Connection-start-seconds-started-always known = own_steps λ _ (call, next, asks).
+    ([ call ], next, only_reading known.args.served (record {
+      first = [ call ]; pairs = []; last = []; reads = []; in_order = refl; first_clock = asks; last_clock = tt;
+      in_time = not_yet; reading = nothing; at_most = omega;
+    }))
+
+pub impl-Connection-start-returns {𝓁} : needs.impl-Connection-start-returns-goal {𝓁}
+impl-Connection-start-returns known =
+    let (call, next, asks, is) = known.seconds-started.ensures.io in
+    record {
+      plain = record {
+        client = same_client known.end-self;
+        sane = subst Sane (sym known.end-self) (omega, λ never. absurd (cc only never));
+      };
+      io = ([ call ], next, subst (λ it. Holds it [ call ]) (sym known.end-self) (record {
+        first = call; pairs = []; reads = []; next = refl; asks = asks; is_started = is;
+        in_time = not_yet; reading = nothing; short = refl;
+      }));
+    }
+
+-- ---- 受信
+
+receiving_room : (self : Connection) → self.sending ≡ false → Sane self → self.count < 4096
+receiving_room self phase sane = subst (λ phase. InRange phase self.count self.size) phase sane.0
+
+short_input : (self : Connection) → length self.input ≡ 4096 → length (take self.count self.input) ≤ 4096
+short_input self full = omega only (take_shortens self.count self.input, full)
+
+-- 空いているところへ読んだ後の、先頭部分
+all_read : {m a : List Exchange} {calls : List Exchange} {size added : ℕ} {new front back got : List ℕ} (self : Connection)
+    → self.count < 4096 → length self.input ≡ 4096
+    → (so_far : SoFar self.descriptor [] calls self.started (take self.count self.input))
+    → (it : Reads self.descriptor size m a)
+    → StartsWith got it.call → Ok added ≡ decode Ok as_error it.call.result
+    → new ≡ front ++ back → front ≡ take self.count self.input → back ≡ got
+    → Transfers self.descriptor self.descriptor (so_far.reads ++ [ it.call ]) (take (self.count + added) new) []
+all_read self few full so_far it starts is joined first second =
+    took (omega only (few, full)) so_far.reading (read_after it so_far.reads) starts is joined first second refl
+
+-- EAGAIN かどうかは、`Errno` の中身で分かる
+blocks : (why : io-Errno) (answer : ℤ) → Err why ≡ decode Ok as_error answer → why.field-0 ≡ 11 → answer ≡ negsuc 10
+blocks _ (pos _) is _ = absurd (cc only is)
+blocks why (negsuc error) is eleven =
+    let same : why.field-0 ≡ suc error = cc only is in
+    let ten : error ≡ 10 = omega only (same, eleven) in
+    ap negsuc ten
+
+not_blocks : (why : io-Errno) (answer : ℤ) → Err why ≡ decode Ok as_error answer → ¬ (why.field-0 ≡ 11) → answer ≡ negsuc 10 → ⊥
+not_blocks _ (pos _) is _ _ = absurd (cc only is)
+not_blocks why (negsuc error) is other blocked =
+    let same : why.field-0 ≡ suc error = cc only is in
+    let ten : error ≡ 10 = cc only blocked in
+    other (omega only (same, ten))
+
+ends : (answer : ℤ) → Ok 0 ≡ decode Ok as_error answer → answer ≡ negsuc 10 → ⊥
+ends answer is blocked = absurd (cc only (at_end answer is, blocked))
+
+-- 途中から後ろを書き換えても、先頭は変わらない
+same_front : (count : ℕ) (old new front back : List ℕ) → count ≤ length old → new ≡ front ++ back → front ≡ take count old
+    → take count new ≡ take count old
+same_front count old new front back few joined first =
+    let size : length front ≡ count = ap length first ∙ length_take count old few in
+    ap (take count) joined ∙ exactly count front back size ∙ first
+  where
+    exactly : (count : ℕ) (front back : List ℕ) → length front ≡ count → take count (front ++ back) ≡ front
+    exactly zero [] _ _ = refl
+    exactly zero (_ ∷ _) _ is = absurd (omega only is)
+    exactly (suc _) [] _ is = absurd (omega only is)
+    exactly (suc count) (x ∷ front) back is = ap (x ∷◌) (exactly count front back (omega only is))
+
+pub impl-Connection-receive-seconds-now-always {𝓁} : needs.impl-Connection-receive-seconds-now-always-goal {𝓁}
+impl-Connection-receive-seconds-now-always known =
+    let self = known.args.self.old in
+    let few = short_input self known.ranges.self-input-length in
+    own_steps λ _ (call, next, asks). ([ call ], next, λ calls holds.
+      only_reading self.served (late_receiving (while_receiving self known.requires.plain.0 holds) few call asks).0)
+
+pub impl-Connection-receive-reply-always {𝓁} : needs.impl-Connection-receive-reply-always-goal {𝓁}
+impl-Connection-receive-reply-always known =
+    let self = known.args.self.old in
+    let few = short_input self known.ranges.self-input-length in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let late = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let first : (known.args.self.old.served ≤ 0) ⊎ ¬ (known.args.self.old.count ≡ 0) = elim known.not-then-served-gt0.branch [ | inl way ↦ inl way.if-served-gt0.is | inr way ↦ inr way.if-count-eq0.is ] in
+    own_steps λ _ (again, then, asks_again). ([ clock, again ], joins [ clock ] [ again ] next then, λ calls holds.
+      let (it, how) = late_receiving (while_receiving self known.requires.plain.0 holds) few clock asks in
+      subst (Round self.served self.descriptor) (append_assoc calls [ clock ] [ again ]) (in_reply it (timeout refl (how late)) (may_ask self known.ranges.self-input-length (receiving_room self known.requires.plain.0 known.requires.plain.1) first) again asks_again))
+
+-- 次のリクエストが 1 byte も届かないまま時間切れになった。何も送らずに終わる
+pub impl-Connection-receive-returns-then-count-eq0 {𝓁} : needs.impl-Connection-receive-returns-then-count-eq0-goal {𝓁}
+impl-Connection-receive-returns-then-count-eq0 known =
+    let self = known.args.self.old in
+    let few = short_input self known.ranges.self-input-length in
+    let (clock, next, asks, _) = known.seconds-now.ensures.io in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) known.requires.plain.1 };
+      io = ([ clock ], next, (λ calls enters. let holds = hold_of self enters in
+        (only_reading self.served (late_receiving (while_receiving self known.requires.plain.0 holds) few clock asks).0,
+          inr (refl, inr (inr (inr (known.if-served-gt0.is, ap (λ n. take n self.input) known.if-count-eq0.is, refl, refl))))), tt));
+    }
+
+pub impl-Connection-receive-returns-then-is_late {𝓁} : needs.impl-Connection-receive-returns-then-is_late-goal {𝓁}
+impl-Connection-receive-returns-then-is_late known =
+    let self = known.args.self.old in
+    let after = known.args.self.new in
+    let few = short_input self known.ranges.self-input-length in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let late = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let (again, then, asks_again, is_started) = known.reply.ensures.io in
+    let how = known.reply.ensures.plain in
+    let first : (known.args.self.old.served ≤ 0) ⊎ ¬ (known.args.self.old.count ≡ 0) = elim known.not-then-served-gt0.branch [ | inl way ↦ inl way.if-served-gt0.is | inr way ↦ inr way.if-count-eq0.is ] in
+    let is_response = (λ i. take (how.phase.2 i) (how.page i)) ∙ known.append-size.ensures.adds in
+    record {
+      plain = record {
+        client = how.client;
+        sane = may_send after how.phase.0 how.phase.1 (omega only (how.phase.2, known.append-size.ensures.size)) (λ is. absurd (cc only (is, how.phase.3)));
+      };
+      io = ([ clock, again ], joins [ clock ] [ again ] next then, (λ calls enters. let holds = hold_of self enters in
+        let (it, how_late) = late_receiving (while_receiving self known.requires.plain.0 holds) few clock asks in
+        subst (Holds after) (append_assoc calls [ clock ] [ again ])
+          (reply_ready it (timeout refl (how_late late)) (may_ask self known.ranges.self-input-length (receiving_room self known.requires.plain.0 known.requires.plain.1) first) again asks_again after how.phase.3 how.client.1 how.client.0 how.phase.0 how.phase.1 is_started (λ i. take (how.phase.4 i) (how.input i)) is_response), tt));
+    }
+
+-- 準備ができていないときは、時計だけ見て戻る
+pub impl-Connection-receive-returns-then-not-ready {𝓁} : needs.impl-Connection-receive-returns-then-not-ready-goal {𝓁}
+impl-Connection-receive-returns-then-not-ready known =
+    let self = known.args.self.old in
+    let phase = known.requires.plain.0 in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    record {
+      plain = record {
+        client = same_client known.end-self;
+        sane = subst Sane (sym known.end-self) known.requires.plain.1;
+      };
+      io = ([ clock ], next, (λ calls enters.
+        let (so_far, waits) = receiving_pause self phase (resting self known.if-not-ready.is enters) in
+        subst (λ it. Pausing it (calls ++ [ clock ])) (sym known.end-self)
+          (pause_receiving self phase (looked so_far clock asks on_time, still_waits calls clock asks waits)), λ is. absurd (cc only (is, known.if-not-ready.is))));
+    }
+
+pub impl-Connection-receive-read-always {𝓁} : needs.impl-Connection-receive-read-always-goal {𝓁}
+impl-Connection-receive-read-always known =
+    let self = known.args.self.old in
+    let (phase, _) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let few = room self.count _ _ known.split_at_mut-free.ensures.rest known.ranges.self-input-length in
+    own_steps λ _ it. ([ clock, it.call ], joins [ clock ] [ it.call ] next it.is_next, λ calls holds.
+      let (input, done, _) = read_somehow (while_receiving self phase holds) clock asks on_time it few in
+      only_reading self.served done)
+
+pub impl-Connection-receive-returns-in_0 {𝓁} : needs.impl-Connection-receive-returns-in_0-goal {𝓁}
+impl-Connection-receive-returns-in_0 known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let few = room self.count _ _ known.split_at_mut-free.ensures.rest known.ranges.self-input-length in
+    let (it, _, answered) = known.read.ensures.io in
+    let zero_read = ap Ok (sym known.in_0.is) ∙ sym known.in-Ok.is ∙ answered in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) sane };
+      io = ([ clock, it.call ], joins [ clock ] [ it.call ] next it.is_next, (λ calls enters. let holds = hold_of self enters in
+        let (input, done, _) = read_somehow (while_receiving self phase holds) clock asks on_time it few in
+        (only_reading self.served done, inr (refl, inl (
+          gave_up calls clock it.call (a_read it) (moved 0 _ it.call refl zero_read) (ends _ zero_read), refl, refl))), tt));
+    }
+
+pub impl-Connection-receive-returns-in-Err {𝓁} : needs.impl-Connection-receive-returns-in-Err-goal {𝓁}
+impl-Connection-receive-returns-in-Err known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let split = known.split_at_mut-free.ensures in
+    let few = room self.count _ _ split.rest known.ranges.self-input-length in
+    let (it, _, answered) = known.read.ensures.io in
+    let failed = sym known.in-Err.is ∙ answered in
+    let stuck = did_not_move known.in-Err.field-0 _ it.call refl failed in
+    let full = known.ranges.self-input-length in
+    let same = same_front self.count self.input _ _ _ (omega only (subst (λ phase. InRange phase self.count self.size) phase sane.0, full)) split.writes_back
+            (known.end-value-field-0 ∙ split.front) in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) sane };
+      io = ([ clock, it.call ], joins [ clock ] [ it.call ] next it.is_next, (λ calls enters. let holds = hold_of self enters in
+        let so_far = while_receiving self phase holds in
+        elim known.if-error-eq11.branch [
+          | inl way ↦ subst (λ step. Stepped step self.served self.descriptor known.args.self.new (calls ++ [ clock, it.call ])) (sym way.value-is)
+              (subst (λ it'. Pausing it' (calls ++ [ clock, it.call ])) (sym known.end-self)
+                (pause_receiving _ phase (subst (SoFar self.descriptor [] (calls ++ [ clock, it.call ]) self.started) (sym same)
+                    (read_none so_far clock asks on_time it few stuck),
+                  waits_after calls clock it.call (a_read it) (blocks _ _ failed way.if-error-eq11.is))))
+          | inr way ↦ subst (λ step. Stepped step self.served self.descriptor known.args.self.new (calls ++ [ clock, it.call ])) (sym way.value-is)
+              (let (input, done, _) = read_somehow so_far clock asks on_time it few in
+               (only_reading self.served done, inr (refl, inl (
+                 gave_up calls clock it.call (a_read it) stuck (not_blocks _ _ failed way.if-error-eq11.is), refl, refl))))
+        ], elim known.if-error-eq11.branch [
+          | inl way ↦ subst (λ step. Tried known.args.ready self.served self.descriptor step [ clock, it.call ]) (sym way.value-is)
+              λ _. waits_after [] clock it.call (a_read it) (blocks _ _ failed way.if-error-eq11.is)
+          | inr way ↦ subst (λ step. Tried known.args.ready self.served self.descriptor step [ clock, it.call ]) (sym way.value-is) tt
+        ]));
+    }
+
+-- そろったので、応答を決めている
+pub impl-Connection-receive-answer-size-always {𝓁} : needs.impl-Connection-receive-answer-size-always-goal {𝓁}
+impl-Connection-receive-answer-size-always known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let few_before : self.count < 4096 = subst (λ phase. InRange phase self.count self.size) phase sane.0 in
+    let full = known.ranges.self-input-length in
+    let split = known.split_at_mut-free.ensures in
+    let (it, starts, answered) = known.read.ensures.io in
+    let total = self.count + known.in-Ok.field-0 in
+    let new = known.borrow-split_at_mut.new in
+    let kept = known.ranges-returned-self-input.self-input-length in
+    let fits : total ≤ 4096 = still_fits self.count known.in-Ok.field-0 total self.input _
+            few_before full split.rest (known.read.ensures.plain.at_most _ known.in-Ok.is) refl in
+    let whole = λ (calls : List Exchange) (so_far : SoFar self.descriptor [] calls self.started (take self.count self.input)).
+            all_read self few_before full so_far it starts (sym known.in-Ok.is ∙ answered)
+              split.writes_back (known.end-value-field-0 ∙ split.front) known.end-free in
+    let few : length (take total new) ≤ 4096 = omega only (take_shortens total new, kept) in
+    let all_here : IsReady (take total new) = elim known.after-if-count-len-2.branch [
+      | inl way ↦ inr (length_take total new (omega only (fits, kept)) ∙ way.if-count-len.is ∙ known.len.ensures.value ∙ kept)
+      | inr way ↦ inl (ap is_ready (sym known.split_at-input.ensures.front) ∙ sym way.is_ready.ensures.value ∙ way.if-is_ready.is)
+    ] in
+    own_steps λ _ (files, then, how). (clock ∷ (it.call ∷ files), joins [ clock, it.call ] files (joins [ clock ] [ it.call ] next it.is_next) then,
+      λ calls holds.
+        let so_far = while_receiving self phase holds in
+        let (received, in_time) = read_last so_far clock asks on_time it (whole calls so_far) few in
+        subst (Round self.served self.descriptor) (append_assoc calls [ clock, it.call ] files)
+          (while_answering received in_time all_here (subst (λ input. Answering input files) known.split_at-input.ensures.front how)))
+
+pub impl-Connection-receive-reply-then-is_ready-always {𝓁} : needs.impl-Connection-receive-reply-then-is_ready-always-goal {𝓁}
+impl-Connection-receive-reply-then-is_ready-always known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let few_before : self.count < 4096 = subst (λ phase. InRange phase self.count self.size) phase sane.0 in
+    let full = known.ranges.self-input-length in
+    let split = known.split_at_mut-free.ensures in
+    let (it, starts, answered) = known.read.ensures.io in
+    let total = self.count + known.in-Ok.field-0 in
+    let new = known.borrow-split_at_mut.new in
+    let kept = known.ranges-returned-self-input.self-input-length in
+    let fits : total ≤ 4096 = still_fits self.count known.in-Ok.field-0 total self.input _
+            few_before full split.rest (known.read.ensures.plain.at_most _ known.in-Ok.is) refl in
+    let whole = λ (calls : List Exchange) (so_far : SoFar self.descriptor [] calls self.started (take self.count self.input)).
+            all_read self few_before full so_far it starts (sym known.in-Ok.is ∙ answered)
+              split.writes_back (known.end-value-field-0 ∙ split.front) known.end-free in
+    let few : length (take total new) ≤ 4096 = omega only (take_shortens total new, kept) in
+    let all_here : IsReady (take total new) = elim known.after-if-count-len-2.branch [
+      | inl way ↦ inr (length_take total new (omega only (fits, kept)) ∙ way.if-count-len.is ∙ known.len.ensures.value ∙ kept)
+      | inr way ↦ inl (ap is_ready (sym known.split_at-input.ensures.front) ∙ sym way.is_ready.ensures.value ∙ way.if-is_ready.is)
+    ] in
+    let decides : (known.after-if-served.stays ≡ true → persists (take total new) ≡ true) =
+            elim known.after-if-served.branch [
+              | inl way ↦ λ _. ap persists (sym known.split_at-input.ensures.front) ∙ sym way.persists.ensures.value ∙ way.if-persists.is
+              | inr way ↦ λ is. absurd (cc only (is, way.stays-is))
+            ] in
+    let (files, then, how) = known.answer-size.ensures.io in
+    own_steps λ _ (again, last, asks_again). (clock ∷ (it.call ∷ (files ++ [ again ])),
+      joins [ clock, it.call ] (files ++ [ again ]) (joins [ clock ] [ it.call ] next it.is_next) (joins files [ again ] then last),
+      λ calls holds.
+        let so_far = while_receiving self phase holds in
+        let (received, in_time) = read_last so_far clock asks on_time it (whole calls so_far) few in
+        let how_too = subst (λ input. Answered known.after-if-served.stays input (take known.answer-size.result known.borrow-answer.new) files) known.split_at-input.ensures.front how in
+        subst (Round self.served self.descriptor) (append_assoc calls [ clock, it.call ] (files ++ [ again ]))
+          (in_reply received (answers_of in_time all_here how_too decides) (λ _. something_came all_here) again asks_again))
+
+pub impl-Connection-receive-returns {𝓁} : needs.impl-Connection-receive-returns-goal {𝓁}
+impl-Connection-receive-returns known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let few_before : self.count < 4096 = subst (λ phase. InRange phase self.count self.size) phase sane.0 in
+    let full = known.ranges.self-input-length in
+    let split = known.split_at_mut-free.ensures in
+    let (it, starts, answered) = known.read.ensures.io in
+    let total = self.count + known.in-Ok.field-0 in
+    let new = known.borrow-split_at_mut.new in
+    let kept = known.ranges-returned-self-input.self-input-length in
+    let fits : total ≤ 4096 = still_fits self.count known.in-Ok.field-0 total self.input _
+            few_before full split.rest (known.read.ensures.plain.at_most _ known.in-Ok.is) refl in
+    let whole = λ (calls : List Exchange) (so_far : SoFar self.descriptor [] calls self.started (take self.count self.input)).
+            all_read self few_before full so_far it starts (sym known.in-Ok.is ∙ answered)
+              split.writes_back (known.end-value-field-0 ∙ split.front) known.end-free in
+    let few : length (take total new) ≤ 4096 = omega only (take_shortens total new, kept) in
+    let after = known.args.self.new in
+    let reached = joins [ clock ] [ it.call ] next it.is_next in
+    elim known.after-if-count-len.branch [
+      | inl arm ↦
+          let all_here : IsReady (take total new) = elim arm.after-if-count-len-2.branch [
+            | inl way ↦ inr (length_take total new (omega only (fits, kept)) ∙ way.if-count-len.is ∙ known.len.ensures.value ∙ kept)
+            | inr way ↦ inl (ap is_ready (sym known.split_at-input.ensures.front) ∙ sym way.is_ready.ensures.value ∙ way.if-is_ready.is)
+          ] in
+          let decides : (arm.after-if-served.stays ≡ true → persists (take total new) ≡ true) =
+                  elim arm.after-if-served.branch [
+                    | inl way ↦ λ _. ap persists (sym known.split_at-input.ensures.front) ∙ sym way.persists.ensures.value ∙ way.if-persists.is
+                    | inr way ↦ λ is. absurd (cc only (is, way.stays-is))
+                  ] in
+          let has_room : (after.stays ≡ true → after.served < 99) = elim arm.after-if-served.branch [
+            | inl way ↦ λ _. omega only (way.if-served.is, arm.reply-then-is_ready.ensures.plain.client.1)
+            | inr way ↦ λ is. absurd (cc only (is, way.stays-is, arm.reply-then-is_ready.ensures.plain.phase.3))
+          ] in
+          let (files, then, how) = arm.answer-size.ensures.io in
+          let (again, last, asks_again, is_started) = arm.reply-then-is_ready.ensures.io in
+          let set = arm.reply-then-is_ready.ensures.plain in
+          record {
+            plain = record {
+              client = set.client;
+              sane = may_send after set.phase.0 set.phase.1 (omega only (set.phase.2, arm.answer-size.ensures.plain.fits)) has_room;
+            };
+            io = (clock ∷ (it.call ∷ (files ++ [ again ])),
+              joins [ clock, it.call ] (files ++ [ again ]) reached (joins files [ again ] then last) ∙ sym arm.io-is,
+              (λ calls enters. let holds = hold_of self enters in
+                let so_far = while_receiving self phase holds in
+                let (received, in_time) = read_last so_far clock asks on_time it (whole calls so_far) few in
+                let how_too = subst (λ input. Answered arm.after-if-served.stays input (take arm.answer-size.result arm.borrow-answer.new) files) known.split_at-input.ensures.front how in
+                subst (Holds after) (append_assoc calls [ clock, it.call ] (files ++ [ again ]))
+                  (reply_ready received (answers_of in_time all_here how_too decides) (λ _. something_came all_here) again asks_again after
+                    set.phase.3 set.client.1 set.client.0 set.phase.0 set.phase.1 is_started (λ i. take (set.phase.4 i) (set.input i)) (λ i. take (set.phase.2 i) (set.page i))), tt));
+          }
+      | inr arm ↦
+          let short = ap is_ready (sym known.split_at-input.ensures.front) ∙ sym arm.is_ready.ensures.value ∙ arm.if-is_ready.is in
+          record {
+            plain = record {
+              client = same_client arm.end-self;
+              sane = subst Sane (sym arm.end-self) (subst (λ phase. InRange phase total self.size) (sym phase)
+                (omega only (fits, arm.if-count-len.is, known.len.ensures.value, kept)), sane.1);
+            };
+            io = ([ clock, it.call ], reached ∙ sym arm.io-is, (λ calls enters. let holds = hold_of self enters in
+              let so_far = while_receiving self phase holds in
+              subst (λ it'. Holds it' (calls ++ [ clock, it.call ])) (sym arm.end-self)
+                (as_receiving _ phase (read_on so_far clock asks on_time it (whole calls so_far) short)), tt));
+          }
+    ]
+
+-- ---- 送信
+
+none_added : {count added : ℕ} → added ≡ 0 → count + added ≡ count
+none_added unmoved = omega only unmoved
+
+-- ログの 1 行
+logs_it : (self : Connection) {place bytes : List ℕ} {before after : List Exchange} (it : Writes 1 bytes before after)
+    → bytes ≡ take (length bytes) place → bytes ≡ journal_line (take self.asked self.input) (take self.size self.page)
+    → Logs (take self.asked self.input) (take self.size self.page) it.call
+logs_it self it _ is =
+    (it.name, it.arguments ∙ ap (λ bytes. [ 1, length bytes ]) is, it.sent ∙ ap (λ bytes. [ bytes ]) is)
+
+send_all : (self : Connection) → self.sending ≡ true → Sane self → self.count ≡ self.size → length self.page ≡ 66048
+    → take self.count (take self.size self.page) ≡ take self.size self.page
+send_all self phase sane is full =
+    let (_, few) = subst (λ phase. InRange phase self.count self.size) phase sane.0 in
+    let size : length (take self.size self.page) ≡ self.size = length_take self.size self.page (omega only (few, full)) in
+    ap (λ n. take n (take self.size self.page)) (is ∙ sym size) ∙ take_all (take self.size self.page)
+
+pub impl-Connection-send-note-always {𝓁} : needs.impl-Connection-send-note-always-goal {𝓁}
+impl-Connection-send-note-always known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let whole = send_all self phase sane known.if-count-size.is known.ranges.self-page-length in
+    own_steps λ _ (call, next, logs). ([ call ], next, λ calls holds. (all_sent (while_sending self phase holds) whole call logs).0)
+
+pub impl-Connection-send-returns-then-count-size {𝓁} : needs.impl-Connection-send-returns-then-count-size-goal {𝓁}
+impl-Connection-send-returns-then-count-size known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let whole = send_all self phase sane known.if-count-size.is known.ranges.self-page-length in
+    let (call, next, logs) = known.note.ensures.io in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) sane };
+      io = ([ call ], next, (λ calls enters. let holds = hold_of self enters in
+        let (round, is_stays, all) = all_sent (while_sending self phase holds) whole call logs in
+        elim known.if-stays.branch [
+          | inl way ↦ subst (λ step. Stepped step self.served self.descriptor known.args.self.new (calls ++ [ call ])) (sym way.value-is)
+              (round, is_stays ∙ way.if-stays.is, all)
+          | inr way ↦ subst (λ step. Stepped step self.served self.descriptor known.args.self.new (calls ++ [ call ])) (sym way.value-is)
+              (round, inl (is_stays ∙ way.if-stays.is, all))
+        ], elim known.if-stays.branch [
+          | inl way ↦ subst (λ step. Tried known.args.ready self.served self.descriptor step [ call ]) (sym way.value-is)
+              (known.requires.plain.1.1 way.if-stays.is)
+          | inr way ↦ subst (λ step. Tried known.args.ready self.served self.descriptor step [ call ]) (sym way.value-is) tt
+        ]));
+    }
+
+pub impl-Connection-send-seconds-now-always {𝓁} : needs.impl-Connection-send-seconds-now-always-goal {𝓁}
+impl-Connection-send-seconds-now-always known =
+    let self = known.args.self.old in
+    let (phase, _) = known.requires.plain in
+    own_steps λ _ (clock, next, asks). ([ clock ], next, λ calls holds. just_looked (while_sending self phase holds) clock asks (take-drop _ _))
+
+pub impl-Connection-send-returns-then-is_late {𝓁} : needs.impl-Connection-send-returns-then-is_late-goal {𝓁}
+impl-Connection-send-returns-then-is_late known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let late = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) sane };
+      io = ([ clock ], next, (λ calls enters. let holds = hold_of self enters in cut_short (while_sending self phase holds) clock asks (take-drop _ _) late, tt));
+    }
+
+pub impl-Connection-send-returns-then-not-ready {𝓁} : needs.impl-Connection-send-returns-then-not-ready-goal {𝓁}
+impl-Connection-send-returns-then-not-ready known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) sane };
+      io = ([ clock ], next, (λ calls enters.
+        let (reply, waits) = sending_pause self phase (resting self known.if-not-ready.is enters) in
+        subst (λ it. Pausing it (calls ++ [ clock ])) (sym known.end-self)
+          (pause_sending self phase (checked reply clock asks on_time, still_waits reply.sending clock asks waits)), λ is. absurd (cc only (is, known.if-not-ready.is))));
+    }
+
+pub impl-Connection-send-write-always {𝓁} : needs.impl-Connection-send-write-always-goal {𝓁}
+impl-Connection-send-write-always known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let is_rest = known.split_at-rest.ensures.rest ∙ ap (drop self.count) known.split_at.ensures.front in
+    own_steps λ _ it. ([ clock, it.call ], joins [ clock ] [ it.call ] next it.is_next, λ calls holds.
+      talk_of (write_on (while_sending self phase holds) clock asks on_time is_rest it) (take-drop _ _))
+
+pub impl-Connection-send-returns-in_0 {𝓁} : needs.impl-Connection-send-returns-in_0-goal {𝓁}
+impl-Connection-send-returns-in_0 known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let is_rest = known.split_at-rest.ensures.rest ∙ ap (drop self.count) known.split_at.ensures.front in
+    let (it, answered) = known.write.ensures.io in
+    let zero_written = ap Ok (sym known.in_0.is) ∙ sym known.in-Ok.is ∙ answered in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) sane };
+      io = ([ clock, it.call ], joins [ clock ] [ it.call ] next it.is_next, (λ calls enters. let holds = hold_of self enters in
+        write_fails (while_sending self phase holds) clock asks on_time is_rest it (moved 0 _ it.call refl zero_written) (ends _ zero_written), tt));
+    }
+
+pub impl-Connection-send-returns-in-Err {𝓁} : needs.impl-Connection-send-returns-in-Err-goal {𝓁}
+impl-Connection-send-returns-in-Err known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let is_rest = known.split_at-rest.ensures.rest ∙ ap (drop self.count) known.split_at.ensures.front in
+    let (it, answered) = known.write.ensures.io in
+    let failed = sym known.in-Err.is ∙ answered in
+    let stuck = did_not_move known.in-Err.field-0 _ it.call refl failed in
+    record {
+      plain = record { client = same_client known.end-self; sane = subst Sane (sym known.end-self) sane };
+      io = ([ clock, it.call ], joins [ clock ] [ it.call ] next it.is_next, (λ calls enters. let holds = hold_of self enters in
+        let reply = while_sending self phase holds in
+        elim known.if-error-eq11.branch [
+          | inl way ↦ subst (λ step. Stepped step self.served self.descriptor known.args.self.new (calls ++ [ clock, it.call ])) (sym way.value-is)
+              (subst (λ it'. Pausing it' (calls ++ [ clock, it.call ])) (sym known.end-self)
+                (pause_sending self phase (subst
+                  (λ n. (reply : Replying self.stays self.served self.descriptor self.started (take self.asked self.input) (take self.size self.page) (take n (take self.size self.page)) (calls ++ [ clock, it.call ]))
+                    × WaitsOn self.descriptor reply.sending)
+                  (none_added stuck)
+                  (write_on reply clock asks on_time is_rest it, waits_after reply.sending clock it.call (a_write it) (blocks _ _ failed way.if-error-eq11.is)))))
+          | inr way ↦ subst (λ step. Stepped step self.served self.descriptor known.args.self.new (calls ++ [ clock, it.call ])) (sym way.value-is)
+              (write_fails reply clock asks on_time is_rest it stuck (not_blocks _ _ failed way.if-error-eq11.is))
+        ], elim known.if-error-eq11.branch [
+          | inl way ↦ subst (λ step. Tried known.args.ready self.served self.descriptor step [ clock, it.call ]) (sym way.value-is)
+              λ _. waits_after [] clock it.call (a_write it) (blocks _ _ failed way.if-error-eq11.is)
+          | inr way ↦ subst (λ step. Tried known.args.ready self.served self.descriptor step [ clock, it.call ]) (sym way.value-is) tt
+        ]));
+    }
+
+pub impl-Connection-send-returns {𝓁} : needs.impl-Connection-send-returns-goal {𝓁}
+impl-Connection-send-returns known =
+    let self = known.args.self.old in
+    let (phase, sane) = known.requires.plain in
+    let (clock, next, asks, is) = known.seconds-now.ensures.io in
+    let on_time = ap (is_late self.started) (sym is) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
+    let (before, few) = subst (λ phase. InRange phase self.count self.size) phase sane.0 in
+    let size : length (take self.size self.page) ≡ self.size = length_take self.size self.page (omega only (few, known.ranges.self-page-length)) in
+    let is_rest = known.split_at-rest.ensures.rest ∙ ap (drop self.count) known.split_at.ensures.front in
+    let (it, answered) = known.write.ensures.io in
+    let added = moved known.in-Ok.field-0 _ it.call refl (sym known.in-Ok.is ∙ answered) in
+    record {
+      plain = record {
+        client = same_client known.end-self;
+        sane = subst Sane (sym known.end-self) (subst (λ phase. InRange phase (self.count + known.in-Ok.field-0) self.size) (sym phase)
+          (omega only (added, it.at_most, ap length is_rest, split_length self.count (take self.size self.page),
+            length_take self.count (take self.size self.page) (omega only (before, size)), size), few), sane.1);
+      };
+      io = ([ clock, it.call ], joins [ clock ] [ it.call ] next it.is_next, (λ calls enters. let holds = hold_of self enters in
+        subst (λ it'. Holds it' (calls ++ [ clock, it.call ])) (sym known.end-self)
+          (as_sending _ phase (subst (λ n. Replying self.stays self.served self.descriptor self.started (take self.asked self.input) (take self.size self.page) (take (self.count + n) (take self.size self.page)) (calls ++ [ clock, it.call ]))
+            added (write_on (while_sending self phase holds) clock asks on_time is_rest it))), tt));
+    }
+
+-- ---- 進められるだけ進める
+
+pub impl-Connection-drive-loop-step-init {𝓁} : needs.impl-Connection-drive-loop-step-init-goal {𝓁}
+impl-Connection-drive-loop-step-init known =
+    (refl, known.requires.plain, (λ is. is), ([], append-nil _, λ whole enters.
+      subst (Since (Enters known.args.ready known.args.self.old) known.args.self.old.served known.args.self.old.descriptor) (sym (append-nil whole)) enters))
+
+pub impl-Connection-drive-send-step-always {𝓁} : needs.impl-Connection-drive-send-step-always-goal {𝓁}
+impl-Connection-drive-send-step-always known =
+    let (same, _, _, (more, reached, so_far)) = known.loop-step.invariant in
+    own_steps λ _ (next, then, how). (more ++ next, joins more next reached then, during_step same so_far how)
+
+pub impl-Connection-drive-receive-step-always {𝓁} : needs.impl-Connection-drive-receive-step-always-goal {𝓁}
+impl-Connection-drive-receive-step-always known =
+    let (same, _, _, (more, reached, so_far)) = known.loop-step.invariant in
+    own_steps λ _ (next, then, how). (more ++ next, joins more next reached then, during_step same so_far how)
+
+pub impl-Connection-drive-overflow_add-served {𝓁} : needs.impl-Connection-drive-overflow_add-served-goal {𝓁}
+impl-Connection-drive-overflow_add-served known =
+    let now = known.if-sending in
+    let (same, _, may, so_far_too) = known.loop-step.invariant in
+    let (same_now, sane, calls) : HasMoved known.args.ready known.args.self.old now.self now.step known.io.old now.io =
+          elim known.if-sending.branch [
+            | inl arm ↦ one_step same may so_far_too arm.send-step.ensures.plain.client arm.send-step.ensures.plain.sane
+                arm.send-step.ensures.io arm.self-is arm.step-is arm.io-is
+            | inr arm ↦ one_step same may so_far_too arm.receive-step.ensures.plain.client arm.receive-step.ensures.plain.sane
+                arm.receive-step.ensures.io arm.self-is arm.step-is arm.io-is
+          ] in
+    let (more, reached, moves) = transport (λ i. After (Moves known.args.ready known.args.self.old now.self (known.in-Done.is i)) known.io.old now.io) calls in
+    omega only (moves.1)
+
+pub impl-Connection-drive-start-always {𝓁} : needs.impl-Connection-drive-start-always-goal {𝓁}
+impl-Connection-drive-start-always known =
+    let now = known.if-sending in
+    let (same, _, may, so_far_too) = known.loop-step.invariant in
+    let (same_now, sane, calls) : HasMoved known.args.ready known.args.self.old now.self now.step known.io.old now.io =
+          elim known.if-sending.branch [
+            | inl arm ↦ one_step same may so_far_too arm.send-step.ensures.plain.client arm.send-step.ensures.plain.sane
+                arm.send-step.ensures.io arm.self-is arm.step-is arm.io-is
+            | inr arm ↦ one_step same may so_far_too arm.receive-step.ensures.plain.client arm.receive-step.ensures.plain.sane
+                arm.receive-step.ensures.io arm.self-is arm.step-is arm.io-is
+          ] in
+    let (more, reached, moves) = transport (λ i. After (Moves known.args.ready known.args.self.old now.self (known.in-Done.is i)) known.io.old now.io) calls in
+    own_steps λ _ (next, then, round). (more ++ next, joins more next reached then, while_starting {now = known.if-sending.self} same_now moves round)
+
+pub impl-Connection-drive-returns-in-Wait {𝓁} : needs.impl-Connection-drive-returns-in-Wait-goal {𝓁}
+impl-Connection-drive-returns-in-Wait known =
+    let now = known.if-sending in
+    let (same, _, may, so_far_too) = known.loop-step.invariant in
+    let (same_now, sane, calls) : HasMoved known.args.ready known.args.self.old now.self now.step known.io.old now.io =
+          elim known.if-sending.branch [
+            | inl arm ↦ one_step same may so_far_too arm.send-step.ensures.plain.client arm.send-step.ensures.plain.sane
+                arm.send-step.ensures.io arm.self-is arm.step-is arm.io-is
+            | inr arm ↦ one_step same may so_far_too arm.receive-step.ensures.plain.client arm.receive-step.ensures.plain.sane
+                arm.receive-step.ensures.io arm.self-is arm.step-is arm.io-is
+          ] in
+    let (more, reached, moves) = transport (λ i. After (Moves known.args.ready known.args.self.old now.self (known.in-Wait.is i)) known.io.old now.io) calls in
+    let yields = known.after-if-crowded.value in
+    let is_idle_now : (yields ≡ true → is_idle known.args.self.new ≡ true) = elim known.after-if-crowded.branch [
+      | inl way ↦ λ _. ap is_idle known.end-self ∙ sym way.is_idle.ensures.value ∙ way.if-is_idle.is
+      | inr way ↦ λ is. absurd (cc only (is, way.value-is))
+    ] in
+    record {
+      plain = record {
+        client = ap (λ (it : Connection). it.descriptor) known.end-self ∙ same_now;
+        sane = subst Sane (sym known.end-self) sane;
+        room = ap (λ (it : Connection). length it.input) known.end-self ∙ known.ranges-if-sending.self-input-length;
+        yields = λ stays crowded. elim known.after-if-crowded.branch [
+          | inl way ↦ absurd (cc only (stays, way.value-is))
+          | inr way ↦ elim way.not-then-crowded.branch [
+              | inl not_crowded ↦ absurd (cc only (crowded, not_crowded.if-crowded.is))
+              | inr busy ↦ ap is_idle known.end-self ∙ sym busy.is_idle.ensures.value ∙ busy.if-is_idle.is
+            ]
+        ];
+      };
+      io = (more, reached, waits_or_yields yields is_idle_now
+        (ap (λ (it : Connection). it.descriptor) known.end-self ∙ same_now) (subst Sane (sym known.end-self) sane)
+        (subst (λ after. Moves known.args.ready known.args.self.old after Wait more) (sym known.end-self) moves));
+    }
+
+pub impl-Connection-drive-returns-in-Over {𝓁} : needs.impl-Connection-drive-returns-in-Over-goal {𝓁}
+impl-Connection-drive-returns-in-Over known =
+    let now = known.if-sending in
+    let (same, _, may, so_far_too) = known.loop-step.invariant in
+    let (same_now, sane, calls) : HasMoved known.args.ready known.args.self.old now.self now.step known.io.old now.io =
+          elim known.if-sending.branch [
+            | inl arm ↦ one_step same may so_far_too arm.send-step.ensures.plain.client arm.send-step.ensures.plain.sane
+                arm.send-step.ensures.io arm.self-is arm.step-is arm.io-is
+            | inr arm ↦ one_step same may so_far_too arm.receive-step.ensures.plain.client arm.receive-step.ensures.plain.sane
+                arm.receive-step.ensures.io arm.self-is arm.step-is arm.io-is
+          ] in
+    let (more, reached, moves) = transport (λ i. After (Moves known.args.ready known.args.self.old now.self (known.in-Over.is i)) known.io.old now.io) calls in
+    record {
+      plain = record {
+        client = ap (λ (it : Connection). it.descriptor) known.end-self ∙ same_now;
+        sane = subst Sane (sym known.end-self) sane;
+        room = ap (λ (it : Connection). length it.input) known.end-self ∙ known.ranges-if-sending.self-input-length;
+        yields = λ never. absurd (cc only never);
+      };
+      io = (more, reached, (subst (λ after. (whole : List Exchange) → Since (Enters known.args.ready known.args.self.old) known.args.self.old.served known.args.self.old.descriptor whole → Drove false known.args.self.old.descriptor after (whole ++ more)) (sym known.end-self) (is_over {after = now.self} same_now moves), λ never. absurd (cc only never)));
+    }
+
+pub impl-Connection-drive-loop-step-preserved {𝓁} : needs.impl-Connection-drive-loop-step-preserved-goal {𝓁}
+impl-Connection-drive-loop-step-preserved known =
+    let now = known.if-sending in
+    let (same, _, may, so_far_too) = known.loop-step.invariant in
+    let (same_now, sane, calls) : HasMoved known.args.ready known.args.self.old now.self now.step known.io.old now.io =
+          elim known.if-sending.branch [
+            | inl arm ↦ one_step same may so_far_too arm.send-step.ensures.plain.client arm.send-step.ensures.plain.sane
+                arm.send-step.ensures.io arm.self-is arm.step-is arm.io-is
+            | inr arm ↦ one_step same may so_far_too arm.receive-step.ensures.plain.client arm.receive-step.ensures.plain.sane
+                arm.receive-step.ensures.io arm.self-is arm.step-is arm.io-is
+          ] in
+    let before = known.args.self.old in
+    let Continues : Connection → List Exchange → Type 0 = λ after reached.
+            (after.descriptor ≡ before.descriptor) × Sane after × (known.args.ready ≡ true → true ≡ true)
+            × After (GoesOn known.args.ready true before after) known.io.old reached in
+    elim known.match-step.branch [
+      | inl again ↦
+          let (more, reached, moves) = transport (λ i. After (Moves known.args.ready before now.self (again.in-Again.is i)) known.io.old now.io) calls in
+          transport (λ i. Continues (sym again.self-is i) (sym again.io-is i))
+            (same_now, sane, (λ _. refl), (more, reached, goes_again {after = now.self} moves))
+      | inr done ↦
+          let (more, reached, moves) = transport (λ i. After (Moves known.args.ready before now.self (done.in-Done.is i)) known.io.old now.io) calls in
+          let (next, then, holds) = done.start.ensures.io in
+          let begun = done.start.ensures.plain in
+          transport (λ i. Continues (sym done.self-is i) (sym done.io-is i))
+            (begun.client.0 ∙ same_now, begun.sane, (λ _. refl),
+              (more ++ next, joins more next reached then, has_started {now = now.self} {after = done.borrow-start.new} moves begun.client holds))
+    ]

@@ -1,0 +1,379 @@
+-- 仕様 `Serving` が、意図どおりの意味になっているかの確認。コードには触れず、仕様だけから導く。
+--   all_wait        合間には、開いている接続はどれも待ちの状態にある（epoll_wait で眠るのは合間だけ）
+--   open_at_rest    合間に開いたままの file descriptor は、埋まっている slot の数とちょうど同じ
+--   at_most_33      どの時点でも、開いたままなのは 33 個まで。接続が 32 と、file が 1 つである
+--   leaves_nothing  頼まれて終わるときは、接続も file も、残さず閉じてある
+--   exits_when_asked  正常に終わるのは、signal の知らせがあったときだけ
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.connection.specs use Conversation, Earlier, Ended, IsIdle, IsWaiting, IsWhole, Round, none_yet, one_more
+from Rattle.epoll.specs use quiet as quiet_door
+from Rattle.epoll.specs use
+    Accepts, Between, Bound, Door, Exits, IsDone, Listening, MayClose, Prepared, Preparing, Reports, Resting, Serving, Succeeded, Turned, Underway, Visit, Waits,
+    Wakes, Watching, accepting, asks, binds, blocks, called, closes, closing, creates, due, empty, is_called, is_shut, keeps, listens, no_connection, not_accepted, opens, overdue, ready, refused, registers, reuses, shut, shuts, slots,
+    stop_mark, stop_signals, subscribing, turn, visiting, waited, waiting, watches
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use Appends, request
+from Rattle.std.specs.System.Signals use IsSubscribing, Subscribes, has_asked, has_backed_out, has_opened
+from RattleGenerated.Prelude use Ok
+from Rattle.talk.specs use Talk
+use Rattle.talk.specs.Lemmas.Counts as counts
+from Rattle.talk.specs.Lemmas.Counts use
+    Balanced, Counts, Within, a_close, a_receiving, a_sending, a_talk, an_opening, answered, count_append, counted_within, is_count,
+    is_opening, joined_counts, neither, over
+from RattleGuarantees.Calls use count, is_named
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.List use get_or, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-replicate, length-set, replicate, set
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- ---- 合間の slot
+
+-- slot はいつも 32 個
+pub always_32 : {listener epoll : ℕ} {owed : List Bool} {door : Door} (records : List (List Exchange)) (calls : List Exchange)
+    → Between listener epoll records owed door calls → length records ≡ slots
+always_32 _ _ (ready _ _) = length-replicate slots []
+always_32 _ _ (waited records _ _ _ _ _ before _ it _ _ _ _ _ _ _) = always_32 records before it
+always_32 _ _ (no_connection records _ _ before _ it _ _ _) = always_32 records before it
+always_32 _ _ (not_accepted records _ _ before _ it _ _ _) = always_32 records before it
+always_32 _ _ (shuts records _ before _ it _) = always_32 records before it
+always_32 _ _ (turn number records _ _ before _ left _ it _ _ _ _ _) = length-set records number left ∙ always_32 records before it
+
+same_or_not : (i j : ℕ) → (i ≡ j) ⊎ (i ≡ j → ⊥)
+same_or_not zero zero = inl refl
+same_or_not zero (suc j) = inr λ is. absurd (cc only is)
+same_or_not (suc i) zero = inr λ is. absurd (cc only is)
+same_or_not (suc i) (suc j) = elim (same_or_not i j) [
+  | inl is ↦ inl (ap suc is)
+  | inr other ↦ inr λ is. other (omega only is)
+]
+
+left_rests : {listener epoll number : ℕ} (whole left : List Exchange) → Turned listener epoll number whole left → Resting listener epoll number left
+left_rests _ _ (keeps _ it) = it
+left_rests _ _ (closes _ _ _ _ _ _) = empty
+
+-- 番が終わった slot も、ほかの slot も、空いているか待ちの状態にある。
+pub all_wait : {listener epoll : ℕ} {owed : List Bool} {door : Door} (records : List (List Exchange)) (calls : List Exchange)
+    → Between listener epoll records owed door calls → (number : ℕ) → number < slots
+    → Resting listener epoll number (get_or records number [])
+all_wait _ _ (ready _ _) number few = subst (Resting _ _ number) (sym (get_or-replicate [] [] slots few)) empty
+all_wait _ _ (waited records _ _ _ _ _ before _ it _ _ _ _ _ _ _) number few = all_wait records before it number few
+all_wait _ _ (no_connection records _ _ before _ it _ _ _) number few = all_wait records before it number few
+all_wait _ _ (not_accepted records _ _ before _ it _ _ _) number few = all_wait records before it number few
+all_wait _ _ (shuts records _ before _ it _) number few = all_wait records before it number few
+all_wait {listener} {epoll} _ _ (turn number records _ _ before now left few it _ _ _ _ turned) other few_too = elim (same_or_not number other) [
+  | inl same ↦
+      let is_left = sym (get_or-set_same records number left [] (omega only (few, always_32 records before it)))
+              ∙ ap (λ n. get_or (set records number left) n []) same in
+      transport (λ i. Resting listener epoll (same i) (is_left i)) (left_rests _ left turned)
+  | inr not_same ↦
+      subst (Resting listener epoll other) (sym (get_or-set-ne records number other left [] not_same)) (all_wait records before it other few_too)
+]
+
+-- ---- 1 つの slot の記録で、開いたままのもの
+
+abbrev pub is_taken : List Exchange → ℕ
+is_taken [] = 0
+is_taken (_ ∷ _) = 1
+
+abbrev pub taken : List (List Exchange) → ℕ
+taken [] = 0
+taken (record_of ∷ rest) = is_taken record_of + taken rest
+
+-- `calls` の中で開いて閉じていないものが、ちょうど `n` 個
+abbrev pub Leaves : (n : ℕ) → List Exchange → Type 0
+Leaves n calls = count counts.opens calls ≡ count counts.closes calls + n
+
+quiet : (name : String) (call : Exchange) {arguments : List ℕ} {sent : List (List ℕ)}
+    → call.request ≡ request name arguments sent → is_opening name ≡ false → is_named "close" name ≡ false → Counts 0 0 [ call ]
+quiet name call it = neither name call (ap (λ r. r.name) it)
+
+an_accept : {listener : ℕ} (call : Exchange) (answer : ℤ) → Accepts listener call → call.result ≡ answer
+    → Counts (cond (is_count answer) 1 0) 0 [ call ]
+an_accept call answer it = an_opening "accept4_no_address" call answer (ap (λ r. r.name) it) refl refl
+
+starts : {listener epoll number client : ℕ} {calls : List Exchange} (it : Visit listener epoll number client calls) → Counts 1 0 [ it.accept, it.adding ]
+starts {client = client} it =
+    joined_counts [ it.accept ] [ it.adding ] (an_accept it.accept (pos client) it.accepts it.is_client) (quiet "epoll_ctl_add" it.adding it.adds refl refl)
+
+-- ログの write は、どちらにも数えない
+with_note : {served client : ℕ} {calls : List Exchange} (it : Round served client calls) → Balanced it.talking → Balanced calls
+with_note it same = subst Balanced it.in_order (counts.both_balanced it.talking it.note same (elim it.noted [
+  | inl nothing ↦ subst Balanced (sym nothing) refl
+  | inr (_, call, is, (name, _, _)) ↦ subst Balanced (sym is) (counts.balanced [ call ] (neither "write" call name refl refl))
+]))
+
+whole_closed : {served client : ℕ} {calls : List Exchange} (it : Round served client calls) → IsWhole it → Balanced calls
+whole_closed it (answers, _, _, _) = with_note it (over it.talk (inl answers))
+
+-- 答え終えた分は、開いた file を全部閉じている
+earlier_closed : {client served : ℕ} (calls : List Exchange) → Earlier client served calls → Balanced calls
+earlier_closed _ none_yet = refl
+earlier_closed _ (one_more _ before calls it round _ whole _) = counts.both_balanced before calls (earlier_closed before it) (whole_closed round whole)
+
+a_conversation : {client : ℕ} {calls : List Exchange} → Conversation client calls → Within 1 calls
+a_conversation it =
+    let same = earlier_closed it.before it.earlier in
+    let talking = a_talk it.round.talk in
+    let noting : Counts 0 0 it.round.note = elim it.round.noted [
+      | inl nothing ↦ subst (Counts 0 0) (sym nothing) (refl, refl)
+      | inr (_, call, is, (name, _, _)) ↦ subst (Counts 0 0) (sym is) (neither "write" call name refl refl)
+    ] in
+    let now = subst (Within 1) it.round.in_order (counts.before_nothing it.round.talking it.round.note talking noting) in
+    subst (Within 1) it.in_order
+      (omega only (count_append counts.opens it.before it.now, count_append counts.closes it.before it.now, same, now.0),
+        omega only (count_append counts.opens it.before it.now, count_append counts.closes it.before it.now, same, now.1))
+
+all_closed : {client : ℕ} {calls : List Exchange} (it : Conversation client calls) → Balanced it.now → Balanced calls
+all_closed it same = subst Balanced it.in_order (counts.both_balanced it.before it.now (earlier_closed it.before it.earlier) same)
+
+a_visit : {listener epoll number client : ℕ} {calls : List Exchange} → Visit listener epoll number client calls → Within 2 calls
+a_visit it = subst (Within 2) it.in_order (counts.after_counts [ it.accept, it.adding ] it.talk (starts it) omega (a_conversation it.talks))
+
+only_itself : {listener epoll number client : ℕ} {calls : List Exchange} (it : Visit listener epoll number client calls) → Balanced it.talk → Leaves 1 calls
+only_itself it same =
+    let first = starts it in
+    subst (Leaves 1) it.in_order
+      (omega only (count_append counts.opens [ it.accept, it.adding ] it.talk, count_append counts.closes [ it.accept, it.adding ] it.talk,
+        first.0, first.1, same))
+
+-- 会話が終わるか、待ちに入っていれば、file は残っていない
+settled : {stays : Bool} {client : ℕ} {calls : List Exchange} {input written : List ℕ} (it : Talk stays client calls input written) → Balanced it.files → Balanced calls
+settled it same =
+    let (ro, rc) = a_receiving it.received in
+    let (so, sc) = a_sending it.sent in
+    subst Balanced it.in_order
+      (counts.both_balanced it.receiving (it.files ++ it.sending) (ro ∙ sym rc)
+        (counts.both_balanced it.files it.sending same (so ∙ sym sc)))
+
+waits_settled : {served client : ℕ} {calls : List Exchange} (it : Round served client calls) → IsWaiting it → Balanced calls
+waits_settled it (_, inl (_, nothing, _)) = with_note it (settled it.talk (subst Balanced (sym nothing) refl))
+waits_settled it (_, inr (_, (_, answers))) = with_note it (settled it.talk (answered answers))
+
+ended_settled : {served client : ℕ} {calls : List Exchange} (it : Round served client calls) → Ended it → Balanced calls
+ended_settled it (inl (_, whole)) = whole_closed it whole
+ended_settled it (inr (_, inl ((earlier, last, is, counted, stuck, _), no_file, unsent))) = with_note it (over it.talk (inr (inl ((earlier, last, is, counted, stuck), no_file, unsent))))
+ended_settled it (inr (_, inr (inl (earlier, last, is, counted, stuck, _)))) = with_note it (over it.talk (inr (inr (inl (earlier, last, is, counted, stuck)))))
+ended_settled it (inr (_, inr (inr (inl cut)))) = with_note it (over it.talk (inr (inr (inr cut))))
+ended_settled it (inr (_, inr (inr (inr (_, _, nothing, _))))) = with_note it (settled it.talk (subst Balanced (sym nothing) refl))
+
+closable : {listener epoll number client : ℕ} {calls : List Exchange} (it : Visit listener epoll number client calls) → MayClose it → Leaves 1 calls
+closable it (inl how) = only_itself it (all_closed it.talks (ended_settled it.talks.round how))
+closable it (inr not_added) = elim it.is_added [
+  | inl nothing ↦ only_itself it (subst Balanced (sym nothing) refl)
+  | inr added ↦ absurd (not_added added)
+]
+
+after_close : {listener epoll number client : ℕ} (visit : List Exchange) (close : Exchange)
+    → (it : Visit listener epoll number client visit) → MayClose it → close.request ≡ request "close" [ client ] [] → Balanced (visit ++ [ close ])
+after_close visit close it may closes_it =
+    let last = a_close close closes_it in
+    omega only (count_append counts.opens visit [ close ], count_append counts.closes visit [ close ], closable it may, last.0, last.1)
+
+not_empty : {listener epoll number client : ℕ} {calls : List Exchange} → Visit listener epoll number client calls → is_taken calls ≡ 1
+not_empty it = subst (λ calls. is_taken calls ≡ 1) it.in_order refl
+
+resting : {listener epoll number : ℕ} (calls : List Exchange) → Resting listener epoll number calls → Leaves (is_taken calls) calls
+resting _ empty = refl
+resting _ (waiting _ calls it _ waits) = subst (λ n. Leaves n calls) (sym (not_empty it)) (only_itself it (all_closed it.talks (waits_settled it.talks.round waits)))
+
+a_turn : {listener epoll number : ℕ} (whole left : List Exchange) → Turned listener epoll number whole left → Leaves (is_taken left) whole
+a_turn _ _ (keeps whole it) = resting whole it
+a_turn _ _ (closes _ visit close it may closes_it) = omega only (after_close visit close it may closes_it)
+
+underway : {listener epoll number : ℕ} (whole : List Exchange) → Underway listener epoll number whole → Within 2 whole
+underway _ (accepting accept accepts) = go accept.result refl
+  where
+    go : (answer : ℤ) → accept.result ≡ answer → Within 2 [ accept ]
+    go (pos n) is = counted_within 2 [ accept ] (an_accept accept (pos n) accepts is) omega omega
+    go (negsuc n) is = counted_within 2 [ accept ] (an_accept accept (negsuc n) accepts is) omega omega
+underway _ (visiting _ _ it) = a_visit it
+underway _ (closing _ visit close it may closes_it) =
+    let same = after_close visit close it may closes_it in (omega only same, omega only same)
+
+-- ---- 埋まっている slot の数
+
+is_taken-small : (calls : List Exchange) → is_taken calls ≤ 1
+is_taken-small [] = omega
+is_taken-small (_ ∷ _) = omega
+
+taken-set : (records : List (List Exchange)) (number : ℕ) (left : List Exchange) → number < length records
+    → taken (set records number left) + is_taken (get_or records number []) ≡ taken records + is_taken left
+taken-set [] _ _ few = absurd (omega only few)
+taken-set (_ ∷ _) zero _ _ = omega
+taken-set (_ ∷ rest) (suc number) left few = omega (taken-set rest number left (omega only few))
+
+-- `number` 以外の slot は、多くても全体より 1 つ少ない
+taken-others : (records : List (List Exchange)) (number : ℕ) → number < length records
+    → taken records + 1 ≤ length records + is_taken (get_or records number [])
+taken-others [] _ few = absurd (omega only few)
+taken-others (_ ∷ rest) zero _ = omega only (all_small rest)
+  where
+    all_small : (records : List (List Exchange)) → taken records ≤ length records
+    all_small [] = omega
+    all_small (it ∷ rest) = omega only (is_taken-small it, all_small rest)
+taken-others (it ∷ rest) (suc number) few = omega only (is_taken-small it, taken-others rest number (omega only few))
+
+none_taken : (n : ℕ) → taken (replicate n []) ≡ 0
+unfolding replicate
+none_taken zero = refl
+none_taken (suc n) = omega only (none_taken n)
+
+-- ---- 準備の呼び出しは、どちらにも数えない
+
+bound : {listener : ℕ} (calls : List Exchange) → Bound listener calls → Counts 0 0 calls
+bound _ (a, b, c, is, o, _, r, _, i, _) = subst (Counts 0 0) is
+    (joined_counts [ a ] [ b, c ] (quiet "socket" a o refl refl)
+      (joined_counts [ b ] [ c ] (quiet "setsockopt_reuseaddr" b r refl refl) (quiet "bind" c i refl refl)))
+
+listening : {listener : ℕ} (calls : List Exchange) → Listening listener calls → Counts 0 0 calls
+listening _ (before, call, is, it, l, _) = subst (Counts 0 0) is (joined_counts before [ call ] (bound before it) (quiet "listen" call l refl refl))
+
+watching_it : {listener epoll : ℕ} (calls : List Exchange) → Watching listener epoll calls → Counts 0 0 calls
+watching_it _ (before, create, watch, is, it, e, _, w, _) = subst (Counts 0 0) is
+    (joined_counts before [ create, watch ] (listening before it)
+      (joined_counts [ create ] [ watch ] (quiet "epoll_create1" create e refl refl) (quiet "epoll_ctl_add" watch w refl refl)))
+
+-- 呼び出し 1 回で、数がいくつ増えるか
+appends : (name : String) {arguments : List ℕ} {sent : List (List ℕ)} {before after : List Exchange} → Appends (request name arguments sent) before after
+    → is_opening name ≡ false → count counts.opens after ≡ count counts.opens before
+appends name {before = before} it no_open =
+    let one : count counts.opens [ it.call ] ≡ 0 = ap (λ name. cond (is_opening name && counts.is_count it.call.result) 1 0 + 0) (ap (λ r. r.name) it.is_call.0)
+            ∙ ap (λ it'. cond (it' && counts.is_count it.call.result) 1 0 + 0) no_open in
+    ap (count counts.opens) (sym it.is_next) ∙ omega only (count_append counts.opens before [ it.call ], one)
+
+appends_quiet : (name : String) {arguments : List ℕ} {sent : List (List ℕ)} {before after : List Exchange} → Appends (request name arguments sent) before after
+    → is_opening name ≡ false → is_named "close" name ≡ false → Counts 0 0 before → Counts 0 0 after
+appends_quiet name {before = before} it no_open no_close counted =
+    subst (Counts 0 0) it.is_next (joined_counts before [ it.call ] counted (quiet name it.call it.is_call.0 no_open no_close))
+
+blocked_it : {before after : List Exchange} {file : ℕ} → Subscribes stop_signals before after (Ok file) → Counts 0 0 before → Counts 0 0 after
+blocked_it (_, (opening, _), (blocking, _)) counted =
+    appends_quiet "rt_sigprocmask_block" blocking refl refl (appends_quiet "signalfd4" opening refl refl counted)
+
+blocking : {before now : List Exchange} → IsSubscribing stop_signals before now → count counts.opens now ≡ count counts.opens before
+blocking (has_opened it) = appends "signalfd4" it refl
+blocking (has_asked _ _ (_, (opening, _), (asking, _))) = appends "rt_sigprocmask_block" asking refl ∙ appends "signalfd4" opening refl
+blocking (has_backed_out _ (_, _, (_, (opening, _), (asking, _)), shutting)) =
+    appends "close" shutting refl ∙ appends "rt_sigprocmask_block" asking refl ∙ appends "signalfd4" opening refl
+
+prepared : {listener epoll : ℕ} (calls : List Exchange) → Prepared listener epoll calls → Counts 0 0 calls
+prepared _ (before, it, (_, _, middle, opening, call, is, blocked, o, _, w, _)) = subst (Counts 0 0) is
+    (joined_counts middle [ opening, call ] (blocked_it blocked (watching_it before it))
+      (joined_counts [ opening ] [ call ] (quiet "signalfd4" opening o refl refl) (quiet "epoll_ctl_add" call w refl refl)))
+
+preparing : (calls : List Exchange) → Preparing calls → count counts.opens calls ≡ 0
+preparing _ (opens call o) = (quiet "socket" call o refl refl).0
+preparing _ (reuses _ a b o _ r) = (joined_counts [ a ] [ b ] (quiet "socket" a o refl refl) (quiet "setsockopt_reuseaddr" b r refl refl)).0
+preparing _ (binds _ a b c o _ r _ i) =
+    (joined_counts [ a ] [ b, c ] (quiet "socket" a o refl refl)
+      (joined_counts [ b ] [ c ] (quiet "setsockopt_reuseaddr" b r refl refl) (quiet "bind" c i refl refl))).0
+preparing _ (listens _ before call it l) = (joined_counts before [ call ] (bound before it) (quiet "listen" call l refl refl)).0
+preparing _ (creates _ before call it e) = (joined_counts before [ call ] (listening before it) (quiet "epoll_create1" call e refl refl)).0
+preparing _ (watches _ _ before create call it e _ w) =
+    (joined_counts before [ create, call ] (listening before it)
+      (joined_counts [ create ] [ call ] (quiet "epoll_create1" create e refl refl) (quiet "epoll_ctl_add" call w refl refl))).0
+preparing _ (subscribing _ _ before now it (blocks _ under)) = blocking under ∙ (watching_it before it).0
+preparing _ (subscribing _ _ before _ it (asks _ middle call blocked o)) =
+    (joined_counts middle [ call ] (blocked_it blocked (watching_it before it)) (quiet "signalfd4" call o refl refl)).0
+preparing _ (subscribing _ _ before _ it (registers _ _ middle opening call blocked o _ w)) =
+    (joined_counts middle [ opening, call ] (blocked_it blocked (watching_it before it))
+      (joined_counts [ opening ] [ call ] (quiet "signalfd4" opening o refl refl) (quiet "epoll_ctl_add" call w refl refl))).0
+
+-- ---- 全体
+
+quiet_after : {n : ℕ} (before : List Exchange) (call : Exchange) → Leaves n before → Counts 0 0 [ call ] → Leaves n (before ++ [ call ])
+quiet_after before call it (o, c) =
+    omega only (count_append counts.opens before [ call ], count_append counts.closes before [ call ], it, o, c)
+
+pub open_at_rest : {listener epoll : ℕ} {owed : List Bool} {door : Door} (records : List (List Exchange)) (calls : List Exchange)
+    → Between listener epoll records owed door calls → Leaves (taken records) calls
+open_at_rest _ _ (ready calls it) = let (o, c) = prepared calls it in omega only (o, c, none_taken slots)
+open_at_rest _ _ (waited records _ _ _ _ _ before call it _ _ _ _ (is, _) _ _) =
+    quiet_after before call (open_at_rest records before it) (quiet "epoll_wait" call is refl refl)
+open_at_rest _ _ (no_connection records _ _ before call it _ accepts is) =
+    quiet_after before call (open_at_rest records before it) (an_accept call (negsuc 10) accepts is)
+open_at_rest _ _ (not_accepted records _ _ before call it _ accepts (error, is)) =
+    quiet_after before call (open_at_rest records before it) (an_accept call (negsuc error) accepts is)
+open_at_rest _ _ (shuts records _ before call it is) = quiet_after before call (open_at_rest records before it) (quiet "shutdown" call is refl refl)
+open_at_rest _ _ (turn number records _ _ before now left few it _ _ _ _ turned) =
+    let old = get_or records number [] in
+    omega only (count_append counts.opens before now, count_append counts.closes before now,
+      count_append counts.opens old now, count_append counts.closes old now,
+      open_at_rest records before it, resting old (all_wait records before it number few), a_turn (old ++ now) left turned,
+      taken-set records number left (omega only (few, always_32 records before it)))
+
+pub at_most_33 : (calls : List Exchange) → Serving calls → count counts.opens calls ≤ count counts.closes calls + 33
+at_most_33 calls (inl it) = omega only (preparing calls it)
+at_most_33 calls (inr (_, _, records, _, _, inl it)) =
+    let same = open_at_rest records calls it in
+    let others = taken-others records 0 (omega only (always_32 records calls it)) in
+    omega only (same, others, is_taken-small (get_or records 0 []), always_32 records calls it)
+at_most_33 calls (inr (_, _, records, _, _, inr (number, before, now, is, few, it, _, _, rest))) =
+    let old = get_or records number [] in
+    let size = always_32 records before it in
+    let same = open_at_rest records before it in
+    let others = taken-others records number (omega only (few, size)) in
+    let its_own = resting old (all_wait records before it number few) in
+    let (_, high) = underway (old ++ now) rest in
+    let bo = count_append counts.opens before now in
+    let bc = count_append counts.closes before now in
+    let oo = count_append counts.opens old now in
+    let oc = count_append counts.closes old now in
+    subst (λ calls. count counts.opens calls ≤ count counts.closes calls + 33) is
+      (omega only (bo, bc, oo, oc, same, its_own, high, others, size))
+
+-- ---- 終わり方
+
+-- 頼まれて終わるとき、受け付けた接続も、開いた file も、残さず閉じてある
+pub leaves_nothing : (calls : List Exchange) → IsDone calls → Balanced calls
+leaves_nothing calls (_, _, records, _, it, all_free) =
+    omega only (open_at_rest records calls it, nothing records λ number few. all_free number (omega only (few, always_32 records calls it)))
+  where
+    nothing : (records : List (List Exchange)) → ((number : ℕ) → number < length records → get_or records number [] ≡ []) → taken records ≡ 0
+    nothing [] _ = refl
+    nothing (it ∷ rest) all_free = omega only (ap is_taken (all_free 0 omega), nothing rest λ number few. all_free (suc number) (omega only few))
+
+-- 待ち受けをやめるのは、signal の知らせがあったときだけである
+abbrev pub WasAsked : List Exchange → Type 0
+WasAsked calls =
+    (before : List Exchange) × (wait : Exchange) × (after : List Exchange) × (before ++ (wait ∷ after) ≡ calls) × Reports wait stop_mark
+
+onward : {before : List Exchange} (more : List Exchange) → WasAsked before → WasAsked (before ++ more)
+onward more (first, wait, after, is, reports) = (first, wait, after ++ more, sym (append_assoc first (wait ∷ after) more) ∙ ap (◌++ more) is, reports)
+
+pub only_when_asked : {listener epoll : ℕ} {owed : List Bool} (door : Door) (records : List (List Exchange)) (calls : List Exchange)
+    → Between listener epoll records owed door calls → is_called door || is_shut door ≡ true → WasAsked calls
+only_when_asked _ _ _ (ready _ _) never = absurd (cc only never)
+only_when_asked _ _ _ (waited records _ _ door next _ before call it _ _ _ _ _ _ wakes) is =
+    go (λ was. onward [ call ] (only_when_asked door records before it (ap (λ door. is_called door || is_shut door) was))) door refl wakes
+  where
+    asked_now : ((next ≡ called) × Reports call stop_mark) → WasAsked (before ++ [ call ])
+    asked_now (_, reports) = (before, call, [], refl, reports)
+    not_so : {other : Door} → next ≡ other → is_called other || is_shut other ≡ false → ⊥
+    not_so same never = absurd (cc only (sym (ap (λ door. is_called door || is_shut door) same) ∙ is, never))
+    go : (door ≡ shut → WasAsked (before ++ [ call ])) → (it : Door) → door ≡ it → Wakes it call next → WasAsked (before ++ [ call ])
+    go still shut was _ = still was
+    go _ quiet_door _ (inl it) = asked_now it
+    go _ quiet_door _ (inr (_, inl same)) = absurd (not_so same refl)
+    go _ quiet_door _ (inr (_, inr (same, _))) = absurd (not_so same refl)
+    go _ due _ (inl it) = asked_now it
+    go _ due _ (inr (_, same)) = absurd (not_so same refl)
+    go _ overdue _ (inl it) = asked_now it
+    go _ overdue _ (inr (_, same)) = absurd (not_so same refl)
+    go _ refused _ (inl it) = asked_now it
+    go _ refused _ (inr (_, same)) = absurd (not_so same refl)
+    go _ called _ (inl it) = asked_now it
+    go _ called _ (inr (_, same)) = absurd (not_so same refl)
+only_when_asked _ _ _ (no_connection _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+only_when_asked _ _ _ (not_accepted _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+only_when_asked _ _ _ (shuts records _ before call it _) _ = onward [ call ] (only_when_asked called records before it refl)
+only_when_asked door _ _ (turn _ records _ _ before now _ _ it _ _ _ _ _) is = onward now (only_when_asked door records before it is)
+
+-- 正常に終わったのなら、頼まれたからである
+pub exits_when_asked : (calls : List Exchange) → Exits 0 calls → WasAsked calls
+exits_when_asked _ (inl (never, _)) = absurd (cc only never)
+exits_when_asked calls (inr (_, (_, _, records, _, it, _))) = only_when_asked shut records calls it refl

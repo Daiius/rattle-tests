@@ -1,0 +1,160 @@
+-- **接続 1 本との会話の約束。** 下から読むとよい。
+--   Talk       会話の全体。受信、file、送信の順に並ぶ
+--   Receiving  リクエストの受信
+--   Answers    返してよい応答
+--   Writing    応答の送信
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
+from Rattle.clock.specs use AsksClock, is_late, seconds
+from Rattle.files.specs use Fetched, Fetching
+from Rattle.std.specs.System.Io use Exchange, Transfers, bytes_in, count_of, is_counted
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- 時計を読むのは多くて 1 回。
+abbrev pub AtMostOneClock : List Exchange → Type 0
+AtMostOneClock [] = Unit {0}
+AtMostOneClock [ call ] = AsksClock call
+AtMostOneClock _ = ⊥
+
+abbrev pub time_of : List Exchange → Option ℕ
+time_of [ call ] = seconds call
+time_of _ = none
+
+-- 必要な分（`Pages` の `is_ready`）か、上限まで読んだ。
+abbrev pub IsReady : (input : List ℕ) → Type 0
+IsReady input = (is_ready input ≡ true) ⊎ (length input ≡ 4096)
+
+-- 時計と read の繰り返し。`calls` がその全部で、`reads` は read だけを抜き出したもの。
+-- read するのは、まだ足りず、しかも直前に読んだ時計で時間内だったときだけ。
+pub data InTime (client : ℕ) (started : Option ℕ) : (calls reads : List Exchange) → Type 0 where
+  not_yet : InTime client started [] []
+  one_more : (calls reads : List Exchange) (clock read : Exchange)
+      → InTime client started calls reads
+      → is_ready (bytes_in client reads) ≡ false
+      → AsksClock clock
+      → is_late started (seconds clock) ≡ false
+      → InTime client started (calls ++ [ clock, read ]) (reads ++ [ read ])
+  -- 時間内だと確かめただけで、まだ読まない
+  only_looked : (calls reads : List Exchange) (clock : Exchange)
+      → InTime client started calls reads
+      → AsksClock clock
+      → is_late started (seconds clock) ≡ false
+      → InTime client started (calls ++ [ clock ]) reads
+
+-- リクエストの受信。`input` は、この中で読んだもの全部である。
+pub record Receiving (client : ℕ) (calls : List Exchange) (input : List ℕ) : Type 0 where
+  pub first : List Exchange      -- 始めた時刻
+  pub pairs : List Exchange      -- 時計と read の繰り返し
+  pub last : List Exchange       -- そのあと read をせずに、時計だけを読んだとき
+  pub reads : List Exchange
+  pub in_order : first ++ (pairs ++ last) ≡ calls
+  pub first_clock : AtMostOneClock first
+  pub last_clock : AtMostOneClock last
+  pub in_time : InTime client (time_of first) pairs reads
+  pub reading : Transfers client client reads input []
+  -- 読むのは 4096 バイトまで
+  pub at_most : length input ≤ 4096
+
+-- 最後に読んだ時計で、時間切れと分かったか。
+abbrev pub ran_out : (first last : List Exchange) → Bool
+ran_out first [ call ] = is_late (time_of first) (seconds call)
+ran_out _ _ = false
+
+abbrev pub timed_out : {client : ℕ} {calls : List Exchange} {input : List ℕ} → Receiving client calls input → Bool
+timed_out it = ran_out it.first it.last
+
+-- 時計と write の繰り返し。`calls` がその全部で、`writes` は write だけを抜き出したもの。
+-- write するのは、直前に読んだ時計で時間内だったときだけ。
+pub data SentInTime (started : Option ℕ) : (calls writes : List Exchange) → Type 0 where
+  not_sent : SentInTime started [] []
+  sent_more : (calls writes : List Exchange) (clock write : Exchange)
+      → SentInTime started calls writes
+      → AsksClock clock
+      → is_late started (seconds clock) ≡ false
+      → SentInTime started (calls ++ [ clock, write ]) (writes ++ [ write ])
+  only_checked : (calls writes : List Exchange) (clock : Exchange)
+      → SentInTime started calls writes
+      → AsksClock clock
+      → is_late started (seconds clock) ≡ false
+      → SentInTime started (calls ++ [ clock ]) writes
+
+-- 応答の送信。`written` は、この中で書いたもの全部である。時計は受信とは別に、送信の始めから計り直す。
+pub record Writing (client : ℕ) (calls : List Exchange) (written : List ℕ) : Type 0 where
+  pub first : List Exchange      -- 始めた時刻
+  pub pairs : List Exchange      -- 時計と write の繰り返し
+  pub last : List Exchange       -- そのあと write をせずに、時計だけを読んだとき
+  pub writes : List Exchange
+  pub in_order : first ++ (pairs ++ last) ≡ calls
+  pub first_clock : AtMostOneClock first
+  pub last_clock : AtMostOneClock last
+  pub in_time : SentInTime (time_of first) pairs writes
+  pub writing : Transfers client client writes [] written
+
+-- 送信が時間切れになったか。
+abbrev pub cut_off : {client : ℕ} {calls : List Exchange} {written : List ℕ} → Writing client calls written → Bool
+cut_off it = ran_out it.first it.last
+
+-- 受信のあとに開く file。リクエストがそろって、しかも file を求めているときだけ開く。
+pub data Progress (late : Bool) (input : List ℕ) : (files : List Exchange) → Type 0 where
+  no_files : Progress late input []
+  looking : (name : List ℕ) (with_body : Bool) (files : List Exchange)
+      → late ≡ false
+      → IsReady input
+      → wanted input ≡ some (name, with_body)
+      → Fetching name files
+      → Progress late input files
+
+-- 返してよい応答は、次の 3 通りだけ。
+-- `stays` は、応答のあとも同じ接続で次のリクエストを待つか。待たないなら、応答の中で `Connection: close` と伝えている。
+-- 待ってよいのは、ちょうど 1 リクエスト分だけ届いていて、client も続けてよいと言っているときだけ（`Pages` の `persists`）
+pub data Answers (stays late : Bool) (input : List ℕ) : (files : List Exchange) (response : List ℕ) → Type 0 where
+  -- 時間切れ
+  timeout : stays ≡ false → late ≡ true → Answers stays late input [] request_timeout
+  -- file に関係ないもの。読んだ入力だけで決まる
+  fixed : (stays ≡ true → persists input ≡ true) → late ≡ false → IsReady input → wanted input ≡ none
+      → Answers stays late input [] (respond stays input)
+  -- file の中身は、この接続のために、今そこで読んだもの
+  from_file : (name : List ℕ) (with_body : Bool) (files : List Exchange) (found : Option (List ℕ))
+      → (stays ≡ true → persists input ≡ true)
+      → late ≡ false
+      → IsReady input
+      → wanted input ≡ some (name, with_body)
+      → Fetched name files found
+      → Answers stays late input files (file_response stays input name with_body found)
+
+-- `client` から読み、要るなら file を 1 つ読み、`client` へ書いた。ほかの呼び出しは混ざらない。
+-- `written` はこの中で client へ書いたもの全部である。
+pub record Talk (stays : Bool) (client : ℕ) (calls : List Exchange) (input written : List ℕ) : Type 0 where
+  pub receiving : List Exchange
+  pub files : List Exchange
+  pub sending : List Exchange
+  pub in_order : receiving ++ (files ++ sending) ≡ calls
+  pub received : Receiving client receiving input
+  pub progress : Progress (timed_out received) input files
+  pub sent : Writing client sending written
+  -- まだ何も書いていないか、書いたものは正しい応答の先頭部分
+  pub is_response :
+      ((sending ≡ []) × (written ≡ []))
+      ⊎ ((response : List ℕ) × Answers stays (timed_out received) input files response
+        × (rest : List ℕ) × (written ++ rest ≡ response))
+
+-- 最後の呼び出しが read か write で、失敗したか、1 バイトも進まなかった（切断や timeout など）。
+-- 時計を読んだだけでは当てはまらない。
+abbrev pub Stopped : (client : ℕ) → List Exchange → Type 0
+Stopped client calls =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls)
+    × (is_counted client client last ≡ true) × (count_of last ≡ 0)
+
+-- 会話を終えてよいのは、応答を最後まで書いたときか、読み書きが進めなくなったときか、送信が時間切れになったときだけ。
+-- file が読めないことは、黙って閉じてよい理由にならない。
+abbrev pub IsOver : {stays : Bool} {client : ℕ} {calls : List Exchange} {input written : List ℕ} → Talk stays client calls input written → Type 0
+IsOver {stays} {client} {calls} {input} {written} it =
+    Answers stays (timed_out it.received) input it.files written
+    ⊎ ((Stopped client it.receiving × (it.files ≡ []) × (it.sending ≡ []))
+      ⊎ (Stopped client it.sending ⊎ (cut_off it.sent ≡ true)))

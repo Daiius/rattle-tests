@@ -1,0 +1,143 @@
+-- 前から順に見た結論（`body_length`）が、名前ごとに集めて見た結論（`Grammar` の条件）と一致すること。
+
+from Prim.Native.Nat use ℕ
+from Rattle.request.specs.Fields use content_length, declared, is_host, one_host, values
+from Rattle.request.specs.Headers use Header, same_name
+from Rattle.request.specs.Parse use body_length, conclude, set_length
+from Rattle.request.specs.Text use text
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub is_empty : List (List ℕ) → Bool
+is_empty [] = true
+is_empty _ = false
+
+-- 3 つの名前の値をそれぞれ集めたときの結論
+abbrev pub check : (hosts codings lengths : List (List ℕ)) → Option ℕ
+check hosts codings lengths = cond (one_host hosts && is_empty codings) (declared lengths) none
+
+-- 途中の状態と、それまでに見た値の対応
+data HostIs : Bool → List (List ℕ) → Type 0 where
+  unseen : HostIs false []
+  seen : (value : List ℕ) → is_host value ≡ true → HostIs true [ value ]
+
+data LengthIs : Option ℕ → List (List ℕ) → Type 0 where
+  undeclared : LengthIs none []
+  given : (value : List ℕ) (n : ℕ) → content_length value ≡ some n → LengthIs (some n) [ value ]
+
+-- この先の値が何であっても、そこまでの値に足して見た結論は同じになる
+abbrev Agrees : (verdict : Bool → Option ℕ → Option ℕ) (hosts codings lengths : List (List ℕ)) → Type 0
+Agrees verdict hosts codings lengths =
+    (host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
+    → HostIs host old_hosts → LengthIs length old_lengths
+    → verdict host length ≡ check (old_hosts ++ hosts) codings (old_lengths ++ lengths)
+
+refuse_hosts : (hosts codings lengths : List (List ℕ)) → one_host hosts ≡ false → none ≡ check hosts codings lengths
+refuse_hosts hosts codings lengths bad = sym (ap (λ it. cond (it && is_empty codings) (declared lengths) none) bad)
+
+refuse_coding : (hosts : List (List ℕ)) (value : List ℕ) (rest lengths : List (List ℕ)) → none ≡ check hosts (value ∷ rest) lengths
+refuse_coding hosts value rest lengths = go (one_host hosts)
+  where
+    go : (it : Bool) → none ≡ cond (it && false) (declared lengths) none
+    go true = refl
+    go false = refl
+
+refuse_lengths : (hosts codings lengths : List (List ℕ)) → declared lengths ≡ none → none ≡ check hosts codings lengths
+refuse_lengths hosts codings lengths bad = go (one_host hosts && is_empty codings) ∙ ap (λ it. cond (one_host hosts && is_empty codings) it none) (sym bad)
+  where
+    go : (it : Bool) → ◌≡◌ {A = Option ℕ} none (cond it none none)
+    go true = refl
+    go false = refl
+
+bad_host : (value : List ℕ) (rest : List (List ℕ)) → is_host value ≡ false → one_host (value ∷ rest) ≡ false
+bad_host value [] bad = bad
+bad_host value (_ ∷ _) _ = refl
+
+bad_length : (value : List ℕ) (rest : List (List ℕ)) → content_length value ≡ none → declared (value ∷ rest) ≡ none
+bad_length value [] bad = bad
+bad_length value (_ ∷ _) _ = refl
+
+abbrev next : (verdict : Bool → Option ℕ → Option ℕ) → Option (Bool × Option ℕ) → Option ℕ
+next verdict (some (host, length)) = verdict host length
+next _ none = none
+
+mod _ (verdict : Bool → Option ℕ → Option ℕ) (hosts codings lengths : List (List ℕ))
+    (agrees : Agrees verdict hosts codings lengths) (value : List ℕ) where
+
+  -- `Content-Length` の行
+  length_row : (host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
+      → HostIs host old_hosts → LengthIs length old_lengths
+      → (read : Option ℕ) → content_length value ≡ read
+      → next verdict (set_length host length read) ≡ check (old_hosts ++ hosts) codings (old_lengths ++ value ∷ lengths)
+  length_row host _ old_hosts _ is_host undeclared (some n) is = agrees host (some n) old_hosts [ value ] is_host (given value n is)
+  length_row host _ old_hosts _ _ undeclared none is = refuse_lengths (old_hosts ++ hosts) codings (value ∷ lengths) (bad_length value lengths is)
+  length_row host _ old_hosts _ _ (given old n _) (some _) _ = refuse_lengths (old_hosts ++ hosts) codings (old ∷ value ∷ lengths) refl
+  length_row host _ old_hosts _ _ (given old n _) none _ = refuse_lengths (old_hosts ++ hosts) codings (old ∷ value ∷ lengths) refl
+
+  -- `Host` かどうかは済んだあと
+  later_rows : (coding is_length host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
+      → HostIs host old_hosts → LengthIs length old_lengths
+      → next verdict (cond coding none (cond is_length (set_length host length (content_length value)) (some (host, length))))
+        ≡ check (old_hosts ++ hosts) (cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths)
+  later_rows true is_length _ _ old_hosts old_lengths _ _ =
+      refuse_coding (old_hosts ++ hosts) value codings (old_lengths ++ cond is_length (value ∷ lengths) lengths)
+  later_rows false true host length old_hosts old_lengths is_host is_length =
+      length_row host length old_hosts old_lengths is_host is_length (content_length value) refl
+  later_rows false false host length old_hosts old_lengths is_host is_length =
+      agrees host length old_hosts old_lengths is_host is_length
+
+-- 1 行分。3 つの名前との比較の結果（`host_line`、`coding`、`is_length`）は、どんな組み合わせでもよい
+one_row : (verdict : Bool → Option ℕ → Option ℕ) (hosts codings lengths : List (List ℕ))
+    → Agrees verdict hosts codings lengths → (value : List ℕ)
+    → (host_line coding is_length : Bool) (good : Bool) → is_host value ≡ good
+    → (host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
+    → HostIs host old_hosts → LengthIs length old_lengths
+    → next verdict (cond (host_line && (host || not good)) none
+        (cond coding none (cond is_length (set_length (host_line || host) length (content_length value)) (some (host_line || host, length)))))
+      ≡ check (old_hosts ++ cond host_line (value ∷ hosts) hosts) (cond coding (value ∷ codings) codings)
+          (old_lengths ++ cond is_length (value ∷ lengths) lengths)
+one_row verdict hosts codings lengths agrees value false coding is_length _ _ host length old_hosts old_lengths is_host is_len =
+    later_rows verdict hosts codings lengths agrees value coding is_length host length old_hosts old_lengths is_host is_len
+one_row verdict hosts codings lengths agrees value true coding is_length _ _ _ length _ old_lengths (seen old _) _ =
+    refuse_hosts (old ∷ value ∷ hosts) (cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths) refl
+one_row verdict hosts codings lengths agrees value true coding is_length false bad _ length _ old_lengths unseen _ =
+    refuse_hosts (value ∷ hosts) (cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths)
+      (bad_host value hosts bad)
+one_row verdict hosts codings lengths agrees value true coding is_length true good _ length _ old_lengths unseen is_len =
+    later_rows verdict hosts codings lengths agrees value coding is_length true length [ value ] old_lengths (seen value good) is_len
+
+all_rows : (headers : List Header)
+    → Agrees (λ host length. body_length host length headers) (values (text "Host") headers)
+        (values (text "Transfer-Encoding") headers) (values (text "Content-Length") headers)
+all_rows [] _ _ _ _ unseen _ = refl
+all_rows [] _ _ _ _ (seen value good) undeclared = sym (ap (λ it. cond (it && true) (some 0) none) good)
+all_rows [] _ _ _ _ (seen value good) (given old n is) =
+    sym (ap (λ it. cond (it && true) (content_length old) none) good ∙ is)
+all_rows ((name, value) ∷ rest) host length old_hosts old_lengths is_host_now is_length_now =
+    as_next _ ∙ one_row (λ host length. body_length host length rest)
+      (values (text "Host") rest) (values (text "Transfer-Encoding") rest) (values (text "Content-Length") rest)
+      (all_rows rest) value
+      (same_name name (text "Host")) (same_name name (text "Transfer-Encoding")) (same_name name (text "Content-Length"))
+      (is_host value) refl host length old_hosts old_lengths is_host_now is_length_now
+  where
+    as_next : (taken : Option (Bool × Option ℕ))
+        → elim taken [ some (host, length) ↦ body_length host length rest | none ↦ none ]
+          ≡ next (λ host length. body_length host length rest) taken
+    as_next taken = refl
+
+pub same_verdict : (headers : List Header) → body_length false none headers
+    ≡ check (values (text "Host") headers) (values (text "Transfer-Encoding") headers) (values (text "Content-Length") headers)
+same_verdict headers = all_rows headers false none [] [] unseen undeclared
+
+-- 結論が出たなら、3 つの条件が全部成り立つ
+pub accepted : (hosts codings lengths : List (List ℕ)) (n : ℕ) → check hosts codings lengths ≡ some n
+    → (one_host hosts ≡ true) × (codings ≡ []) × (declared lengths ≡ some n)
+accepted hosts codings lengths n is = go (one_host hosts) codings is
+  where
+    go : (host : Bool) (codings : List (List ℕ)) → cond (host && is_empty codings) (declared lengths) none ≡ some n
+        → (host ≡ true) × (codings ≡ []) × (declared lengths ≡ some n)
+    go true [] is = (refl, refl, is)
+    go true (_ ∷ _) is = absurd (cc only is)
+    go false _ is = absurd (cc only is)

@@ -1,0 +1,111 @@
+-- 読み書きの記録を、accept から close までの 1 回分に組み立てる補題。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from Rattle.talk.specs.Lemmas.Moves use joins, nothing, only_read
+from Rattle.listener.specs use
+    Accepts, Between, Closes, Closing, Finished, IsOver, Limited, Limiting, LimitsReceiving, LimitsSending,
+    MayClose, Receiving, Serving, Succeeded, Talk, Talked, Talking, Underway, Visit, accepting, after_one, not_yet,
+    closed, limiting, ready, visiting
+from Rattle.std.specs.System.Io use Exchange
+from RattleIntegers.Integer use pos
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 接続の合間のあとに、`now` だけが途中である。
+abbrev pub during : {listener : ℕ} {before after : List Exchange} (now : List Exchange)
+    → before ++ now ≡ after
+    → Between listener before
+    → Underway listener now
+    → Serving after
+during {listener} {before} now next between it = inr (listener, inr (before, now, next, between, it))
+
+abbrev pub nothing_yet : {client : ℕ} → Receiving client [] []
+nothing_yet = record {
+  first = []; pairs = []; last = []; reads = []; in_order = refl; first_clock = tt; last_clock = tt;
+  in_time = not_yet; reading = nothing; at_most = omega;
+}
+
+-- まだ会話していない接続。
+abbrev pub without_talk : {listener client : ℕ} (accept receiving sending : Exchange)
+    → Accepts listener accept
+    → accept.result ≡ pos client
+    → LimitsReceiving client receiving
+    → LimitsSending client sending
+    → Visit listener client [ accept, receiving, sending ]
+without_talk accept receiving sending accepts is_client first second = record {
+  accept = accept; receiving = receiving; sending = sending; talk = []; in_order = refl;
+  accepts = accepts; is_client = is_client; limits_receiving = first; limits_sending = second;
+  is_limited = inl refl; input = []; written = []; talks = only_read nothing_yet;
+}
+
+-- 受け付けてから、閉じてよくなったところまで。
+abbrev pub Visited : (listener client : ℕ) (before after : List Exchange) → Type 0
+Visited listener client before after =
+    (visit : List Exchange) × (before ++ visit ≡ after)
+    × (it : Visit listener client visit) × MayClose it
+
+mod _ {listener client : ℕ} {before accepted : List Exchange} (between : Between listener before)
+    (accept : Exchange) (accepts : Accepts listener accept) (is_client : accept.result ≡ pos client)
+    (first : before ++ [ accept ] ≡ accepted) where
+  pub while_limiting : (after : List Exchange) → Limiting client accepted after → Serving after
+  while_limiting _ (inl (receiving, next, limits)) =
+      during [ accept, receiving ] (joins [ accept ] [ receiving ] first next) between
+        (limiting client accept receiving accepts is_client limits)
+  while_limiting _ (inr (receiving, sending, next, limits, limits_too)) =
+      during [ accept, receiving, sending ] (joins [ accept ] [ receiving, sending ] first next) between
+        (visiting client _ (without_talk accept receiving sending accepts is_client limits limits_too))
+
+  mod _ {limited : List Exchange} (both : Limited true client accepted limited) where
+    abbrev with_talk : {talk : List Exchange} {input written : List ℕ}
+        → Talk false client talk input written
+        → Visit listener client (accept ∷ both.0 ∷ both.1 ∷ talk)
+    with_talk {talk} {input} {written} it = record {
+      accept = accept; receiving = both.0; sending = both.1; talk = talk; in_order = refl;
+      accepts = accepts; is_client = is_client; limits_receiving = both.3; limits_sending = both.4;
+      is_limited = inr both.5; input = input; written = written; talks = it;
+    }
+
+    reaches : (talk after : List Exchange) → limited ++ talk ≡ after
+        → before ++ (accept ∷ both.0 ∷ both.1 ∷ talk) ≡ after
+    reaches talk _ next =
+        joins [ accept, both.0, both.1 ] talk (joins [ accept ] [ both.0, both.1 ] first both.2) next
+
+    pub while_talking : (after : List Exchange) → Talking client limited after → Serving after
+    while_talking after (talk, input, written, next, it) =
+        during (accept ∷ both.0 ∷ both.1 ∷ talk) (reaches talk after next) between
+          (visiting client _ (with_talk it))
+
+    pub has_talked : {after : List Exchange} → Talked client limited after → Visited listener client before after
+    has_talked {after} (talk, input, written, next, it, over) =
+        (accept ∷ both.0 ∷ both.1 ∷ talk, reaches talk after next, with_talk it, inl over)
+
+  pub not_limited : {limited : List Exchange}
+      → Limited false client accepted limited
+      → Visited listener client before limited
+  not_limited (receiving, sending, next, limits, limits_too, refused) =
+      ([ accept, receiving, sending ], joins [ accept ] [ receiving, sending ] first next,
+        without_talk accept receiving sending accepts is_client limits limits_too, inr refused)
+
+  -- timeout が付いて会話したか、付かずにそのまま来たか。どちらでも、あとは閉じるだけ。
+  pub ended : (passed : Bool) {limited after : List Exchange}
+      → Limited passed client accepted limited
+      → (passed ≡ true × (talked : List Exchange) × (after ≡ talked) × Talked client limited talked)
+        ⊎ (passed ≡ false × (after ≡ limited))
+      → Visited listener client before after
+  ended _ how (inl (limits, talked, same, it)) =
+      subst (Visited listener client before) (sym same)
+        (has_talked (subst (λ passed. Limited passed client accepted _) limits how) it)
+  ended _ how (inr (limits, same)) =
+      subst (Visited listener client before) (sym same)
+        (not_limited (subst (λ passed. Limited passed client accepted _) limits how))
+
+pub has_closed : {listener client : ℕ} {before visited after : List Exchange}
+    → Between listener before
+    → Visited listener client before visited
+    → Closing client visited after
+    → Between listener after
+has_closed {listener} {client} {before} between (visit, first, it, why) (close, next, closes) =
+    subst (Between listener) (joins visit [ close ] first next)
+      (after_one before (visit ++ [ close ]) between (closed client visit close it why closes))

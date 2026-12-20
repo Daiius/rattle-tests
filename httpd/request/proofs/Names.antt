@@ -1,0 +1,48 @@
+-- 名前を 1 文字ずつ比べるループのための補題。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Names ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.request.specs.Headers use lower, same_name
+from native.Bool use eqb
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub other_length : (a b : List ℕ) → length a ≢ length b → same_name a b ≡ false
+other_length [] [] differs = absurd (differs refl)
+other_length [] (_ ∷ _) _ = refl
+other_length (_ ∷ _) [] _ = refl
+other_length (x ∷ a) (y ∷ b) differs = go (eqb (lower x) (lower y)) (other_length a b λ same. differs (ap suc same))
+  where
+    go : (it : Bool) → same_name a b ≡ false → it && same_name a b ≡ false
+    go true is = is
+    go false _ = refl
+
+-- 次の 1 文字どうしの比較と、その後ろの比較に分ける。
+opened : (a b : List ℕ) (i x y : ℕ) → get_elem? a i ≡ some x → get_elem? b i ≡ some y
+    → same_name (drop i a) (drop i b) ≡ eqb (lower x) (lower y) && same_name (drop (i + 1) a) (drop (i + 1) b)
+opened a b i x y in_a in_b = λ k. same_name (drop_next a i in_a k) (drop_next b i in_b k)
+
+pub other_letter : (a b : List ℕ) (i x y : ℕ) → get_elem? a i ≡ some x → get_elem? b i ≡ some y
+    → lower x ≢ lower y → same_name (drop i a) (drop i b) ≡ false
+other_letter a b i x y in_a in_b differs =
+    opened a b i x y in_a in_b
+    ∙ ap (λ it. it && same_name (drop (i + 1) a) (drop (i + 1) b)) (is_false (lower x) (lower y) differs)
+  where
+    is_false : (m n : ℕ) → m ≢ n → eqb m n ≡ false
+    is_false m n differs = grind
+
+pub same_letter : (a b : List ℕ) (i x y : ℕ) → get_elem? a i ≡ some x → get_elem? b i ≡ some y
+    → lower x ≡ lower y → same_name (drop i a) (drop i b) ≡ same_name (drop (i + 1) a) (drop (i + 1) b)
+same_letter a b i x y in_a in_b same =
+    opened a b i x y in_a in_b
+    ∙ ap (λ it. it && same_name (drop (i + 1) a) (drop (i + 1) b)) (is_true (lower x) (lower y) same)
+  where
+    is_true : (m n : ℕ) → m ≡ n → eqb m n ≡ true
+    is_true m n same = grind

@@ -1,0 +1,55 @@
+-- file の中身から、応答の byte 列を作る。
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌
+from Prim.Native.String use String
+from Rattle.core.specs.Sequences.Search use ends_with
+from Rattle.request.specs.Text use line, new_line, text
+from native.Bool use eqb, ltb
+from native.List use drop, length
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- 読める大きさの上限。ちょうどこの長さか、それより長い file は配信しない
+abbrev pub largest : ℕ
+largest = 65536
+
+-- 拡張子で決める。知らないものは、ブラウザが実行も表示もしない種類にする
+abbrev pub kind_of : (name : List ℕ) → List ℕ
+kind_of name =
+    cond (ends_with eqb name (text ".html")) (text "text/html; charset=utf-8")
+      (cond (ends_with eqb name (text ".css")) (text "text/css; charset=utf-8")
+        (cond (ends_with eqb name (text ".js")) (text "text/javascript; charset=utf-8")
+          (cond (ends_with eqb name (text ".txt")) (text "text/plain; charset=utf-8")
+            (cond (ends_with eqb name (text ".svg")) (text "image/svg+xml")
+              (cond (ends_with eqb name (text ".png")) (text "image/png")
+                (text "application/octet-stream"))))))
+
+-- 10 進 5 桁から、先頭の余分な 0 を落としたもの。100000 未満の数に使う
+abbrev pub decimal : ℕ → List ℕ
+decimal n =
+    drop (cond (ltb n 10) 4 (cond (ltb n 100) 3 (cond (ltb n 1000) 2 (cond (ltb n 10000) 1 0))))
+      [ 48 + n / 10000, 48 + n / 1000 % 10, 48 + n / 100 % 10, 48 + n / 10 % 10, 48 + n % 10 ]
+
+abbrev pub before_kind : List ℕ
+before_kind = line "HTTP/1.1 200 OK" ++ text "Content-Type: "
+
+abbrev pub before_size : List ℕ
+before_size = new_line ++ text "Content-Length: "
+
+-- 応答のあとに接続を閉じるなら、そう伝える。HTTP/1.1 では、書かなければ「続ける」の意味になる（RFC 9112）
+abbrev pub unless_staying : (stays : Bool) → List ℕ
+unless_staying stays = cond stays [] (line "Connection: close")
+
+abbrev pub after_size : (stays : Bool) → List ℕ
+after_size stays =
+    new_line
+    ++ unless_staying stays
+    ++ line "Cache-Control: no-store"
+    ++ line "X-Content-Type-Options: nosniff"
+    ++ line "Content-Security-Policy: default-src 'self'"
+    ++ new_line
+
+-- `Content-Length` は、実際に読んだ中身の長さそのもの。`with_body` が false なら HEAD 用
+abbrev pub file_page : (name contents : List ℕ) (with_body stays : Bool) → List ℕ
+file_page name contents with_body stays =
+    before_kind ++ (kind_of name ++ (before_size ++ (decimal (length contents) ++ (after_size stays ++ cond with_body contents []))))

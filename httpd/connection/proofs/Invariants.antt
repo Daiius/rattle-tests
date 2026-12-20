@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.connection.crate.given use impl-Connection-drive-given
+from Rattle.connection.specs use After, GoesOn, Sane
+from std.Bool use true
+from std.Path use ◌≡◌
+
+-- 1 歩ごとに、変数は会話の記録と合っている。まだ読み書きを試さないのは、前から待っているときだけ。
+abbrev pub impl-Connection-drive {𝓁} : impl-Connection-drive-given {𝓁, _}
+impl-Connection-drive = record {
+  loop-step = λ now.
+      (now.self.old.descriptor ≡ now.args.self.old.descriptor) × Sane now.self.old × (now.args.ready ≡ true → now.may_try ≡ true)
+      × After (GoesOn now.args.ready now.may_try now.args.self.old now.self.old) now.io.old now.io.now;
+}

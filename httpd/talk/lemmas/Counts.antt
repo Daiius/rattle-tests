@@ -1,0 +1,268 @@
+-- file descriptor を増やす呼び出しと、閉じる呼び出しの数え上げ。会話の中で開いた file は、会話の終わりには必ず閉じてある。
+
+from Prim.Native.Nat use Ordering, ℕ, ◌+◌, ◌≤◌
+from Prim.Native.String use String, compare
+from Rattle.clock.specs use AsksClock
+from Rattle.files.specs use Fetched, Fetching, Opened, done, no_file, opening, reading
+from Rattle.files.specs use closed as closed_file
+from Rattle.std.specs.System.Io use Exchange, Transfers, is_counted
+from Rattle.std.specs.System.Linux use request
+from Rattle.talk.specs.Conversation use
+    Answers, AtMostOneClock, InTime, IsOver, Progress, Receiving, SentInTime, Stopped, Talk, Writing, cut_off, fixed, from_file,
+    looking, no_files, not_sent, not_yet, one_more, only_checked, only_looked, ran_out, sent_more, timeout
+from RattleGuarantees.Calls use count, is_named
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextEquality use path_by_compare
+
+abbrev pub is_count : ℤ → Bool
+is_count (pos _) = true
+is_count (negsuc _) = false
+
+-- file descriptor が増える 2 種類の呼び出し。
+abbrev pub is_opening : String → Bool
+is_opening name = is_named "accept4_no_address" name || is_named "openat2" name
+
+-- 成功した accept と openat2 が `opens`、close が `closes`。
+abbrev pub opens : Exchange → Bool
+opens call = is_opening call.request.name && is_count call.result
+
+abbrev pub closes : Exchange → Bool
+closes call = is_named "close" call.request.name
+
+pub count_append : (test : Exchange → Bool) (a b : List Exchange) → count test (a ++ b) ≡ count test a + count test b
+count_append _ [] _ = omega
+count_append test (call ∷ a) b = omega (count_append test a b)
+
+-- 呼び出し 1 回が、`opens` と `closes` にいくつ数えられるか。
+abbrev pub Counts : (opened shut : ℕ) → List Exchange → Type 0
+Counts opened shut calls = (count opens calls ≡ opened) × (count closes calls ≡ shut)
+
+pub joined_counts : {o c p d : ℕ} (a b : List Exchange) → Counts o c a → Counts p d b → Counts (o + p) (c + d) (a ++ b)
+joined_counts a b (ao, ac) (bo, bc) =
+    (omega only (count_append opens a b, ao, bo), omega only (count_append closes a b, ac, bc))
+
+pub by_request : (name : String) (call : Exchange) (wanted : String)
+    → call.request.name ≡ name → is_named wanted call.request.name ≡ is_named wanted name
+by_request _ _ wanted is = ap (is_named wanted) is
+
+-- どちらの名前でもない呼び出し。
+pub neither : (name : String) (call : Exchange) → call.request.name ≡ name
+    → is_opening name ≡ false → is_named "close" name ≡ false
+    → Counts 0 0 [ call ]
+neither name call is no_open no_close =
+    (ap (λ it. cond (it && is_count call.result) 1 0 + 0) (ap is_opening is ∙ no_open),
+      ap (λ it. cond it 1 0 + 0) (by_request name call "close" is ∙ no_close))
+
+pub an_opening : (name : String) (call : Exchange) (answer : ℤ) → call.request.name ≡ name → is_opening name ≡ true
+    → is_named "close" name ≡ false → call.result ≡ answer → Counts (cond (is_count answer) 1 0) 0 [ call ]
+an_opening name call answer it is_open no_close is =
+    (ap (λ it'. cond (it' && is_count call.result) 1 0 + 0) (ap is_opening it ∙ is_open)
+      ∙ (ap (λ it'. cond (is_count it') 1 0 + 0) is ∙ omega),
+      ap (λ it'. cond it' 1 0 + 0) (by_request name call "close" it ∙ no_close))
+
+pub a_close : {client : ℕ} (call : Exchange) → call.request ≡ request "close" [ client ] [] → Counts 0 1 [ call ]
+a_close call it =
+    (ap (λ name. cond (is_opening name && is_count call.result) 1 0 + 0) (ap (λ r. r.name) it),
+      ap (λ name. cond (is_named "close" name) 1 0 + 0) (ap (λ r. r.name) it))
+
+-- ---- 読み書きは、どちらにも数えない
+
+pub same_name : (wanted name : String) → is_named wanted name ≡ true → name ≡ wanted
+same_name wanted name is = sym (path_by_compare wanted name (is_equal (compare wanted name) is))
+  where
+    is_equal : (it : Ordering) → elim it as (λ _. Bool) [ Ordering.eq ↦ true | _ ↦ false ] ≡ true → it ≡ Ordering.eq
+    is_equal Ordering.eq _ = refl
+    is_equal Ordering.lt never = absurd (cc only never)
+    is_equal Ordering.gt never = absurd (cc only never)
+
+pub either : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true _ _ = inl refl
+either false _ is = inr is
+
+pub first_of_both : (a b : Bool) → a && b ≡ true → a ≡ true
+first_of_both true _ _ = refl
+first_of_both false _ never = absurd (cc only never)
+
+pub rest_of_both : (a b : Bool) → a && b ≡ true → b ≡ true
+rest_of_both true _ is = is
+rest_of_both false _ never = absurd (cc only never)
+
+pub a_transfer : (client : ℕ) (call : Exchange) → is_counted client client call ≡ true → Counts 0 0 [ call ]
+a_transfer client call it =
+    let name = call.request.name in
+    elim (either _ _ it) [
+      | inl reads ↦ elim (either _ _ reads) [
+          | inl is ↦ neither "read" call (same_name "read" name (first_of_both _ _ is)) refl refl
+          | inr is ↦ neither "readv" call (same_name "readv" name (first_of_both _ _ is)) refl refl
+        ]
+      | inr writes ↦ elim (either _ _ writes) [
+          | inl is ↦ neither "write" call (same_name "write" name (first_of_both _ _ is)) refl refl
+          | inr is ↦ neither "writev" call (same_name "writev" name (first_of_both _ _ is)) refl refl
+        ]
+    ]
+
+pub transfers : (client : ℕ) (calls : List Exchange) → all (is_counted client client) calls ≡ true → Counts 0 0 calls
+transfers _ [] _ = (refl, refl)
+transfers client (call ∷ rest) it =
+    joined_counts [ call ] rest (a_transfer client call (first_of_both _ _ it))
+      (transfers client rest (rest_of_both _ _ it))
+
+pub a_clock : (call : Exchange) → AsksClock call → Counts 0 0 [ call ]
+a_clock call it = neither "clock_gettime" call (ap (λ r. r.name) it) refl refl
+
+pub at_most_one : (calls : List Exchange) → AtMostOneClock calls → Counts 0 0 calls
+at_most_one [] _ = (refl, refl)
+at_most_one [ call ] it = a_clock call it
+at_most_one (_ ∷ _ ∷ _) never = absurd never
+
+pub split_all : (test : Exchange → Bool) (a b : List Exchange) → all test (a ++ b) ≡ true
+    → (all test a ≡ true) × (all test b ≡ true)
+split_all _ [] _ it = (refl, it)
+split_all test (x ∷ a) b it =
+    let rest = split_all test a b (rest_of_both (test x) _ it) in
+    ((λ i. first_of_both (test x) _ it i && rest.0 i), rest.1)
+
+-- 時計と、読み書き 1 回の組
+pub a_pair : (client : ℕ) (calls moves : List Exchange) (clock move : Exchange) → AsksClock clock
+    → (all (is_counted client client) moves ≡ true → Counts 0 0 calls)
+    → all (is_counted client client) (moves ++ [ move ]) ≡ true → Counts 0 0 (calls ++ [ clock, move ])
+a_pair client calls moves clock move asks earlier counted =
+    let (before_it, this) = split_all (is_counted client client) moves [ move ] counted in
+    joined_counts calls [ clock, move ] (earlier before_it)
+      (joined_counts [ clock ] [ move ] (a_clock clock asks) (transfers client [ move ] this))
+
+pub in_pairs : {client : ℕ} {started : Option ℕ} (calls reads : List Exchange) → InTime client started calls reads
+    → all (is_counted client client) reads ≡ true → Counts 0 0 calls
+in_pairs _ _ not_yet _ = (refl, refl)
+in_pairs {client} _ _ (one_more calls reads clock read earlier _ asks _) counted =
+    a_pair client calls reads clock read asks (in_pairs calls reads earlier) counted
+in_pairs _ _ (only_looked calls reads clock earlier asks _) counted =
+    joined_counts calls [ clock ] (in_pairs calls reads earlier counted) (a_clock clock asks)
+
+pub sent_pairs : (client : ℕ) {started : Option ℕ} (calls writes : List Exchange) → SentInTime started calls writes
+    → all (is_counted client client) writes ≡ true → Counts 0 0 calls
+sent_pairs _ _ _ not_sent _ = (refl, refl)
+sent_pairs client _ _ (sent_more calls writes clock write earlier asks _) counted =
+    a_pair client calls writes clock write asks (sent_pairs client calls writes earlier) counted
+sent_pairs client _ _ (only_checked calls writes clock earlier asks _) counted =
+    joined_counts calls [ clock ] (sent_pairs client calls writes earlier counted) (a_clock clock asks)
+
+pub a_sending : {client : ℕ} {calls : List Exchange} {written : List ℕ} → Writing client calls written → Counts 0 0 calls
+a_sending {client} it = subst (Counts 0 0) it.in_order
+    (joined_counts it.first (it.pairs ++ it.last) (at_most_one it.first it.first_clock)
+      (joined_counts it.pairs it.last (sent_pairs client it.pairs it.writes it.in_time it.writing.nothing_else)
+        (at_most_one it.last it.last_clock)))
+
+pub a_receiving : {client : ℕ} {calls : List Exchange} {input : List ℕ} → Receiving client calls input → Counts 0 0 calls
+a_receiving it = subst (Counts 0 0) it.in_order
+    (joined_counts it.first (it.pairs ++ it.last) (at_most_one it.first it.first_clock)
+      (joined_counts it.pairs it.last (in_pairs it.pairs it.reads it.in_time it.reading.nothing_else)
+        (at_most_one it.last it.last_clock)))
+
+-- ---- 開いた数と閉じた数の差
+
+abbrev pub Balanced : List Exchange → Type 0
+Balanced calls = count opens calls ≡ count closes calls
+
+-- 開いたままのものは `most` 個まで。
+abbrev pub Within : (most : ℕ) → List Exchange → Type 0
+Within most calls = (count closes calls ≤ count opens calls) × (count opens calls ≤ count closes calls + most)
+
+pub counted_within : {o c : ℕ} (most : ℕ) (calls : List Exchange) → Counts o c calls → c ≤ o → o ≤ c + most → Within most calls
+counted_within _ _ (o, c) low high = (omega only (o, c, low), omega only (o, c, high))
+
+pub balanced : {n : ℕ} (calls : List Exchange) → Counts n n calls → Balanced calls
+balanced _ it = it.0 ∙ sym it.1
+
+-- 数の決まった列を、前や後ろに足す。
+pub after_counts : {o c most : ℕ} (a b : List Exchange) → Counts o c a → c ≤ o → Within most b → Within (o + most) (a ++ b)
+after_counts a b (o, c) low it =
+    (omega only (count_append opens a b, count_append closes a b, o, c, low, it.0),
+      omega only (count_append opens a b, count_append closes a b, o, c, low, it.1))
+
+pub before_nothing : {most : ℕ} (a b : List Exchange) → Within most a → Counts 0 0 b → Within most (a ++ b)
+before_nothing a b it (o, c) =
+    (omega only (count_append opens a b, count_append closes a b, o, c, it.0),
+      omega only (count_append opens a b, count_append closes a b, o, c, it.1))
+
+pub both_balanced : (a b : List Exchange) → Balanced a → Balanced b → Balanced (a ++ b)
+both_balanced a b one two = omega only (count_append opens a b, count_append closes a b, one, two)
+
+-- ---- file
+
+pub opened_file : {name contents : List ℕ} {file : ℕ} {calls : List Exchange} → Opened name file calls contents → Counts 1 0 calls
+opened_file {file = file} it = subst (Counts 1 0) it.in_order
+    (joined_counts [ it.opened ] it.reads
+      (an_opening "openat2" it.opened (pos file) (ap (λ r. r.name) it.opens) refl refl it.is_file)
+      (transfers file it.reads it.reading.nothing_else))
+
+-- 読み終えた（または開けなかった）あと、file は残っていない。
+pub a_file : {name : List ℕ} {calls : List Exchange} {found : Option (List ℕ)} → Fetched name calls found → Balanced calls
+a_file (no_file call error opens_it is) =
+    balanced [ call ] (an_opening "openat2" call (negsuc error) (ap (λ r. r.name) opens_it) refl refl is)
+a_file (closed_file _ calls close _ _ it _ closes_it) =
+    balanced (calls ++ [ close ]) (joined_counts calls [ close ] (opened_file it) (a_close close closes_it))
+
+pub looking_up : {name : List ℕ} {calls : List Exchange} → Fetching name calls → Within 1 calls
+looking_up (opening call opens_it) = go call.result refl
+  where
+    go : (answer : ℤ) → call.result ≡ answer → Within 1 [ call ]
+    go (pos n) is = counted_within 1 [ call ] (an_opening "openat2" call (pos n) (ap (λ r. r.name) opens_it) refl refl is) omega omega
+    go (negsuc n) is = counted_within 1 [ call ] (an_opening "openat2" call (negsuc n) (ap (λ r. r.name) opens_it) refl refl is) omega omega
+looking_up (reading _ calls _ it) = counted_within 1 calls (opened_file it) omega omega
+looking_up (done calls _ it) = let same = a_file it in (omega only same, omega only same)
+
+pub progress : {late : Bool} {input : List ℕ} {files : List Exchange} → Progress late input files → Within 1 files
+progress no_files = (omega, omega)
+progress (looking _ _ _ _ _ _ it) = looking_up it
+
+pub a_talk : {stays : Bool} {client : ℕ} {calls : List Exchange} {input written : List ℕ} → Talk stays client calls input written → Within 1 calls
+a_talk {client} it = subst (Within 1) it.in_order
+    (after_counts it.receiving (it.files ++ it.sending) (a_receiving it.received) omega
+      (before_nothing it.files it.sending (progress it.progress) (a_sending it.sent)))
+
+-- 応答が決まっているなら、file はもう閉じてある。
+pub answered : {stays late : Bool} {input bytes : List ℕ} {files : List Exchange} → Answers stays late input files bytes → Balanced files
+answered (timeout _ _) = refl
+answered (fixed _ _ _ _) = refl
+answered (from_file _ _ _ _ _ _ _ _ it) = a_file it
+
+pub no_last : (earlier : List Exchange) (last : Exchange) → earlier ++ [ last ] ≡ [] → ⊥
+no_last [] _ is = cc only is
+no_last (_ ∷ _) _ is = cc only is
+
+-- 何も呼び出していなければ、時間切れでもない。
+pub unsent : {client : ℕ} {calls : List Exchange} {written : List ℕ} (it : Writing client calls written)
+    → calls ≡ [] → cut_off it ≡ true → ⊥
+unsent it none late = go it.first it.pairs it.last (it.in_order ∙ none) late
+  where
+    go : (first pairs last : List Exchange) → first ++ (pairs ++ last) ≡ [] → ran_out first last ≡ true → ⊥
+    go [] [] [] _ never = cc only never
+    go [] [] (_ ∷ _) is _ = cc only is
+    go [] (_ ∷ _) _ is _ = cc only is
+    go (_ ∷ _) _ _ is _ = cc only is
+
+pub over : {stays : Bool} {client : ℕ} {calls : List Exchange} {input written : List ℕ} (it : Talk stays client calls input written) → IsOver it → Balanced calls
+over {client} it how = subst Balanced it.in_order
+    (both_balanced it.receiving (it.files ++ it.sending) (balanced it.receiving (a_receiving it.received))
+      (both_balanced it.files it.sending closed_again
+        (balanced it.sending (a_sending it.sent))))
+  where
+    not_cut : it.sending ≡ [] → Stopped client it.sending ⊎ (cut_off it.sent ≡ true) → ⊥
+    not_cut none_sent (inl (earlier, last, is, _, _)) = no_last earlier last (is ∙ none_sent)
+    not_cut none_sent (inr late) = unsent it.sent none_sent late
+    closed_again : Balanced it.files
+    closed_again = elim how [
+      | inl answers ↦ answered answers
+      | inr (inl (_, none, _)) ↦ subst Balanced (sym none) refl
+      | inr (inr cut) ↦ elim it.is_response [
+          | inl (none_sent, _) ↦ absurd (not_cut none_sent cut)
+          | inr (_, answers, _, _) ↦ answered answers
+        ]
+    ]

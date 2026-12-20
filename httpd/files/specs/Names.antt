@@ -1,0 +1,25 @@
+-- どの名前の file を配信してよいか。**`public/` の外を指す名前は、ここで 1 つも通らない。**
+
+from Prim.Native.Nat use ℕ
+from Rattle.request.specs.Headers use contains, every
+from Rattle.request.specs.Text use text
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, false, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- 英数字と `-` `_` `.` と空白と、ASCII でない文字（UTF-8 の 128 以上の byte）。`/` も `%` も NUL も含まない
+abbrev pub is_file_byte : ℕ → Bool
+is_file_byte byte =
+    (leb 97 byte && leb byte 122) || (leb 65 byte && leb byte 90) || (leb 48 byte && leb byte 57)
+    || contains (text "-_. ") byte || leb 128 byte
+
+-- 先頭は `.` ではない。だから `.` `..` `.env` などは通らない
+abbrev pub is_file_name : List ℕ → Bool
+is_file_name [] = false
+is_file_name (first ∷ rest) =
+    not (eqb first 46) && every is_file_byte (first ∷ rest) && leb (length (first ∷ rest)) 100
+
+-- 開く path。最後の 0 は C の文字列の終わり
+abbrev pub path_of : (name : List ℕ) → List ℕ
+path_of name = text "public/" ++ name ++ [ 0 ]

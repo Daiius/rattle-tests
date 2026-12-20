@@ -1,0 +1,108 @@
+-- slot 1 つの番についての補題。
+
+from Prim.Native.Nat use ℕ
+from Rattle.connection.specs use Conversation, Drove, Finished, IsIdle, IsWaiting, Paused, Sane, WaitsOn, is_idle
+from Rattle.connection.specs.Lemmas.Rounds use finished_whole, first_whole, only_reading, paused_whole
+from Rattle.connection.types use Connection
+from Rattle.epoll.specs use
+    Accepts, Belongs, Closes, Handles, Keeps, Matches, MayClose, Resting, Succeeded, Turned, Underway, Visit, WatchesClient, closes, closing, keeps, visiting,
+    waiting
+from Rattle.epoll.types use Slot
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.talk.specs use Receiving, not_yet
+from Rattle.talk.specs.Lemmas.Moves use nothing
+from RattleIntegers.Integer use pos
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 受け付けて、epoll への登録もできた
+abbrev pub Started : (listener epoll number client : ℕ) (accept adding : Exchange) → Type 0
+Started listener epoll number client accept adding =
+    Accepts listener accept × (accept.result ≡ pos client) × WatchesClient epoll number client adding × Succeeded adding
+
+mod _ {listener epoll number client : ℕ} (accept adding : Exchange) (started : Started listener epoll number client accept adding) where
+
+  abbrev visit : (talk : List Exchange) → Conversation client talk → Visit listener epoll number client (accept ∷ adding ∷ talk)
+  visit talk it = record {
+    accept = accept; adding = adding; talk = talk; in_order = refl; accepts = started.0; is_client = started.1;
+    adds = started.2; is_added = inr started.3; talks = it;
+  }
+
+  pub talks_on : (talk : List Exchange) → Conversation client talk → Underway listener epoll number (accept ∷ adding ∷ talk)
+  talks_on talk it = visiting client (accept ∷ adding ∷ talk) (visit talk it)
+
+  pub ends : (talk : List Exchange) (close : Exchange) → Finished client talk → Closes client close
+      → Turned listener epoll number ((accept ∷ adding ∷ talk) ++ [ close ]) []
+  ends talk close it closes_it =
+      let (whole, how) = finished_whole it in
+      closes client (accept ∷ adding ∷ talk) close (visit talk whole) (inl how) closes_it
+
+  pub still_closing : (talk : List Exchange) (close : Exchange) → Finished client talk → Closes client close
+      → Underway listener epoll number ((accept ∷ adding ∷ talk) ++ [ close ])
+  still_closing talk close it closes_it =
+      let (whole, how) = finished_whole it in
+      closing client (accept ∷ adding ∷ talk) close (visit talk whole) (inl how) closes_it
+
+  -- 待ちになった
+  pub rests : (it : Connection) (talk : List Exchange) → it.descriptor ≡ client → Sane it → length it.input ≡ 4096 → Paused it talk
+      → Turned listener epoll number (accept ∷ adding ∷ talk) (accept ∷ adding ∷ talk)
+        × Keeps listener epoll number (record { is_open = true; connection = it }) true (accept ∷ adding ∷ talk)
+        × (is_idle it ≡ false → (it : Visit listener epoll number client (accept ∷ adding ∷ talk)) × (IsIdle it.talks.round → ⊥))
+  rests it talk same sane full pauses =
+      let (whole, waits, busy) = subst
+              (λ client. (whole : Conversation client talk) × IsWaiting whole.round × (is_idle it ≡ false → IsIdle whole.round → ⊥)) same
+              (paused_whole it sane full pauses) in
+      (keeps _ (waiting client (accept ∷ adding ∷ talk) (visit talk whole) started.3 waits),
+        (accept, adding, talk, refl, started.0, started.1 ∙ ap pos (sym same),
+          subst (λ client. WatchesClient epoll number client adding) (sym same) started.2, started.3,
+          sane, pauses),
+        λ calm. (visit talk whole, busy calm))
+
+abbrev pub nothing_yet : {client : ℕ} → Receiving client [] []
+nothing_yet = record {
+  first = []; pairs = []; last = []; reads = []; in_order = refl; first_clock = tt; last_clock = tt;
+  in_time = not_yet; reading = nothing; at_most = omega;
+}
+
+-- 登録できなかったので、会話せずに閉じる
+mod _ {listener epoll number client : ℕ} (accept adding : Exchange)
+    (accepts : Accepts listener accept) (is_client : accept.result ≡ pos client)
+    (adds : WatchesClient epoll number client adding) where
+
+  abbrev no_talk : Visit listener epoll number client [ accept, adding ]
+  no_talk = record {
+    accept = accept; adding = adding; talk = []; in_order = refl; accepts = accepts; is_client = is_client;
+    adds = adds; is_added = inl refl; talks = first_whole (only_reading 0 nothing_yet);
+  }
+
+  pub registering : Underway listener epoll number [ accept, adding ]
+  registering = visiting client [ accept, adding ] no_talk
+
+  pub gives_up : (close : Exchange) → (Succeeded adding → ⊥) → Closes client close → Turned listener epoll number [ accept, adding, close ] []
+  gives_up close refused closes_it = closes client [ accept, adding ] close no_talk (inr refused) closes_it
+
+  pub giving_up : (close : Exchange) → (Succeeded adding → ⊥) → Closes client close → Underway listener epoll number [ accept, adding, close ]
+  giving_up close refused closes_it = closing client [ accept, adding ] close no_talk (inr refused) closes_it
+
+-- ---- 変数の側
+
+pub closed_slot : {listener epoll number : ℕ} (slot : Slot) → slot.is_open ≡ false → Matches listener epoll number slot []
+closed_slot {listener} {epoll} {number} slot is = subst (λ is_open. Keeps listener epoll number slot is_open []) (sym is) refl
+
+pub open_slot : {listener epoll number : ℕ} {whole : List Exchange} (slot : Slot) → slot.is_open ≡ true
+    → Keeps listener epoll number slot true whole → Matches listener epoll number slot whole
+open_slot {listener} {epoll} {number} {whole} slot is = subst (λ is_open. Keeps listener epoll number slot is_open whole) (sym is)
+
+-- `drive` が返した値ごとの結果
+pub drove : {waits answer : Bool} {client : ℕ} {after : Connection} {calls : List Exchange} → waits ≡ answer
+    → Drove waits client after calls → Drove answer client after calls
+drove {client = client} {after = after} {calls = calls} is = subst (λ waits. Drove waits client after calls) is
+
+-- 読み書きしてよいと言われて待ちになったので、知らせに応じたことになる
+pub handled : {ready waits : Bool} {client : ℕ} {accept adding : Exchange} {talk whole more : List Exchange} → waits ≡ true
+    → accept.result ≡ pos client → accept ∷ adding ∷ talk ≡ whole → (waits ≡ true → ready ≡ true → WaitsOn client more) → Handles ready more (whole ++ more)
+handled {client = client} {more = more} is is_client is_whole tried is_ready =
+    inr (client, subst (λ whole. Belongs client (whole ++ more)) is_whole is_client, tried is is_ready)

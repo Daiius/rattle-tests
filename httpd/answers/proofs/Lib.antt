@@ -1,0 +1,114 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Heads
+pub mod Meaning
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+use Rattle.answers.crate.needs as needs
+from Rattle.answers.crate.proofs.Heads use found, never, onward
+from Rattle.answers.specs use Unescapes, blank_line, decode, escaped, fitting, put
+from Rattle.answers.specs.Lemmas.Decoding use after_these, one_more
+from Rattle.files.specs.Lemmas.Records use length_take
+from Rattle.core.contracts use cmp-scalars-impl-PartialEq-for-u8-members
+from Rattle.core.specs.Sequences.Search use starts_with
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, length, length-set, set, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- ---- 応答から本文を除く
+
+-- ライブラリの `u8` の比較と、仕様で使う `eqb` は、書き方は違うが同じ関数である。
+same_test {𝓁} : (x y : ℕ) → (cmp-scalars-impl-PartialEq-for-u8-members {𝓁}).eq x y ≡ eqb x y
+same_test x y = grind
+
+starts {𝓁} : {result wanted : Bool} {seen : List ℕ} (input needle : List ℕ)
+    → result ≡ starts_with (cmp-scalars-impl-PartialEq-for-u8-members {𝓁}).eq seen needle → seen ≡ input → result ≡ wanted
+    → starts_with eqb input needle ≡ wanted
+starts input needle is same wanted =
+    sym (is ∙ ap (λ it. starts_with (cmp-scalars-impl-PartialEq-for-u8-members {𝓁}).eq it needle) same
+      ∙ λ i. starts_with (λ x y. same_test {𝓁} x y i) input needle) ∙ wanted
+
+pub head_of-returns-then-starts_with {𝓁} : needs.head_of-returns-then-starts_with-goal {𝓁}
+head_of-returns-then-starts_with known =
+    known.split_at-then-starts_with.ensures.front
+    ∙ found _ _ known.loop-count.invariant.1 _ refl
+        (starts {𝓁} _ blank_line known.starts_with.ensures.value known.split_at.ensures.rest known.if-starts_with.is)
+
+pub head_of-loop-count-preserved {𝓁} : needs.head_of-loop-count-preserved-goal {𝓁}
+head_of-loop-count-preserved known =
+    let more : suc known.loop-count.count ≤ length known.args.page.now =
+            omega only (known.loop-count-test.is, known.len.ensures.value) in
+    (omega only (more, known.count.is),
+      onward _ _ known.loop-count.invariant.1 _ known.count.is more
+        (starts {𝓁} _ blank_line known.starts_with.ensures.value known.split_at.ensures.rest known.if-starts_with.is))
+
+pub head_of-returns {𝓁} : needs.head_of-returns-goal {𝓁}
+head_of-returns known =
+    never _ _ known.loop-count.invariant.1 (omega only (known.loop-count-test.is, known.len.ensures.value))
+
+-- ---- `%` の復号
+
+plain : (rest : List ℕ) (byte : ℕ) → get_elem? rest 0 ≡ some byte → ¬ (byte ≡ 37) → decode rest ≡ put byte (decode (drop 1 rest))
+plain [] _ is _ = absurd (cc only is)
+plain (x ∷ rest) byte is other =
+    let same : x ≡ byte = cc only is in
+    let no : eqb x 37 ≡ false = grind only (same, other) in
+    ap (λ it. cond it (escaped rest) (put x (decode rest))) no ∙ ap (λ x. put x (decode rest)) same
+
+percent : (rest : List ℕ) (first byte : ℕ) → get_elem? rest 0 ≡ some first → first ≡ 37 → escaped (drop 1 rest) ≡ put byte (decode (drop 3 rest))
+    → decode rest ≡ put byte (decode (drop 3 rest))
+percent [] _ _ is _ _ = absurd (cc only is)
+percent (x ∷ rest) first byte is sign reads =
+    let same : x ≡ 37 = cc only (is, sign) in
+    let yes : eqb x 37 ≡ true = grind only same in
+    ap (λ it. cond it (escaped rest) (put x (decode rest))) yes ∙ reads
+
+-- 1 文字書き足す
+take_set : (count byte : ℕ) (place : List ℕ) → count < length place → take (suc count) (set place count byte) ≡ take count place ++ [ byte ]
+take_set _ _ [] few = absurd (omega only few)
+take_set zero _ (_ ∷ _) _ = refl
+take_set (suc count) byte (x ∷ place) few = ap (x ∷◌) (take_set count byte place (omega only few))
+
+pub decoded-loop-rest-preserved {𝓁} : needs.decoded-loop-rest-preserved-goal {𝓁}
+decoded-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let (few, size, so_far) = known.loop-rest.invariant in
+    let one = known.if-byte-eq37 in
+    let room : known.loop-rest.count < length known.loop-rest.place =
+            omega only (few, size, known.if-count-len.is, known.len-2.ensures.value) in
+    let reads : decode rest ≡ put one.byte (decode (drop one.used rest)) = elim one.branch [
+      | inl way ↦ transport (λ i. decode rest ≡ put (sym way.byte-is i) (decode (drop (sym way.used-is i) rest)))
+          (percent rest known.element-rest.value way.in-Some.field-0 known.element-rest.is way.if-byte-eq37.is
+            (subst (Unescapes rest) way.in-Some.is way.unescape-it.ensures.value).1)
+      | inr way ↦ transport (λ i. decode rest ≡ put (sym way.byte-is i) (decode (drop (sym way.used-is i) rest)))
+          (plain rest known.element-rest.value known.element-rest.is way.if-byte-eq37.is)
+    ] in
+    let next : known.count.result ≡ suc known.loop-rest.count = omega only known.count.is in
+    (omega only (next, room, size), length-set known.loop-rest.place known.loop-rest.count one.byte ∙ size,
+      so_far ∙ ap (after_these (take known.loop-rest.count known.loop-rest.place)) reads
+        ∙ one_more (take known.loop-rest.count known.loop-rest.place) one.byte (decode (drop one.used rest))
+        ∙ (λ i. after_these (sym (ap (λ n. take n (set known.loop-rest.place known.loop-rest.count one.byte)) next
+            ∙ take_set known.loop-rest.count one.byte known.loop-rest.place room) i) (decode (sym known.split_at-rest.ensures.rest i))))
+
+pub decoded-returns {𝓁} : needs.decoded-returns-goal {𝓁}
+decoded-returns known =
+    let (few, size, so_far) = known.loop-rest.invariant in
+    let front = take known.loop-rest.count known.loop-rest.place in
+    let over : known.loop-rest.rest.now ≡ [] = nothing_left known.loop-rest.rest.now (omega only (known.loop-rest-test.is, known.len.ensures.value)) in
+    let whole : decode known.args.path.now ≡ some front =
+            so_far ∙ ap (λ rest. after_these front (decode rest)) over ∙ ap some (append-nil front) in
+    known.split_at.ensures.front
+    ∙ sym (ap fitting whole ∙ fits front (omega only (length_take known.loop-rest.count known.loop-rest.place (omega only (few, size)), few)))
+  where
+    nothing_left : (it : List ℕ) → length it ≤ 0 → it ≡ []
+    nothing_left [] _ = refl
+    nothing_left (_ ∷ _) few = absurd (omega only few)
+    fits : (it : List ℕ) → length it ≤ 101 → fitting (some it) ≡ it
+    fits it few = let yes : leb (length it) 101 ≡ true = grind only few in ap (λ yes. cond yes it []) yes

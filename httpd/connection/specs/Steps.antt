@@ -1,0 +1,153 @@
+-- 関数どうしの受け渡し。約束を知るだけなら読まなくてよい。
+-- `calls` は、この接続の会話の記録。ほかの接続の記録は混ざらない。
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.answers.specs use file_response, respond, wanted
+from Rattle.clock.specs use AsksClock, seconds
+from Rattle.connection.types use Again, Connection, Done, Over, Step, Wait
+from Rattle.connection.specs.Waiting use Conversation, Earlier, Ended, IsWaiting, IsWhole, Logs, Round, WaitsOn
+from Rattle.files.specs use Fetched, Fetching
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.talk.specs use Answers, Receiving, SentSoFar, SoFar, Talk, timed_out
+from native.Bool use eqb, ltb
+from native.List use take
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option
+from std.Path use ◌≡◌
+
+-- `before` と `after` の間の呼び出しが `Claim` を満たす
+abbrev pub After : (Claim : List Exchange → Type 0) (before after : List Exchange) → Type 0
+After Claim before after = (more : List Exchange) × (before ++ more ≡ after) × Claim more
+
+abbrev pub TalkRests : (served client : ℕ) → List Exchange → Type 0
+TalkRests served client calls = (it : Round served client calls) × IsWaiting it
+
+abbrev pub TalkEnded : (served client : ℕ) → List Exchange → Type 0
+TalkEnded served client calls = (it : Round served client calls) × Ended it
+
+abbrev pub TalkDone : (served client : ℕ) → List Exchange → Type 0
+TalkDone served client calls = (it : Round served client calls) × (it.stays ≡ true) × IsWhole it
+
+-- 送信に移ったあとの記録。応答は、もう決まっている。
+pub record Replying (stays : Bool) (served client : ℕ) (started : Option ℕ) (input response sent : List ℕ) (calls : List Exchange) : Type 0 where
+  pub receiving : List Exchange
+  pub files : List Exchange
+  pub sending : List Exchange
+  pub in_order : receiving ++ (files ++ sending) ≡ calls
+  pub received : Receiving client receiving input
+  pub answers : Answers stays (timed_out received) input files response
+  pub asked : 0 < served → input ≡ [] → ⊥
+  pub so_far : SentSoFar client [] sending started sent
+
+-- 変数の値が、記録と合っている。受信中なら `input` の先頭 `count` byte が、読んだもの全部である。
+abbrev pub Phase : (sending : Bool) → Connection → List Exchange → Type 0
+Phase false it calls = SoFar it.descriptor [] calls it.started (take it.count it.input)
+Phase true it calls = Replying it.stays it.served it.descriptor it.started (take it.asked it.input) (take it.size it.page) (take it.count (take it.size it.page)) calls
+
+abbrev pub Holds : Connection → List Exchange → Type 0
+Holds it = Phase it.sending it
+
+abbrev pub InRange : (sending : Bool) (count size : ℕ) → Type 0
+InRange false count _ = count < 4096
+InRange true count size = (count ≤ size) × (size ≤ 66048)
+
+abbrev pub Sane : Connection → Type 0
+Sane it = InRange it.sending it.count it.size × (it.stays ≡ true → it.served < 99)
+
+-- ログを書いたところ
+abbrev pub Noting : Connection → (before after : List Exchange) → Type 0
+Noting it before after =
+    (call : Exchange) × (before ++ [ call ] ≡ after) × Logs (take it.asked it.input) (take it.size it.page) call
+
+-- 応答を決めているところと、決めたあと
+abbrev pub Answering : (input : List ℕ) (files : List Exchange) → Type 0
+Answering input files =
+    (name : List ℕ) × (with_body : Bool) × (wanted input ≡ std.Option.some (name, with_body)) × Fetching name files
+
+abbrev pub Answered : (stays : Bool) (input response : List ℕ) (files : List Exchange) → Type 0
+Answered stays input response files =
+    ((files ≡ []) × (wanted input ≡ std.Option.none) × (response ≡ respond stays input))
+    ⊎ ((name : List ℕ) × (with_body : Bool) × (found : Option (List ℕ))
+      × (wanted input ≡ std.Option.some (name, with_body)) × Fetched name files found
+      × (response ≡ file_response stays input name with_body found))
+
+-- 記録と合っていて、しかも待ちになっている。受信中なら最後の read が、送信中なら送信の最後の write が EAGAIN だった。
+abbrev pub PhaseWaits : (sending : Bool) → Connection → List Exchange → Type 0
+PhaseWaits false it calls = SoFar it.descriptor [] calls it.started (take it.count it.input) × WaitsOn it.descriptor calls
+PhaseWaits true it calls =
+    (reply : Replying it.stays it.served it.descriptor it.started (take it.asked it.input) (take it.size it.page) (take it.count (take it.size it.page)) calls)
+    × WaitsOn it.descriptor reply.sending
+
+abbrev pub Pausing : Connection → List Exchange → Type 0
+Pausing it = PhaseWaits it.sending it
+
+-- 1 歩の始まり。読み書きしない回（`ready` が false）に入れるのは、待ちになっているときだけ。
+abbrev pub Enters : (ready : Bool) → Connection → List Exchange → Type 0
+Enters ready it calls = ((ready ≡ true) × Holds it calls) ⊎ Pausing it calls
+
+-- 1 歩のあと
+abbrev pub Stepped : Step → (served client : ℕ) (after : Connection) → List Exchange → Type 0
+Stepped Again _ _ after calls = Holds after calls
+Stepped Wait _ _ after calls = Pausing after calls
+Stepped Done served client _ calls = TalkDone served client calls
+Stepped Over served client _ calls = TalkEnded served client calls
+
+-- `before` までの会話 `calls` がどんなものでも、合ってさえいれば、続きの `more` は約束どおりである。
+abbrev pub Stepping : (before : Connection) (more : List Exchange) → Type 0
+Stepping before more = (calls : List Exchange) → Holds before calls → Round before.served before.descriptor (calls ++ more)
+
+-- **読み書きしてよいと言われて待ちになったのなら、その中で読み書きを試して EAGAIN を受け取っている。**
+-- 前の番の EAGAIN を理由にして、何も試さずに待ち続けることはできない。
+-- 次のリクエストへ移るのは、答えた数が上限より少ないときだけ。
+abbrev pub Tried : (ready : Bool) (served client : ℕ) → Step → (more : List Exchange) → Type 0
+Tried ready _ client Wait more = ready ≡ true → WaitsOn client more
+Tried _ served _ Done _ = served < 99
+Tried _ _ _ _ _ = Unit {0}
+
+abbrev pub HasStepped : (ready : Bool) (before after : Connection) → Step → (more : List Exchange) → Type 0
+HasStepped ready before after step more =
+    ((calls : List Exchange) → Enters ready before calls
+      → Stepped step before.served before.descriptor after (calls ++ more))
+    × Tried ready before.served before.descriptor step more
+
+-- ---- 接続の全体。答え終えた分の続きに、今の 1 リクエスト分 `now` があって、`Claim` を満たす
+
+abbrev pub Since : (Claim : List Exchange → Type 0) (served client : ℕ) (whole : List Exchange) → Type 0
+Since Claim served client whole =
+    (before now : List Exchange) × (before ++ now ≡ whole) × Earlier client served before × Claim now
+
+abbrev pub is_idle : Connection → Bool
+is_idle it = (not it.sending && eqb it.count 0) && ltb 0 it.served
+
+-- 待ちになっている接続の全体
+abbrev pub Paused : Connection → List Exchange → Type 0
+Paused it = Since (Pausing it) it.served it.descriptor
+
+-- 終わってよい接続の全体
+abbrev pub Finished : (client : ℕ) → List Exchange → Type 0
+Finished client whole = (served : ℕ) × Since (TalkEnded served client) served client whole
+
+-- `drive` の途中
+abbrev pub Driving : (ready : Bool) (before : Connection) (more : List Exchange) → Type 0
+Driving ready before more =
+    (whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole
+    → Conversation before.descriptor (whole ++ more)
+
+-- ここまで進めて、まだ続けるところ
+abbrev pub GoesOn : (ready may_try : Bool) (before now : Connection) (more : List Exchange) → Type 0
+GoesOn ready may_try before now more =
+    (whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole
+    → Since (Enters may_try now) now.served now.descriptor (whole ++ more)
+
+-- `drive` のあと。`true` なら待ちになった、`false` なら会話が終わった。
+abbrev pub Drove : (waits : Bool) (client : ℕ) (after : Connection) → List Exchange → Type 0
+Drove true _ after = Paused after
+Drove false client _ = Finished client
+
+abbrev pub Driven : (ready : Bool) (before after : Connection) (waits : Bool) → (more : List Exchange) → Type 0
+Driven ready before after waits more =
+    ((whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole
+      → Drove waits before.descriptor after (whole ++ more))
+    × (waits ≡ true → ready ≡ true → WaitsOn before.descriptor more)

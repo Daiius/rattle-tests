@@ -1,0 +1,121 @@
+-- 仕様 `Serving` が、意図どおりの意味になっているかの確認。コードには触れず、仕様だけから導く。
+-- 「接続の受け付けと file を開くことに成功した回数」と「close の回数」は、接続の合間では等しい。
+-- 途中での差は 2 まで。接続が 1 つと、そのための file が 1 つである。
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.String use String
+from Rattle.listener.specs use
+    Accepts, Between, Finished, MayClose, Preparing, Serving, Underway, Visit, accepting, after_one, closed, limiting,
+    no_connection, ready, visiting
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use request
+from Rattle.talk.specs.Lemmas.Counts use
+    is_count, is_opening, opens, closes, count_append, Counts, joined_counts, by_request, neither, an_opening, a_close, same_name, either, first_of_both, rest_of_both, a_transfer, transfers, a_clock, at_most_one, split_all, a_pair, in_pairs, sent_pairs, a_sending, a_receiving, Balanced, Within, counted_within, balanced, after_counts, before_nothing, both_balanced, opened_file, a_file, looking_up, progress, a_talk, answered, no_last, unsent, over
+from RattleGuarantees.Calls use count, is_named
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+an_accept : {listener : ℕ} (call : Exchange) (answer : ℤ) → Accepts listener call → call.result ≡ answer
+    → Counts (cond (is_count answer) 1 0) 0 [ call ]
+an_accept call answer it = an_opening "accept4_no_address" call answer (ap (λ r. r.name) it) refl refl
+
+-- ---- 1 回分
+
+-- 受け付けてから、会話を始める前まで
+starts : {listener client : ℕ} {calls : List Exchange} (it : Visit listener client calls)
+    → Counts 1 0 [ it.accept, it.receiving, it.sending ]
+starts {client = client} it =
+    joined_counts [ it.accept ] [ it.receiving, it.sending ] (an_accept it.accept (pos client) it.accepts it.is_client)
+      (joined_counts [ it.receiving ] [ it.sending ]
+        (neither "setsockopt_rcvtimeo" it.receiving (ap (λ r. r.name) it.limits_receiving) refl refl)
+        (neither "setsockopt_sndtimeo" it.sending (ap (λ r. r.name) it.limits_sending) refl refl))
+
+a_visit : {listener client : ℕ} {calls : List Exchange} → Visit listener client calls → Within 2 calls
+a_visit it = subst (Within 2) it.in_order
+    (after_counts [ it.accept, it.receiving, it.sending ] it.talk (starts it) omega (a_talk it.talks))
+
+-- 閉じてよい接続では、残っているのは接続そのものだけである。
+left_one : {listener client : ℕ} {calls : List Exchange} (it : Visit listener client calls) → MayClose it
+    → count opens calls ≡ count closes calls + 1
+left_one it may =
+    let first = starts it in
+    let opened = count_append opens [ it.accept, it.receiving, it.sending ] it.talk in
+    let shut = count_append closes [ it.accept, it.receiving, it.sending ] it.talk in
+    subst (λ calls. count opens calls ≡ count closes calls + 1) it.in_order
+      (omega only (opened, shut, first.0, first.1, same))
+  where
+    same : Balanced it.talk
+    same = elim may [
+      | inl how ↦ over it.talks how
+      | inr refused ↦ elim it.is_limited [
+          | inl nothing ↦ subst Balanced (sym nothing) refl
+          | inr limited ↦ absurd (refused limited)
+        ]
+    ]
+
+a_finished : {listener : ℕ} (calls : List Exchange) → Finished listener calls → Balanced calls
+a_finished _ (no_connection accept accepts (error, is)) = balanced [ accept ] (an_accept accept (negsuc error) accepts is)
+a_finished _ (closed _ visit close it may closes_it) =
+    let last = a_close close closes_it in
+    omega only (count_append opens visit [ close ], count_append closes visit [ close ], left_one it may, last.0, last.1)
+
+-- ---- 全体
+
+-- 接続の合間には、受け付けた接続も開いた file も、すべて閉じられている。
+pub all_closed : {listener : ℕ} (calls : List Exchange) → Between listener calls → Balanced calls
+all_closed _ (ready _ (create, reusing, binding, listening, is, o, _, r, _, b, _, l, _)) =
+    let it = subst (Counts 0 0) is
+      (joined_counts [ create ] [ reusing, binding, listening ] (neither "socket" create (ap (λ r. r.name) o) refl refl)
+        (joined_counts [ reusing ] [ binding, listening ] (neither "setsockopt_reuseaddr" reusing (ap (λ r. r.name) r) refl refl)
+          (joined_counts [ binding ] [ listening ] (neither "bind" binding (ap (λ r. r.name) b) refl refl)
+            (neither "listen" listening (ap (λ r. r.name) l) refl refl)))) in
+    it.0 ∙ sym it.1
+all_closed _ (after_one before one earlier it) =
+    omega only (count_append opens before one, count_append closes before one, all_closed before earlier, a_finished one it)
+
+-- 準備の呼び出しは、どちらにも数えない。
+prepares : (name : String) (call : Exchange) {arguments : List ℕ} {sent : List (List ℕ)}
+    → call.request ≡ request name arguments sent
+    → is_opening name ≡ false → is_named "close" name ≡ false
+    → Counts 0 0 [ call ]
+prepares name call it = neither name call (ap (λ r. r.name) it)
+
+preparing : (calls : List Exchange) → Preparing calls → Counts 0 0 calls
+preparing [] never = absurd never
+preparing [ a ] o = prepares "socket" a o refl refl
+preparing [ a, b ] (_, o, _, r) =
+    joined_counts [ a ] [ b ] (prepares "socket" a o refl refl) (prepares "setsockopt_reuseaddr" b r refl refl)
+preparing [ a, b, c ] (_, o, _, r, _, i) =
+    joined_counts [ a ] [ b, c ] (prepares "socket" a o refl refl)
+      (joined_counts [ b ] [ c ] (prepares "setsockopt_reuseaddr" b r refl refl) (prepares "bind" c i refl refl))
+preparing [ a, b, c, d ] (_, o, _, r, _, i, _, l) =
+    joined_counts [ a ] [ b, c, d ] (prepares "socket" a o refl refl)
+      (joined_counts [ b ] [ c, d ] (prepares "setsockopt_reuseaddr" b r refl refl)
+        (joined_counts [ c ] [ d ] (prepares "bind" c i refl refl) (prepares "listen" d l refl refl)))
+preparing (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _) never = absurd never
+
+underway : {listener : ℕ} (calls : List Exchange) → Underway listener calls → Within 2 calls
+underway _ (accepting accept accepts) = go accept.result refl
+  where
+    go : (answer : ℤ) → accept.result ≡ answer → Within 2 [ accept ]
+    go (pos n) is = counted_within 2 [ accept ] (an_accept accept (pos n) accepts is) omega omega
+    go (negsuc n) is = counted_within 2 [ accept ] (an_accept accept (negsuc n) accepts is) omega omega
+underway _ (limiting client accept receiving accepts is limits) =
+    counted_within 2 [ accept, receiving ]
+      (joined_counts [ accept ] [ receiving ] (an_accept accept (pos client) accepts is)
+        (neither "setsockopt_rcvtimeo" receiving (ap (λ r. r.name) limits) refl refl)) omega omega
+underway _ (visiting _ _ it) = a_visit it
+
+-- どの時点でも、開いたままなのは 2 つ（接続とその file）までである。
+pub two_at_most : (calls : List Exchange) → Serving calls → Within 2 calls
+two_at_most calls (inl it) = counted_within 2 calls (preparing calls it) omega omega
+two_at_most calls (inr (_, inl it)) = let same = all_closed calls it in (omega only same, omega only same)
+two_at_most calls (inr (_, inr (before, now, is, it, rest))) =
+    let same = all_closed before it in
+    let (low, high) = underway now rest in
+    subst (Within 2) is
+      (omega only (count_append opens before now, count_append closes before now, same, low),
+        omega only (count_append opens before now, count_append closes before now, same, high))

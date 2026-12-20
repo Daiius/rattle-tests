@@ -1,0 +1,57 @@
+-- ヘッダー 1 行ずつの形。
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.request.specs.Text use new_line, text
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- 全部の要素が `test` に合格するか。
+abbrev pub every : (test : ℕ → Bool) → List ℕ → Bool
+every _ [] = true
+every test (x ∷ rest) = test x && every test rest
+
+-- ---- 1 行
+--
+--     Host: example.com
+--     ^^^^ ^^^^^^^^^^^^
+--     name value        （`:` の直後の空白は value に含む）
+
+abbrev pub Header : Type 0
+Header = List ℕ × List ℕ
+
+abbrev pub contains : List ℕ → (byte : ℕ) → Bool
+contains [] _ = false
+contains (x ∷ rest) byte = eqb byte x || contains rest byte
+
+-- 英字・数字・決まった記号（RFC 9110 の token）。空白や `:` は入らない
+abbrev pub is_name_byte : ℕ → Bool
+is_name_byte byte =
+    (leb 97 byte && leb byte 122) || (leb 65 byte && leb byte 90) || (leb 48 byte && leb byte 57)
+    || contains (text "!#$%&'*+-.^_`|~") byte
+
+-- タブ（9）か、制御文字でないもの。改行や NUL は入らない
+abbrev pub is_value_byte : ℕ → Bool
+is_value_byte byte = eqb byte 9 || (leb 32 byte && leb byte 126) || leb 128 byte
+
+-- 1 文字以上
+abbrev pub is_name : List ℕ → Bool
+is_name [] = false
+is_name (x ∷ rest) = every is_name_byte (x ∷ rest)
+
+abbrev pub all_good : List Header → Bool
+all_good [] = true
+all_good ((name, value) ∷ rest) = is_name name && every is_value_byte value && all_good rest
+
+-- ヘッダーを、送られてくる形に並べたもの
+abbrev pub header_lines : List Header → List ℕ
+header_lines [] = []
+header_lines ((name, value) ∷ rest) = name ++ text ":" ++ value ++ new_line ++ header_lines rest
+
+-- 大文字と小文字を区別せずに比べる。`Host` と `HOST` は同じ名前である
+abbrev pub lower : ℕ → ℕ
+lower byte = cond (leb 65 byte && leb byte 90) (byte + 32) byte
+
+abbrev pub same_name : List ℕ → List ℕ → Bool
+same_name = list_eq λ x y. eqb (lower x) (lower y)

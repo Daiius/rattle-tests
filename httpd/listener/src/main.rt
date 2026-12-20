@@ -1,0 +1,183 @@
+//! 127.0.0.1:18081 で待ち受け、接続を 1 本ずつ順番に処理する HTTP サーバー。
+//! 1 接続につきリクエストは 1 つで、応答したら閉じる。接続 1 本の失敗では止まらない。
+//!
+//! 何を約束しているかは `specs/Lib.antt` にある。
+//! ソケットの扱いは Rattle の `library/third_party/rust/std/src/net/socket.rt`（コミット 3237c1496）を
+//! 参考に、必要な部分だけを約束付きで書き直した。
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use answers::{file_response, is_ready, pages, respond, wanted};
+use clock::{is_late, seconds};
+use files::{LARGEST, PAGE, fetch};
+use std::io;
+use std::os::linux;
+
+/// AF_INET、ポート 18081、127.0.0.1
+const ADDRESS: [u8; 16] = [2, 0, 70, 161, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+const FIVE_SECONDS: [u8; 16] = [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// 受け付けた接続。`Drop` がないので、`close` を呼び忘れるとコンパイルエラーになる。
+struct Connection {
+    descriptor: u32,
+}
+
+impl Connection {
+    /// 受信と送信のそれぞれに、1 回あたり 5 秒の timeout を付ける。両方とも付いたときだけ `true`。
+    fn limit(&self) -> bool
+        always io { specs.Own (specs.Limiting self.now.descriptor io.old) io.log }
+        ensures io { specs.Limited result self.now.descriptor io.old io.new }
+    {
+        let receiving = linux::setsockopt_rcvtimeo(self.descriptor, 1, 20, Some(&FIVE_SECONDS), 16);
+        let sending = linux::setsockopt_sndtimeo(self.descriptor, 1, 21, Some(&FIVE_SECONDS), 16);
+        receiving == 0 && sending == 0
+    }
+
+    /// リクエストがそろうか、バッファーがいっぱいになるか、時間切れになるまで読む。
+    /// `Some(Some(読んだ長さ))` はそろったとき、`Some(None)` は時間切れ、`None` は client が切断したときなど。
+    fn receive(&self, buffer: &mut [u8]) -> Option<Option<usize>>
+        requires { length buffer.old ≡ 4096 }
+        ensures fits { (count : ℕ) → result ≡ Some (Some count) → count ≤ length buffer.new }
+        always io { specs.Own (specs.Reading self.now.descriptor io.old) io.log }
+        ensures io { specs.Received result self.now.descriptor buffer.new io.old io.new }
+    {
+        let started = seconds();
+        let mut count = 0;
+        loop {
+            let now = seconds();
+            if is_late(started, now) {
+                return Some(None);
+            }
+            let free = buffer.split_at_mut(count).1;
+            let added = match io::read(self.descriptor, free) {
+                Ok(0) => return None,
+                Ok(added) => added,
+                Err(_) => return None,
+            };
+            count += added;
+            let input = buffer.split_at(count).0;
+            if count == buffer.len() || is_ready(input) {
+                return Some(Some(count));
+            }
+        }
+    }
+
+    /// `response` を全部書く。書けなくなるか、書き始めてから時間切れになったら、そこでやめる。
+    fn send(&self, response: &[u8])
+        always io { specs.Own (specs.Sending self.now.descriptor response.now io.old) io.log }
+        ensures io { specs.Sent self.now.descriptor response.now io.old io.new }
+    {
+        let started = seconds();
+        let mut count = 0;
+        while count < response.len() {
+            let now = seconds();
+            if is_late(started, now) {
+                return;
+            }
+            let rest = response.split_at(count).1;
+            let added = match io::write(self.descriptor, rest) {
+                Ok(0) => return,
+                Ok(added) => added,
+                Err(_) => return,
+            };
+            count += added;
+        }
+    }
+
+    /// `public/` の中の file を読んで返す。
+    fn send_file(&self, input: &[u8], name: &[u8], with_body: bool)
+        requires { specs.is_file_name name.now ≡ true }
+        always io { specs.Own (specs.SendingFile self.now.descriptor input.now name.now with_body io.old) io.log }
+        ensures io { specs.SentFile self.now.descriptor input.now name.now with_body io.old io.new }
+    {
+        let mut contents = [0; LARGEST];
+        let mut page = [0; PAGE];
+        let found = fetch(name, &mut contents);
+        let response = file_response(false, &mut page, input, name, &contents, found, with_body);
+        self.send(response);
+    }
+
+    /// リクエストを 1 つ読んで応答する。バッファーは接続ごとに新しい。
+    fn talk(&self)
+        always io { specs.Own (specs.Talking self.now.descriptor io.old) io.log }
+        ensures io { specs.Talked self.now.descriptor io.old io.new }
+    {
+        let mut buffer = [0; 4096];
+        let Some(ready) = self.receive(&mut buffer) else {
+            return;
+        };
+        let Some(count) = ready else {
+            self.send(&pages::REQUEST_TIMEOUT);
+            return;
+        };
+        let input = buffer.split_at(count).0;
+        let mut place = [0; 101];
+        let Some((name, with_body)) = wanted(input, &mut place) else {
+            self.send(respond(false, input));
+            return;
+        };
+        self.send_file(input, name, with_body);
+    }
+
+    /// 自分自身を使い切るので、2 回は呼べない。
+    fn close(self)
+        always io { specs.Own (specs.Closing self.descriptor io.old) io.log }
+        ensures io { specs.Closing self.descriptor io.old io.new }
+    {
+        let Connection { descriptor } = self;
+        unsafe { linux::close(descriptor) };
+    }
+}
+
+/// 待ち受けを始め、その file descriptor を返す。失敗したら終了に任せ、閉じることはしない。
+fn prepare() -> Option<u32>
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Preparing io.log }
+    ensures io { specs.Opened result io.new }
+{
+    let answer = linux::socket(2, 0x80001, 0);
+    if answer < 0 {
+        return None;
+    }
+    let listener = answer as u32;
+    if linux::setsockopt_reuseaddr(listener, 1, 2, Some(&[1, 0, 0, 0]), 4) < 0 {
+        return None;
+    }
+    if linux::bind(listener, Some(&ADDRESS), 16) < 0 {
+        return None;
+    }
+    if linux::listen(listener, 16) < 0 {
+        return None;
+    }
+    Some(listener)
+}
+
+/// 接続を 1 本受け付け、応答して閉じる。
+fn serve(listener: u32)
+    requires io { specs.Between listener io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Between listener io.new }
+{
+    let answer = linux::accept4_no_address(listener, 0, 0, 0x80000);
+    if answer < 0 {
+        return;
+    }
+    let connection = Connection { descriptor: answer as u32 };
+    if connection.limit() {
+        connection.talk();
+    }
+    connection.close();
+}
+
+fn main() -> u8
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    let Some(listener) = prepare() else {
+        return 1;
+    };
+    loop {
+        serve(listener);
+    }
+}

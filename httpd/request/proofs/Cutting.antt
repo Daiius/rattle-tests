@@ -1,0 +1,93 @@
+-- `before` と `after` は、入力を「目印の前」と「目印の後ろ」に切り分ける。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Cutting ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.request.specs.Parse use after, before
+from native.Bool use eqb
+from native.List use drop, drop_of_length-le, get_elem?, length, take, take_of_length-le
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub no_longer : (byte : ℕ) (l : List ℕ) → length (before byte l) ≤ length l
+no_longer _ [] = omega
+no_longer byte (x ∷ rest) = go (no_longer byte rest) (eqb x byte)
+  where
+    go : length (before byte rest) ≤ length rest → (found : Bool) → length (cond found [] (x ∷ before byte rest)) ≤ suc (length rest)
+    go _ true = omega
+    go shorter false = omega shorter
+
+-- 目印があるとき
+pub behind : (byte : ℕ) (l : List ℕ) → length (before byte l) < length l
+    → drop (length (before byte l) + 1) l ≡ after byte l
+behind _ [] short = absurd omega
+behind byte (x ∷ rest) short = go (behind byte rest) (eqb x byte) short
+  where
+    go : (length (before byte rest) < length rest → drop (length (before byte rest) + 1) rest ≡ after byte rest)
+        → (found : Bool) → length (cond found [] (x ∷ before byte rest)) < suc (length rest)
+        → drop (length (cond found [] (x ∷ before byte rest)) + 1) (x ∷ rest) ≡ cond found rest (after byte rest)
+    go _ true _ = refl
+    go further false short =
+        ap (λ n. drop n (x ∷ rest)) (the_next (length (before byte rest))) ∙ further (omega short)
+      where
+        the_next : (n : ℕ) → suc n + 1 ≡ suc (n + 1)
+        the_next n = omega
+
+-- 目印がないとき
+pub nothing_behind : (byte : ℕ) (l : List ℕ) → length l ≤ length (before byte l)
+    → drop (length (before byte l)) l ≡ after byte l
+nothing_behind _ [] _ = refl
+nothing_behind byte (x ∷ rest) long = go (nothing_behind byte rest) (eqb x byte) long
+  where
+    go : (length rest ≤ length (before byte rest) → drop (length (before byte rest)) rest ≡ after byte rest)
+        → (found : Bool) → suc (length rest) ≤ length (cond found [] (x ∷ before byte rest))
+        → drop (length (cond found [] (x ∷ before byte rest))) (x ∷ rest) ≡ cond found rest (after byte rest)
+    go _ true long = absurd omega
+    go further false long = further (omega long)
+
+-- ---- `before` のループ: `count` 個まで見て、目印はなかった
+
+differs : (x y : ℕ) → x ≢ y → eqb x y ≡ false
+differs x y other = grind
+
+same : (x y : ℕ) → x ≡ y → eqb x y ≡ true
+same x y is = grind
+
+-- 次の 1 文字が目印でなければ、1 つ進める。
+pub one_more : (byte count x : ℕ) (l : List ℕ)
+    → get_elem? l count ≡ some x → x ≢ byte
+    → before byte l ≡ take count l ++ before byte (drop count l)
+    → before byte l ≡ take (count + 1) l ++ before byte (drop (count + 1) l)
+one_more byte count x l here other so_far =
+    so_far
+    ∙ ap (λ it. take count l ++ before byte it) (drop_next l count here)
+    ∙ ap (λ found. take count l ++ cond found [] (x ∷ before byte (drop (count + 1) l))) (differs x byte other)
+    ∙ sym (append_assoc (take count l) [ x ] _)
+    ∙ ap (λ it. it ++ before byte (drop (count + 1) l)) (sym (take_next l count here))
+
+-- 次の 1 文字が目印なら、ここまでが答え。
+pub found_here : (byte count x : ℕ) (l : List ℕ)
+    → get_elem? l count ≡ some x → x ≡ byte
+    → before byte l ≡ take count l ++ before byte (drop count l)
+    → take count l ≡ before byte l
+found_here byte count x l here is so_far =
+    sym (so_far
+      ∙ ap (λ it. take count l ++ before byte it) (drop_next l count here)
+      ∙ ap (λ found. take count l ++ cond found [] (x ∷ before byte (drop (count + 1) l))) (same x byte is)
+      ∙ append-nil (take count l))
+
+-- 最後まで見ても目印がなければ、全部が答え。
+pub nowhere : (byte count : ℕ) (l : List ℕ)
+    → length l ≤ count
+    → before byte l ≡ take count l ++ before byte (drop count l)
+    → l ≡ before byte l
+nowhere byte count l all so_far =
+    sym (so_far
+      ∙ ap (λ it. take count l ++ before byte it) (drop_of_length-le l all)
+      ∙ append-nil (take count l)
+      ∙ take_of_length-le l all)

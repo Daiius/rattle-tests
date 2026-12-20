@@ -1,0 +1,108 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.request.crate.given use
+    all_blank-given, before-given, content_length-given, is_host-given, is_method-given, is_name-given, is_target-given, is_value-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
+    word_length-given
+from Rattle.request.specs.Fields use is_blank, is_digit, is_host_byte, largest, number, until_blank
+from Rattle.request.specs.Fields use skip_blanks as skipped
+from Rattle.request.specs.Grammar use is_method_byte, is_visible
+from Rattle.request.specs.Headers use every, is_name_byte, is_value_byte
+from Rattle.request.specs.Headers use same_name as same
+from Rattle.request.specs.Parse use before as front
+from Rattle.request.specs.Parse use parse_headers, size_from
+from Rattle.request.specs.Fields use all_allow
+from native.List use drop, length, take
+from std.List use ◌++◌
+from std.Bool use false
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- ここまでに見た `count` 個の中に、探しているバイトはなかった。
+abbrev pub before {𝓁} : before-given {𝓁, _}
+before = record {
+  loop-count = λ now.
+      (now.count ≤ length now.input.now)
+      × (front now.byte now.input.now ≡ take now.count now.input.now ++ front now.byte (drop now.count now.input.now));
+  loop-count-measure = λ now. length now.input - now.count;
+}
+
+abbrev pub is_method {𝓁} : is_method-given {𝓁, _}
+is_method = record {
+  loop-byte = λ now. every is_method_byte now.bytes.now ≡ every is_method_byte now.byte-iterator;
+}
+
+abbrev pub is_target {𝓁} : is_target-given {𝓁, _}
+is_target = record {
+  loop-byte = λ now. every is_visible now.bytes.now ≡ every is_visible now.byte-iterator;
+}
+
+abbrev pub is_name {𝓁} : is_name-given {𝓁, _}
+is_name = record {
+  loop-byte = λ now. every is_name_byte now.bytes.now ≡ every is_name_byte now.byte-iterator;
+}
+
+abbrev pub is_value {𝓁} : is_value-given {𝓁, _}
+is_value = record {
+  loop-byte = λ now. every is_value_byte now.bytes.now ≡ every is_value_byte now.byte-iterator;
+}
+
+-- ここまでは同じだった。
+abbrev pub same_name {𝓁} : same_name-given {𝓁, _}
+same_name = record {
+  loop-at = λ now.
+      (length now.one.now ≡ length now.other.now) × (now.at ≤ length now.one.now)
+      × (same now.one.now now.other.now ≡ same (drop now.at now.one.now) (drop now.at now.other.now));
+  loop-at-measure = λ now. length now.one - now.at;
+}
+
+abbrev pub all_blank {𝓁} : all_blank-given {𝓁, _}
+all_blank = record {
+  loop-byte = λ now. every is_blank now.bytes.now ≡ every is_blank now.byte-iterator;
+}
+
+abbrev pub skip_blanks {𝓁} : skip_blanks-given {𝓁, _}
+skip_blanks = record {
+  loop-rest = λ now. skipped now.rest.now ≡ skipped now.value.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+-- ここまでに見た `count` 個の中に、空白はなかった。
+abbrev pub word_length {𝓁} : word_length-given {𝓁, _}
+word_length = record {
+  loop-count = λ now.
+      (now.count ≤ length now.value.now)
+      × (length (until_blank now.value.now) ≡ now.count + length (until_blank (drop now.count now.value.now)));
+  loop-count-measure = λ now. length now.value - now.count;
+}
+
+abbrev pub is_host {𝓁} : is_host-given {𝓁, _}
+is_host = record {
+  loop-byte = λ now. every is_host_byte now.host.now ≡ every is_host_byte now.byte-iterator;
+}
+
+-- 全体の値は、ここまでの値に残りの桁を続けて読んだもの。
+abbrev pub content_length {𝓁} : content_length-given {𝓁, _}
+content_length = record {
+  loop-digit = λ now.
+      (now.number ≤ largest) × (every is_digit now.digits.now ≡ every is_digit now.digit-iterator)
+      × (number 0 now.digits.now ≡ number now.number now.digit-iterator);
+}
+
+-- 全体の答えは、今の状態から残りを読んだ答えと同じ。
+abbrev pub read_headers {𝓁} : read_headers-given {𝓁, _}
+read_headers = record {
+  rows = λ now.
+      (now.used + length now.rest.now < 2 ^ 63) × ((n : ℕ) → now.length ≡ some n → n ≤ largest)
+      × (size_from false none now.start (parse_headers now.input.now)
+        ≡ size_from now.host now.length now.used (parse_headers now.rest.now));
+  rows-measure = λ now. length now.rest;
+}
+
+-- ここまでの行は、どれも続けてよいと言っている。
+abbrev pub stays_open {𝓁} : stays_open-given {𝓁, _}
+stays_open = record {
+  rows = λ now. all_allow (parse_headers now.line.rest.now) ≡ all_allow (parse_headers now.rest.now);
+  rows-measure = λ now. length now.rest;
+}

@@ -1,0 +1,179 @@
+//! `public/` の中の file を 1 つ読み、HTTP の応答を組み立てる。
+//! 何を約束しているかは `specs/` にある。
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use std::io;
+use std::os::linux;
+
+/// 読める大きさの上限。`fetch` に渡す buffer の長さ。
+pub const LARGEST: usize = 65536;
+/// `build` に渡す buffer の長さ。header は 512 byte に収まる。
+pub const PAGE: usize = 66048;
+
+const AT_FDCWD: u32 = 0xffffff9c;
+const HOW: [u8; 24] = [0, 0x09, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0];
+
+/// file の名前に使ってよい文字か。
+fn is_file_byte(byte: u8) -> bool
+    ensures { result ≡ specs.is_file_byte byte }
+{
+    (97 <= byte && byte <= 122)
+        || (65 <= byte && byte <= 90)
+        || (48 <= byte && byte <= 57)
+        || byte == 45
+        || byte == 95
+        || byte == 46
+        || byte == 32
+        || 128 <= byte
+}
+
+/// 配信してよい名前か。
+pub fn is_file_name(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_file_name name.now }
+{
+    if name.len() == 0 || name[0] == 46 {
+        return false;
+    }
+    for &byte in name {
+        if !is_file_byte(byte) {
+            return false;
+        }
+    }
+    name.len() <= 100
+}
+
+/// `buffer` の `count` 番目から `piece` を書き足し、新しい長さを返す。
+pub fn append(buffer: &mut [u8], count: usize, piece: &[u8]) -> usize
+    requires { count + length piece.now ≤ length buffer.old }
+    ensures size { result ≡ count + length piece.now }
+    ensures same_length { length buffer.new ≡ length buffer.old }
+    ensures adds { take result buffer.new ≡ take count buffer.old ++ piece.now }
+{
+    let free = buffer.split_at_mut(count).1;
+    free.split_at_mut(piece.len()).0.copy_from_slice(piece);
+    count + piece.len()
+}
+
+/// 拡張子から Content-Type を決める。
+fn kind_of(name: &[u8]) -> &'static [u8]
+    ensures value { result.now ≡ specs.kind_of name.now }
+    ensures short { length result.now ≤ 40 }
+{
+    if name.ends_with(b".html") {
+        b"text/html; charset=utf-8"
+    } else if name.ends_with(b".css") {
+        b"text/css; charset=utf-8"
+    } else if name.ends_with(b".js") {
+        b"text/javascript; charset=utf-8"
+    } else if name.ends_with(b".txt") {
+        b"text/plain; charset=utf-8"
+    } else if name.ends_with(b".svg") {
+        b"image/svg+xml"
+    } else if name.ends_with(b".png") {
+        b"image/png"
+    } else {
+        b"application/octet-stream"
+    }
+}
+
+/// 10 進で書き足す。
+fn append_decimal(buffer: &mut [u8], count: usize, number: usize) -> usize
+    requires { (count + 5 ≤ length buffer.old) × (number < 100000) }
+    ensures size { result ≤ count + 5 }
+    ensures same_length { length buffer.new ≡ length buffer.old }
+    ensures adds { take result buffer.new ≡ take count buffer.old ++ specs.decimal number }
+{
+    let digits = [
+        48 + (number / 10000) as u8,
+        48 + (number / 1000 % 10) as u8,
+        48 + (number / 100 % 10) as u8,
+        48 + (number / 10 % 10) as u8,
+        48 + (number % 10) as u8,
+    ];
+    let skip = if number < 10 {
+        4
+    } else if number < 100 {
+        3
+    } else if number < 1000 {
+        2
+    } else if number < 10000 {
+        1
+    } else {
+        0
+    };
+    append(buffer, count, digits.split_at(skip).1)
+}
+
+/// `Content-Length` の値より後ろの header。
+fn after_size(stays: bool) -> &'static [u8]
+    ensures value { result.now ≡ specs.after_size stays }
+    ensures short { length result.now ≤ 200 }
+{
+    if stays {
+        b"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'\r\n\r\n"
+    } else {
+        b"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'\r\n\r\n"
+    }
+}
+
+/// 応答を `page` の先頭に組み立て、その長さを返す。HEAD なら `with_body` を `false` にする。
+/// `stays` が `false` なら、応答のあとに閉じると伝える。
+pub fn build(page: &mut [u8], name: &[u8], contents: &[u8], with_body: bool, stays: bool) -> usize
+    requires { (length page.old ≡ 66048) × (length contents.now ≤ 65536) }
+    ensures fits { result ≤ length page.new }
+    ensures value { take result page.new ≡ specs.file_page name.now contents.now with_body stays }
+{
+    let count = append(page, 0, b"HTTP/1.1 200 OK\r\nContent-Type: ");
+    let count = append(page, count, kind_of(name));
+    let count = append(page, count, b"\r\nContent-Length: ");
+    let count = append_decimal(page, count, contents.len());
+    let count = append(page, count, after_size(stays));
+    if with_body { append(page, count, contents) } else { count }
+}
+
+/// file の終わりか、buffer がいっぱいになるまで読む。読み取りに失敗したら `None`。
+fn read_all(file: u32, contents: &mut [u8]) -> Option<usize>
+    requires { length contents.old ≡ 65536 }
+    ensures same_length { length contents.new ≡ length contents.old }
+    ensures fits { (count : ℕ) → result ≡ Some count → count ≤ 65536 }
+    always io { specs.Own (specs.ReadsOn file io.old) io.log }
+    ensures io { specs.ReadAll file (specs.found_in result contents.new) io.old io.new }
+{
+    let mut count = 0;
+    while count < contents.len() {
+        let free = contents.split_at_mut(count).1;
+        match io::read(file, free) {
+            Ok(0) => return Some(count),
+            Ok(added) => count += added,
+            Err(_) => return None,
+        }
+    }
+    Some(count)
+}
+
+/// `public/` の中の file を読む。開けないか、読めなければ `None`。
+/// 長さが `LARGEST` に達したら、file はもっと長いかもしれない。
+pub fn fetch(name: &[u8], contents: &mut [u8]) -> Option<usize>
+    requires { (specs.is_file_name name.now ≡ true) × (length contents.old ≡ 65536) }
+    ensures same_length { length contents.new ≡ length contents.old }
+    ensures fits { (count : ℕ) → result ≡ Some count → count ≤ 65536 }
+    always io { specs.Own (specs.After (specs.Fetching name.now) io.old) io.log }
+    ensures io {
+        specs.After (λ calls. specs.Fetched name.now calls (specs.found_in result contents.new)) io.old io.new
+    }
+{
+    let mut path = [0; 128];
+    let count = append(&mut path, 0, b"public/");
+    let count = append(&mut path, count, name);
+    let count = append(&mut path, count, &[0]);
+    let answer = linux::openat2(AT_FDCWD, path.split_at(count).0, &HOW, 24);
+    if answer < 0 {
+        return None;
+    }
+    let file = answer as u32;
+    let found = read_all(file, contents);
+    unsafe { linux::close(file) };
+    found
+}

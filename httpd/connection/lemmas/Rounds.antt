@@ -1,0 +1,348 @@
+-- 1 回の時計と読み書きが、会話の記録をどう延ばすかの補題。`calls` はこの接続の、それまでの記録。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use file_response, is_ready, respond, wanted
+from Rattle.clock.specs use Asked, AsksClock, is_late, seconds
+from Rattle.connection.specs use
+    Answered, Blocked, Conversation, Ended, Enters, Finished, GaveUp, Holds, InRange, IsIdle, IsWaiting, IsWhole, Logs, OnlyClocks, Paused, Pausing, Phase, PhaseWaits,
+    Replying, Round, Sane, Since, TalkEnded, TalkRests, WaitsOn, is_idle, none_yet
+from Rattle.connection.types use Connection
+from Rattle.files.specs use done
+from Rattle.files.specs.Lemmas.Records use joins, length_take, nothing, read_after, write_after
+from Rattle.std.specs.Lemmas.Io use take-drop
+from Rattle.std.specs.System.Io use Exchange, Reads, Transfers, Writes, bytes_read, count_of, is_counted
+from Rattle.talk.specs use
+    Answers, IsReady, Progress, Receiving, SentSoFar, SoFar, Talk, Writing, cut_off, fixed, from_file, looking, no_files,
+    not_sent, only_checked, only_looked, timed_out, timeout
+from Rattle.talk.specs.Lemmas.Moves use
+    a_read, a_write, answering, clock_after, goes_on, has_read, only_clock, read_more, only_read, sent_up_to, take_all, write_more
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.Bool use eqb, ltb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- ---- 受信
+
+-- 時計を読んだら時間切れだった
+pub late_receiving : {client : ℕ} {calls : List Exchange} {started : Option ℕ} {input : List ℕ}
+    → SoFar client [] calls started input → length input ≤ 4096
+    → (clock : Exchange) → AsksClock clock
+    → (it : Receiving client (calls ++ [ clock ]) input) × (is_late started (seconds clock) ≡ true → timed_out it ≡ true)
+late_receiving {client} {calls} {started} {input} so_far few clock asks =
+    subst (λ all. (it : Receiving client all input) × (is_late started (seconds clock) ≡ true → timed_out it ≡ true))
+      (ap (◌++ [ clock ]) so_far.next)
+      ((only_clock so_far few clock refl asks).1,
+        λ late. sym (λ i. is_late (so_far.is_started i) (seconds clock)) ∙ late)
+
+-- 時計を読んだだけ
+pub looked : {client : ℕ} {calls : List Exchange} {started : Option ℕ} {input : List ℕ}
+    → (so_far : SoFar client [] calls started input)
+    → (clock : Exchange) → AsksClock clock → is_late started (seconds clock) ≡ false
+    → SoFar client [] (calls ++ [ clock ]) started input
+looked so_far clock asks on_time = record {
+  first = so_far.first; pairs = so_far.pairs ++ [ clock ]; reads = so_far.reads;
+  next = ap (◌++ [ clock ]) so_far.next; asks = so_far.asks; is_started = so_far.is_started;
+  in_time = only_looked so_far.pairs so_far.reads clock so_far.in_time asks
+      (sym (λ i. is_late (so_far.is_started i) (seconds clock)) ∙ on_time);
+  reading = so_far.reading; short = so_far.short;
+}
+
+-- 時計と read を 1 回ずつ
+mod _ {client count size : ℕ} {old : List ℕ} {calls middle after : List Exchange} {started : Option ℕ}
+    (so_far : SoFar client [] calls started (take count old))
+    (clock : Exchange) (asks : AsksClock clock) (on_time : is_late started (seconds clock) ≡ false)
+    (it : Reads client size middle after) where
+
+  same_order : (calls ++ [ clock ]) ++ [ it.call ] ≡ calls ++ [ clock, it.call ]
+  same_order = append_assoc calls [ clock ] [ it.call ]
+
+  abbrev asked : Asked (seconds clock) calls (calls ++ [ clock ])
+  asked = (clock, refl, asks, refl)
+
+  pub read_on : {input : List ℕ} → Transfers client client (so_far.reads ++ [ it.call ]) input []
+      → is_ready input ≡ false → SoFar client [] (calls ++ [ clock, it.call ]) started input
+  read_on {input} reading short = subst (λ all. SoFar client [] all started input) same_order
+      (goes_on so_far asked on_time (read_after it (calls ++ [ clock ])) reading short)
+
+  pub read_last : {input : List ℕ} → Transfers client client (so_far.reads ++ [ it.call ]) input [] → length input ≤ 4096
+      → (done : Receiving client (calls ++ [ clock, it.call ]) input) × (timed_out done ≡ false)
+  read_last {input} reading few =
+      subst (λ all. (done : Receiving client all input) × (timed_out done ≡ false))
+        (ap (◌++ [ clock, it.call ]) so_far.next)
+        (has_read so_far asked on_time (read_after it (calls ++ [ clock ])) reading few, refl)
+
+  -- 何 byte 読めたかに関係なく
+  pub read_somehow : length (take count old) + size ≤ 4096
+      → (input : List ℕ) × (done : Receiving client (calls ++ [ clock, it.call ]) input) × (timed_out done ≡ false)
+  read_somehow few =
+      let (reading, short) = read_more so_far asked on_time (read_after it (calls ++ [ clock ])) few in
+      let (all, in_time) = read_last reading short in
+      (_, all, in_time)
+
+  -- 1 byte も読めなかった
+  pub read_none : length (take count old) + size ≤ 4096 → count_of it.call ≡ 0
+      → SoFar client [] (calls ++ [ clock, it.call ]) started (take count old)
+  read_none few none_moved =
+      let (reading, _) = read_more so_far asked on_time (read_after it (calls ++ [ clock ])) few in
+      let same : take count old ++ bytes_read it.call ≡ take count old =
+              ap (λ n. take count old ++ take n (get_or it.call.received 0 [])) none_moved ∙ append-nil (take count old) in
+      read_on (subst (λ input. Transfers client client (so_far.reads ++ [ it.call ]) input []) same reading) so_far.short
+
+-- ---- 待ちと終わり
+
+pub waits_after : {client : ℕ} (calls : List Exchange) (clock last : Exchange)
+    → is_counted client client last ≡ true → Blocked last → WaitsOn client (calls ++ [ clock, last ])
+waits_after calls clock last counted blocked =
+    (calls ++ [ clock ], last, [], append_assoc calls [ clock ] [ last ], counted, blocked, tt)
+
+-- 前に何があっても、最後の読み書きは変わらない
+pub waits_later : {client : ℕ} (more : List Exchange) {next : List Exchange} → WaitsOn client next → WaitsOn client (more ++ next)
+waits_later more (earlier, last, clocks, is, counted, blocked, only) =
+    (more ++ earlier, last, clocks, append_assoc more earlier (last ∷ clocks) ∙ ap (more ++◌) is, counted, blocked, only)
+
+still_clocks : (clocks : List Exchange) (clock : Exchange) → OnlyClocks clocks → AsksClock clock → OnlyClocks (clocks ++ [ clock ])
+still_clocks [] _ _ asks = (asks, tt)
+still_clocks (_ ∷ rest) clock (first, others) asks = (first, still_clocks rest clock others asks)
+
+pub still_waits : {client : ℕ} (calls : List Exchange) (clock : Exchange) → AsksClock clock
+    → WaitsOn client calls → WaitsOn client (calls ++ [ clock ])
+still_waits calls clock asks (earlier, last, clocks, is, counted, blocked, only) =
+    (earlier, last, clocks ++ [ clock ], sym (append_assoc earlier (last ∷ clocks) [ clock ]) ∙ ap (◌++ [ clock ]) is, counted, blocked, still_clocks clocks clock only asks)
+
+pub gave_up : {client : ℕ} (calls : List Exchange) (clock last : Exchange)
+    → is_counted client client last ≡ true → count_of last ≡ 0 → (Blocked last → ⊥) → GaveUp client (calls ++ [ clock, last ])
+gave_up calls clock last counted none_moved not_blocked =
+    (calls ++ [ clock ], last, append_assoc calls [ clock ] [ last ], counted, none_moved, not_blocked)
+
+-- ---- 送信
+
+-- 応答が決まれば、file は閉じてある
+pub progress_of : {stays late : Bool} {input response : List ℕ} {files : List Exchange}
+    → Answers stays late input files response → Progress late input files
+progress_of (timeout _ _) = no_files
+progress_of (fixed _ _ _ _) = no_files
+progress_of (from_file name with_body files found _ late whole is_wanted it) =
+    looking name with_body files late whole is_wanted (done files found it)
+
+written : {client : ℕ} {sending : List Exchange} {started : Option ℕ} {sent : List ℕ}
+    → SentSoFar client [] sending started sent → Writing client sending sent
+written {client} {sent = sent} so_far = subst (λ all. Writing client all sent) so_far.next (sent_up_to so_far)
+
+-- 受信中の記録を、1 リクエスト分の会話として見る
+abbrev pub only_reading : (served : ℕ) {client : ℕ} {calls : List Exchange} {input : List ℕ}
+    → Receiving client calls input → Round served client calls
+only_reading served {calls = calls} {input = input} it = record {
+  stays = false; input = input; written = []; talking = calls; note = []; in_order = append-nil calls;
+  talk = only_read it; unasked = λ _ _. refl; noted = inl refl;
+}
+
+-- 応答が決まったあとの記録を、1 リクエスト分の会話として見る
+abbrev pub a_round : {stays : Bool} {served client : ℕ} {calls files sending : List Exchange} {input sent rest bytes : List ℕ}
+    → (it : Receiving client calls input) → Answers stays (timed_out it) input files bytes
+    → (0 < served → input ≡ [] → ⊥)
+    → Writing client sending sent → sent ++ rest ≡ bytes → Round served client (calls ++ (files ++ sending))
+a_round {stays} {calls = calls} {files = files} {sending = sending} {input = input} {sent = sent} it answers asked wrote is_all = record {
+  stays = stays; input = input; written = sent; talking = calls ++ (files ++ sending); note = []; in_order = append-nil _; noted = inl refl;
+  talk = answering it (progress_of answers) answers wrote is_all;
+  unasked = λ later none. absurd (asked later none);
+}
+
+pub talk_of : {stays : Bool} {served client : ℕ} {started : Option ℕ} {input response sent rest : List ℕ} {calls : List Exchange}
+    → Replying stays served client started input response sent calls → sent ++ rest ≡ response → Round served client calls
+talk_of {served = served} {client} it is_all =
+    subst (Round served client) it.in_order (a_round it.received it.answers it.asked (written it.so_far) is_all)
+
+-- 送信を始めて、時計を読んだところ。会話は「受信 ++ file ++ 時計」になっている。
+pub reply_begins : {stays : Bool} {served client : ℕ} {calls files : List Exchange} {input response : List ℕ}
+    → (it : Receiving client calls input) → Answers stays (timed_out it) input files response
+    → (0 < served → input ≡ [] → ⊥)
+    → (clock : Exchange) → AsksClock clock
+    → Replying stays served client (seconds clock) input response [] (calls ++ (files ++ [ clock ]))
+reply_begins {calls = calls} {files = files} {input = input} it answers asked clock asks = record {
+  receiving = calls; files = files; sending = [ clock ]; in_order = refl; received = it; answers = answers; asked = asked;
+  so_far = record {
+    first = clock; pairs = []; writes = []; next = refl; asks = asks; is_started = refl;
+    in_time = not_sent; writing = nothing;
+  };
+}
+
+-- 変数の値に結び付ける
+pub reply_holds : {stays : Bool} {served client : ℕ} {started : Option ℕ} {input response : List ℕ} {calls : List Exchange} (it : Connection)
+    → it.stays ≡ stays → it.served ≡ served → it.descriptor ≡ client → it.sending ≡ true → it.count ≡ 0 → it.started ≡ started → take it.asked it.input ≡ input → take it.size it.page ≡ response
+    → Replying stays served client started input response [] calls → Holds it calls
+reply_holds {calls = calls} it is_stays is_served is_client phase zero_count is_started is_request is_response reply =
+    subst (λ sending. Phase sending it calls) (sym phase)
+      (transport (λ i. Replying (sym is_stays i) (sym is_served i) (sym is_client i) (sym is_started i) (sym is_request i) (sym is_response i) (take (sym zero_count i) (sym is_response i)) calls) reply)
+
+mod _ {stays : Bool} {served client : ℕ} {started : Option ℕ} {input response sent : List ℕ} {calls : List Exchange}
+    (it : Replying stays served client started input response sent calls) (clock : Exchange) (asks : AsksClock clock) where
+
+  pub longer : (more : List Exchange) → it.receiving ++ (it.files ++ (it.sending ++ more)) ≡ calls ++ more
+  longer more =
+      ap (it.receiving ++◌) (sym (append_assoc it.files it.sending more))
+      ∙ (sym (append_assoc it.receiving (it.files ++ it.sending) more) ∙ ap (◌++ more) it.in_order)
+
+  -- 時計を読んだところ。時間内かどうかは、まだ見ていない
+  pub just_looked : {rest : List ℕ} → sent ++ rest ≡ response → Round served client (calls ++ [ clock ])
+  just_looked is_all =
+      subst (Round served client) (longer [ clock ])
+        (a_round it.received it.answers it.asked
+          (subst (λ all. Writing client all sent) (ap (◌++ [ clock ]) it.so_far.next) (clock_after it.so_far clock asks)) is_all)
+
+  -- 送信が時間切れになった
+  pub cut_short : {rest : List ℕ} → sent ++ rest ≡ response → is_late started (seconds clock) ≡ true → TalkEnded served client (calls ++ [ clock ])
+  cut_short {rest} is_all late =
+      let (sending, is_cut) = cut in
+      subst (TalkEnded served client) (longer [ clock ])
+        (a_round it.received it.answers it.asked sending is_all, inr (refl, inr (inr (inl is_cut))))
+    where
+      cut : (sending : Writing client (it.sending ++ [ clock ]) sent) × (cut_off sending ≡ true)
+      cut = subst (λ all. (sending : Writing client all sent) × (cut_off sending ≡ true)) (ap (◌++ [ clock ]) it.so_far.next)
+          (clock_after it.so_far clock asks, sym (λ i. is_late (it.so_far.is_started i) (seconds clock)) ∙ late)
+
+  -- 時計を読んだだけ
+  abbrev pub checked : is_late started (seconds clock) ≡ false → Replying stays served client started input response sent (calls ++ [ clock ])
+  checked on_time = record {
+    receiving = it.receiving; files = it.files; sending = it.sending ++ [ clock ]; in_order = longer [ clock ];
+    received = it.received; answers = it.answers; asked = it.asked;
+    so_far = record {
+      first = it.so_far.first; pairs = it.so_far.pairs ++ [ clock ]; writes = it.so_far.writes;
+      next = ap (◌++ [ clock ]) it.so_far.next; asks = it.so_far.asks; is_started = it.so_far.is_started;
+      in_time = only_checked it.so_far.pairs it.so_far.writes clock it.so_far.in_time asks
+          (sym (λ i. is_late (it.so_far.is_started i) (seconds clock)) ∙ on_time);
+      writing = it.so_far.writing;
+    };
+  }
+
+  -- 切断かエラーで、書けなくなった
+  pub send_fails : {last : Exchange} {sent' rest : List ℕ} → sent' ++ rest ≡ response
+      → is_counted client client last ≡ true → count_of last ≡ 0 → (Blocked last → ⊥)
+      → (after : SentSoFar client [] (it.sending ++ [ clock, last ]) started sent')
+      → TalkEnded served client (calls ++ [ clock, last ])
+  send_fails {last} {sent'} is_all counted none_moved not_blocked after =
+      subst (TalkEnded served client) (longer [ clock, last ])
+        (a_round it.received it.answers it.asked (written after) is_all,
+          inr (refl, inr (inl (gave_up it.sending clock last counted none_moved not_blocked))))
+
+-- 時計と write を 1 回ずつ
+mod _ {stays : Bool} {served client count : ℕ} {started : Option ℕ} {input response rest : List ℕ} {calls middle after : List Exchange}
+    (it : Replying stays served client started input response (take count response) calls)
+    (clock : Exchange) (asks : AsksClock clock) (on_time : is_late started (seconds clock) ≡ false)
+    (is_rest : rest ≡ drop count response) (write : Writes client rest middle after) where
+
+  abbrev wrote : SentSoFar client [] (it.sending ++ [ clock, write.call ]) started (take (count + count_of write.call) response)
+  wrote = subst (λ all. SentSoFar client [] all started (take (count + count_of write.call) response))
+      (append_assoc it.sending [ clock ] [ write.call ])
+      (write_more it.so_far (clock, refl, asks, refl) on_time is_rest (write_after write (it.sending ++ [ clock ])))
+
+  abbrev pub write_on : Replying stays served client started input response (take (count + count_of write.call) response) (calls ++ [ clock, write.call ])
+  write_on = record {
+    receiving = it.receiving; files = it.files; sending = it.sending ++ [ clock, write.call ];
+    in_order = longer it clock asks [ clock, write.call ]; received = it.received; answers = it.answers; asked = it.asked; so_far = wrote;
+  }
+
+  pub write_fails : count_of write.call ≡ 0 → (Blocked write.call → ⊥) → TalkEnded served client (calls ++ [ clock, write.call ])
+  write_fails none_moved not_blocked =
+      send_fails it clock asks (take-drop _ response) (a_write write) none_moved not_blocked wrote
+
+-- 全部書き終えて、ログを残した
+pub all_sent : {stays : Bool} {served client : ℕ} {started : Option ℕ} {input response sent : List ℕ} {calls : List Exchange}
+    → Replying stays served client started input response sent calls → sent ≡ response → (call : Exchange) → Logs input response call
+    → (it : Round served client (calls ++ [ call ])) × (it.stays ≡ stays) × IsWhole it
+all_sent {stays} {served} {client} {input = input} {sent = sent} it whole call logs =
+    let answers = subst (Answers stays (timed_out it.received) input it.files) (sym whole) it.answers in
+    let logs_it = subst (λ sent. Logs input sent call) (sym whole) logs in
+    subst (λ calls. (it : Round served client (calls ++ [ call ])) × (it.stays ≡ stays) × IsWhole it) it.in_order
+      (record {
+        stays = stays; input = input; written = sent; talking = it.receiving ++ (it.files ++ it.sending); note = [ call ]; in_order = refl;
+        talk = answering it.received (progress_of it.answers) it.answers (written it.so_far) (append-nil sent ∙ whole);
+        unasked = λ later none. absurd (it.asked later none); noted = inr (answers, call, refl, logs_it);
+      }, refl, (answers, call, refl, logs_it))
+
+-- ---- 待ちになっている変数と記録が合っていれば、会話も待ちの状態にある
+
+short_take : (count : ℕ) (bytes : List ℕ) → length (take count bytes) ≤ count
+short_take zero _ = omega
+short_take (suc _) [] = omega
+short_take (suc count) (_ ∷ rest) = omega (short_take count rest)
+
+-- 受信で待っている
+waiting_round : {calls : List Exchange} (it : Connection) → InRange false it.count it.size → PhaseWaits false it calls
+    → (round : Round it.served it.descriptor calls) × IsWaiting round × (round.input ≡ take it.count it.input)
+      × (round.talk.files ≡ []) × (round.talk.sending ≡ [])
+waiting_round it few (so_far, waits) = (only_reading it.served (record {
+      first = [ so_far.first ]; pairs = so_far.pairs; last = []; reads = so_far.reads;
+      in_order = ap (so_far.first ∷◌) (append-nil so_far.pairs) ∙ so_far.next;
+      first_clock = so_far.asks; last_clock = tt; in_time = so_far.in_time; reading = so_far.reading;
+      at_most = omega only (short_take it.count it.input, few);
+    }), (refl, inl (waits, refl, refl)), refl, refl, refl)
+
+pub pausing_talk : {calls : List Exchange} (it : Connection) → Sane it → Pausing it calls → TalkRests it.served it.descriptor calls
+pausing_talk {calls} it sane = go it.sending sane.0
+  where
+    go : (sending : Bool) → InRange sending it.count it.size → PhaseWaits sending it calls → TalkRests it.served it.descriptor calls
+    go true _ (reply, waits) = subst (TalkRests it.served it.descriptor) reply.in_order
+        (a_round reply.received reply.answers reply.asked (written reply.so_far) (take-drop it.count (take it.size it.page)),
+          (refl, inr (waits, (take it.size it.page, reply.answers))))
+    go false few waiting = let it = waiting_round it few waiting in (it.0, it.1)
+
+-- 次のリクエストを待っているだけの接続は、終わってもよい
+pub idle_ends : {calls : List Exchange} (it : Connection) → Sane it → it.sending ≡ false → it.count ≡ 0 → 0 < it.served
+    → Pausing it calls → TalkEnded it.served it.descriptor calls
+idle_ends {calls} it sane phase zero_count later pauses =
+    let waiting = waiting_round it (subst (λ sending. InRange sending it.count it.size) phase sane.0)
+            (subst (λ sending. PhaseWaits sending it calls) phase pauses) in
+    let (round, waits, is_input, no_file, no_sending) = waiting in
+    (round, inr (waits.0, inr (inr (inr (later, is_input ∙ ap (λ n. take n it.input) zero_count, no_file, no_sending)))))
+
+-- 列の最後に何かを試したのなら、その列は空ではない
+tried_something : {client : ℕ} {calls : List Exchange} → WaitsOn client calls → calls ≡ [] → ⊥
+tried_something ([], _, _, is, _, _, _) nothing_there = absurd (cc only (is, nothing_there))
+tried_something (_ ∷ _, _, _, is, _, _, _) nothing_there = absurd (cc only (is, nothing_there))
+
+-- 待ちになっている接続の全体。次のリクエストを待つだけの接続かどうかは、変数を見れば分かる
+pub paused_whole : {calls : List Exchange} (it : Connection) → Sane it → length it.input ≡ 4096 → Paused it calls
+    → (whole : Conversation it.descriptor calls) × IsWaiting whole.round × (is_idle it ≡ false → IsIdle whole.round → ⊥)
+paused_whole {calls} it sane full (before, now, is, earlier, pauses) = go it.sending refl
+  where
+    Goal : Type 0
+    Goal = (whole : Conversation it.descriptor calls) × IsWaiting whole.round × (is_idle it ≡ false → IsIdle whole.round → ⊥)
+    as_whole : (round : Round it.served it.descriptor now) → Conversation it.descriptor calls
+    as_whole round = record { served = it.served; before = before; now = now; in_order = is; earlier = earlier; round = round }
+    reading : it.sending ≡ false → Goal
+    reading phase =
+        let few : it.count < 4096 = subst (λ sending. InRange sending it.count it.size) phase sane.0 in
+        let (round, waits, is_input, _, _) = waiting_round it few (subst (λ sending. PhaseWaits sending it now) phase pauses) in
+        (as_whole round, waits, λ busy (later, unread, _, _).
+          let zero_count : it.count ≡ 0 = sym (length_take it.count it.input (omega only (few, full))) ∙ ap length (sym is_input ∙ unread) in
+          absurd (cc only (busy, idle it.sending it.count it.served phase zero_count later)))
+      where
+        idle : (sending : Bool) (count served : ℕ) → sending ≡ false → count ≡ 0 → 0 < served → (not sending && eqb count 0) && ltb 0 served ≡ true
+        idle true _ _ is _ _ = absurd (cc only is)
+        idle false count served _ empty later = grind only (empty, later)
+    writing : it.sending ≡ true → Goal
+    writing phase =
+        let (reply, waits) = subst (λ sending. PhaseWaits sending it now) phase pauses in
+        let (round, round_waits, sends) = subst (λ calls. (round : Round it.served it.descriptor calls) × IsWaiting round × (round.talk.sending ≡ [] → ⊥)) reply.in_order
+                (a_round reply.received reply.answers reply.asked (written reply.so_far) (take-drop it.count (take it.size it.page)),
+                  (refl, inr (waits, (take it.size it.page, reply.answers))), tried_something waits) in
+        (as_whole round, round_waits, λ _ (_, _, _, unsent). sends unsent)
+    go : (sending : Bool) → it.sending ≡ sending → Goal
+    go true is = writing is
+    go false is = reading is
+
+pub finished_whole : {client : ℕ} {calls : List Exchange} → Finished client calls → (whole : Conversation client calls) × Ended whole.round
+finished_whole (served, (before, now, is, earlier, (round, ended))) =
+    (record { served = served; before = before; now = now; in_order = is; earlier = earlier; round = round }, ended)
+
+-- 始めたばかりの接続
+pub just_begun : {calls : List Exchange} (it : Connection) → it.served ≡ 0 → Holds it calls → Since (Enters true it) it.served it.descriptor calls
+just_begun {calls} it first holds =
+    subst (λ served. Since (Enters true it) served it.descriptor calls) (sym first) ([], calls, refl, none_yet, inl (refl, holds))
+
+pub first_whole : {client : ℕ} {calls : List Exchange} → Round 0 client calls → Conversation client calls
+first_whole {calls = calls} round = record { served = 0; before = []; now = calls; in_order = refl; earlier = none_yet; round = round }

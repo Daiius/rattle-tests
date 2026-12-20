@@ -1,0 +1,147 @@
+-- epoll_wait の答えの読み取り。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.epoll.specs use Found, IsSorted, Reports, Sorts, slots, stop_mark
+from Rattle.std.specs.System.Io use Exchange, count_of
+from Rattle.std.specs.System.Linux use AreFilled, Gave
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌<ℤ◌
+from native.List use drop, get_elem?, get_or, length, set, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- 立てた印は立ったまま、ほかの印も消えない
+pub raised : (flags : List Bool) (i j : ℕ) → j < length flags → (i ≡ j) ⊎ (get_or flags j false ≡ true) → get_or (set flags i true) j false ≡ true
+raised [] _ _ few _ = absurd (omega only few)
+raised (_ ∷ _) zero zero _ _ = refl
+raised (_ ∷ _) zero (suc _) _ (inl is) = absurd (cc only is)
+raised (_ ∷ _) zero (suc _) _ (inr was) = was
+raised (_ ∷ _) (suc _) zero _ (inl is) = absurd (cc only is)
+raised (_ ∷ _) (suc _) zero _ (inr was) = was
+raised (_ ∷ rest) (suc i) (suc j) few (inl is) = raised rest i j (omega only few) (inl (omega only is))
+raised (_ ∷ rest) (suc i) (suc j) few (inr was) = raised rest i j (omega only few) (inr was)
+
+pub last_or_not : (i n : ℕ) → i < suc n → (i < n) ⊎ (i ≡ n)
+last_or_not zero zero _ = inr refl
+last_or_not zero (suc _) _ = inl omega
+last_or_not (suc _) zero few = absurd (omega only few)
+last_or_not (suc i) (suc n) few = elim (last_or_not i n (omega only few)) [
+      | inl less ↦ inl (omega only less)
+      | inr same ↦ inr (ap suc same)
+    ]
+
+pub one_more : {events : List ℕ} {count : ℤ} {flags flags_after : List Bool} {arrived arrived_after called called_after : Bool} {upto : ℕ}
+    → Sorts events count flags arrived called upto
+    → ((number : ℕ) → IsSorted flags arrived called number → IsSorted flags_after arrived_after called_after number)
+    → (pos upto <ℤ count → (number : ℕ) → get_elem? events (upto * 12 + 4) ≡ some number → IsSorted flags_after arrived_after called_after number)
+    → (called_after ≡ true → (called ≡ true) ⊎ ((pos upto <ℤ count) × (get_elem? events (upto * 12 + 4) ≡ some stop_mark)))
+    → Sorts events count flags_after arrived_after called_after (suc upto)
+one_more {events} {count} {upto = upto} (so_far, found) keeps now why =
+    (λ index few is_there number is. elim (last_or_not index upto few) [
+      | inl less ↦ keeps number (so_far index less is_there number is)
+      | inr same ↦ now (subst (λ i. pos i <ℤ count) same is_there) number (subst (λ i. get_elem? events (i * 12 + 4) ≡ some number) same is)
+    ], λ is. elim (why is) [
+      | inl was ↦ let (index, few, is_there, it) = found was in (index, omega only few, is_there, it)
+      | inr (is_there, it) ↦ (upto, omega, is_there, it)
+    ])
+
+from_front : (n : ℕ) (all : List ℕ) (i it : ℕ) → get_elem? (take n all) i ≡ some it → get_elem? all i ≡ some it
+from_front zero _ _ _ is = absurd (cc only is)
+from_front (suc _) [] _ _ is = absurd (cc only is)
+from_front (suc _) (_ ∷ _) zero _ is = is
+from_front (suc n) (_ ∷ rest) (suc i) it is = from_front n rest i it is
+
+below : (index : ℕ) (answer : ℤ) → index < elim answer as (λ _. ℕ) [ pos count ↦ count | _ ↦ 0 ] → pos index <ℤ answer
+below index (pos count) few = record { by_parts = omega only few }
+below index (negsuc _) few = absurd (omega only few)
+
+-- 知らせは、どれも読み取ってある
+pub all_sorted : {call : Exchange} {old events : List ℕ} {count : ℤ} {flags : List Bool} {arrived called : Bool}
+    → Gave call [ (old, events) ] count → Sorts events count flags arrived called 34
+    → (number : ℕ) → Reports call number → IsSorted flags arrived called number
+all_sorted {call} {old} {events} {count} (same, ((_, front), _)) (sorts, _) number (index, few, answered, is) =
+    sorts index few (subst (pos index <ℤ◌) (sym same) (below index call.result answered)) number
+      (from_front (length (get_or call.received 0 [])) events (index * 12 + 4) number
+        (subst (λ got. get_elem? got (index * 12 + 4) ≡ some number) (sym front) is))
+
+pub sorted_as : {events : List ℕ} {count : ℤ} {flags now_flags : List Bool} {arrived now_arrived called now_called : Bool} {upto : ℕ}
+    → now_flags ≡ flags → now_arrived ≡ arrived → now_called ≡ called
+    → Sorts events count flags arrived called upto → Sorts events count now_flags now_arrived now_called upto
+sorted_as {events} {count} {upto = upto} same same_too same_three =
+    transport (λ i. Sorts events count (sym same i) (sym same_too i) (sym same_three i) upto)
+
+-- kernel が書いた部分の中にあるか、渡したときのままか
+written_or_old : (n : ℕ) (new old : List ℕ) (j it : ℕ) → length new ≡ length old → drop n new ≡ drop n old → get_elem? new j ≡ some it
+    → (get_elem? (take n new) j ≡ some it) ⊎ (get_elem? old j ≡ some it)
+written_or_old zero _ _ j _ _ same is = inr (sym (ap (λ all. get_elem? all j) same) ∙ is)
+written_or_old (suc _) [] _ _ _ _ _ is = absurd (cc only is)
+written_or_old (suc _) (_ ∷ _) [] _ _ size _ _ = absurd (omega only size)
+written_or_old (suc _) (_ ∷ _) (_ ∷ _) zero _ _ _ is = inl is
+written_or_old (suc n) (_ ∷ new) (_ ∷ old) (suc j) it size same is = written_or_old n new old j it (omega only size) same is
+
+above : (index : ℕ) (answer : ℤ) → pos index <ℤ answer → index < elim answer as (λ _. ℕ) [ pos count ↦ count | _ ↦ 0 ]
+above index (pos count) few = omega only few
+above index (negsuc _) few = absurd (omega only few)
+
+-- 渡した buffer にはなかった目印なので、kernel が知らせたものである
+pub found_reports : {call : Exchange} {old events : List ℕ} {count : ℤ}
+    → Gave call [ (old, events) ] count → ((j : ℕ) → get_elem? old j ≡ some stop_mark → ⊥)
+    → Found events count stop_mark 34 → Reports call stop_mark
+found_reports {call} {old} {events} {count} (same, ((size, front), (back, _))) never (index, few, answered, is) =
+    (index, few, above index call.result (subst (pos index <ℤ◌) same answered),
+      elim (written_or_old (length (get_or call.received 0 [])) events old (index * 12 + 4) stop_mark size back is) [
+        | inl inside ↦ subst (λ got. get_elem? got (index * 12 + 4) ≡ some stop_mark) front inside
+        | inr was ↦ absurd (never (index * 12 + 4) was)
+      ])
+
+-- ---- 知らせがあったかどうかは、答えを見れば決まる
+
+less_or_not : (a b : ℕ) → (a < b) ⊎ (a < b → ⊥)
+less_or_not _ zero = inr λ few. absurd (omega only few)
+less_or_not zero (suc _) = inl omega
+less_or_not (suc a) (suc b) = elim (less_or_not a b) [
+  | inl less ↦ inl (omega only less)
+  | inr other ↦ inr λ few. other (omega only few)
+]
+
+equal_or_not : (a b : ℕ) → (a ≡ b) ⊎ (a ≡ b → ⊥)
+equal_or_not zero zero = inl refl
+equal_or_not zero (suc _) = inr λ is. absurd (cc only is)
+equal_or_not (suc _) zero = inr λ is. absurd (cc only is)
+equal_or_not (suc a) (suc b) = elim (equal_or_not a b) [
+  | inl is ↦ inl (ap suc is)
+  | inr other ↦ inr λ is. other (omega only is)
+]
+
+holds_or_not : (it : Option ℕ) (number : ℕ) → (it ≡ some number) ⊎ (it ≡ some number → ⊥)
+holds_or_not none _ = inr λ is. absurd (cc only is)
+holds_or_not (some it) number = elim (equal_or_not it number) [
+  | inl is ↦ inl (ap some is)
+  | inr other ↦ inr λ is. other (cc only is)
+]
+
+pub reports_or_not : (call : Exchange) (number : ℕ) → Reports call number ⊎ (Reports call number → ⊥)
+reports_or_not call number = go 34
+  where
+    Before : (n : ℕ) → Type 0
+    Before n = (index : ℕ) × (index < n) × (index < count_of call) × (get_elem? (get_or call.received 0 []) (index * 12 + 4) ≡ some number)
+    go : (n : ℕ) → Before n ⊎ (Before n → ⊥)
+    go zero = inr λ it. absurd (omega only it.1)
+    go (suc n) = elim (go n) [
+      | inl (index, few, there, is) ↦ inl (index, omega only few, there, is)
+      | inr nowhere ↦ elim (less_or_not n (count_of call)) [
+          | inr too_few ↦ inr λ (index, few, there, is). elim (last_or_not index n few) [
+              | inl less ↦ nowhere (index, less, there, is)
+              | inr same ↦ too_few (subst (λ i. i < count_of call) same there)
+            ]
+          | inl there_too ↦ elim (holds_or_not (get_elem? (get_or call.received 0 []) (n * 12 + 4)) number) [
+              | inl here ↦ inl (n, omega, there_too, here)
+              | inr not_here ↦ inr λ (index, few, there, is). elim (last_or_not index n few) [
+                  | inl less ↦ nowhere (index, less, there, is)
+                  | inr same ↦ not_here (subst (λ i. get_elem? (get_or call.received 0 []) (i * 12 + 4) ≡ some number) same is)
+                ]
+            ]
+        ]
+    ]

@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.journal.crate.given use put-given
+from Rattle.journal.specs use show_all
+from Prim.Native.Nat use ◌+◌
+from native.List use length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- 書いた分に、まだ書いていない分を足すと、いつも同じ。
+abbrev pub put {𝓁} : put-given {𝓁, _}
+put = record {
+  loop-rest = λ now.
+      (length now.place.old ≡ length now.args.place.old) × (now.end + length now.rest.now ≡ now.args.count + length now.args.bytes.now)
+      × (take now.end now.place.old ++ show_all now.rest.now ≡ take now.args.count now.args.place.old ++ show_all now.args.bytes.now);
+}

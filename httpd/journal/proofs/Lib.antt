@@ -1,0 +1,98 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Meaning
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+use Rattle.journal.crate.needs as needs
+from Rattle.journal.specs use show_all, shown
+from Rattle.request.specs use before
+from native.List use drop, get_elem?, length, length-set, set, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+take_all : (count : ℕ) (bytes : List ℕ) → length bytes ≤ count → take count bytes ≡ bytes
+take_all zero [] _ = refl
+take_all zero (_ ∷ _) few = absurd (omega only few)
+take_all (suc _) [] _ = refl
+take_all (suc count) (x ∷ rest) few = ap (x ∷◌) (take_all count rest (omega only few))
+
+drop_all : (count : ℕ) (bytes : List ℕ) → length bytes ≤ count → drop count bytes ≡ []
+drop_all zero [] _ = refl
+drop_all zero (_ ∷ _) few = absurd (omega only few)
+drop_all (suc _) [] _ = refl
+drop_all (suc count) (_ ∷ rest) few = drop_all count rest (omega only few)
+
+-- 1 文字書き足す
+take_set : (count byte : ℕ) (place : List ℕ) → count < length place → take (suc count) (set place count byte) ≡ take count place ++ [ byte ]
+take_set _ _ [] few = absurd (omega only few)
+take_set zero _ (_ ∷ _) _ = refl
+take_set (suc count) byte (x ∷ place) few = ap (x ∷◌) (take_set count byte place (omega only few))
+
+plus_one : (n : ℕ) → suc n ≡ n + 1
+plus_one n = omega
+
+inside : (all : List ℕ) (i it : ℕ) → get_elem? all i ≡ some it → i < length all
+inside [] _ _ is = absurd (cc only is)
+inside (_ ∷ _) zero _ _ = omega
+inside (_ ∷ rest) (suc i) it is = omega only (inside rest i it is)
+
+head_shown : (rest : List ℕ) (byte : ℕ) → get_elem? rest 0 ≡ some byte → show_all rest ≡ shown byte ∷ show_all (drop 1 rest)
+head_shown [] _ is = absurd (cc only is)
+head_shown (x ∷ rest) byte is = let same : x ≡ byte = cc only is in ap (λ x. shown x ∷ show_all rest) same
+
+drop_one : (rest : List ℕ) → 0 < length rest → suc (length (drop 1 rest)) ≡ length rest
+drop_one [] few = absurd (omega only few)
+drop_one (_ ∷ _) _ = refl
+
+none_left : (rest : List ℕ) → length rest ≤ 0 → rest ≡ []
+none_left [] _ = refl
+none_left (_ ∷ _) few = absurd (omega only few)
+
+pub put-loop-rest-preserved {𝓁} : needs.put-loop-rest-preserved-goal {𝓁}
+put-loop-rest-preserved known =
+    let (size, total, so_far) = known.loop-rest.invariant in
+    let rest = known.loop-rest.rest.now in
+    let byte = known.element-rest.value in
+    let after = known.split_at-rest.ensures.rest in
+    let some_left : 0 < length rest = inside rest 0 byte known.element-rest.is in
+    let room = inside known.loop-rest.place known.loop-rest.end known.element-place.value known.element-place.is in
+    let next : known.end.result ≡ suc known.loop-rest.end = omega only known.end.is in
+    (length-set known.loop-rest.place known.loop-rest.end known.shown-place.result ∙ size,
+      omega only (total, next, ap length after, drop_one rest some_left),
+      ap (λ n. take n (set known.loop-rest.place known.loop-rest.end known.shown-place.result) ++ show_all known.split_at-rest.result.1.now) next
+      ∙ (λ i. take_set known.loop-rest.end (known.shown-place.ensures.value i) known.loop-rest.place room i ++ show_all (after i))
+      ∙ append_assoc (take known.loop-rest.end known.loop-rest.place) [ shown byte ] (show_all (drop 1 rest))
+      ∙ ap (take known.loop-rest.end known.loop-rest.place ++◌) (sym (head_shown rest byte known.element-rest.is))
+      ∙ so_far)
+
+pub put-returns-clause-adds {𝓁} : needs.put-returns-clause-adds-goal {𝓁}
+put-returns-clause-adds known =
+    let (_, _, so_far) = known.loop-rest.invariant in
+    ap (take known.loop-rest.end) known.end-place
+    ∙ sym (append-nil _)
+    ∙ ap (λ rest. take known.loop-rest.end known.loop-rest.place ++ show_all rest) (sym (none_left known.loop-rest.rest.now (omega only (known.loop-rest-test.is, known.len.ensures.value))))
+    ∙ so_far
+
+pub front-returns {𝓁} : needs.front-returns-goal {𝓁}
+front-returns known = elim known.if-count-len.branch [
+  | inl way ↦ ap (λ (it : _). it.now) way.value-is ∙ way.split_at.ensures.front
+  | inr way ↦ ap (λ (it : _). it.now) way.value-is ∙ sym (take_all known.args.count known.args.bytes.now (omega only (way.if-count-len.is, known.len.ensures.value)))
+]
+
+pub line-returns {𝓁} : needs.line-returns-goal {𝓁}
+line-returns known =
+    let first = known.put-end.ensures in
+    let second = known.put-end-2.ensures in
+    let third = known.put-end-3.ensures in
+    let room : known.put-end-3.result < length known.borrow-put-3.new = inside known.borrow-put-3.new known.put-end-3.result known.element-place.value known.element-place.is in
+    ap (take (known.put-end-3.result + 1)) known.end-place
+    ∙ ap (λ n. take n (set known.borrow-put-3.new known.put-end-3.result 10)) (sym (plus_one known.put-end-3.result))
+    ∙ take_set known.put-end-3.result 10 known.borrow-put-3.new room
+    ∙ ap (◌++ [ 10 ]) (third.adds
+      ∙ (λ i. (second.adds ∙ ap (◌++ [ 32 ]) (first.adds ∙ ap show_all (known.front.ensures.value ∙ ap (take 3) known.back.ensures.value))) i
+        ++ show_all ((known.front-2.ensures.value ∙ ap (take 200) known.before-2.ensures.value) i)))

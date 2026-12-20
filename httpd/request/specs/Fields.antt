@@ -1,0 +1,94 @@
+-- ヘッダーの値の読み方。`Host` と `Content-Length` だけを扱う。
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
+from Rattle.request.specs.Headers use Header, contains, every, same_name
+from Rattle.request.specs.Text use text
+from native.Bool use eqb, leb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- ---- 値の両端の空白を除く
+
+abbrev pub is_blank : ℕ → Bool
+is_blank byte = eqb byte 32 || eqb byte 9
+
+abbrev pub skip_blanks : List ℕ → List ℕ
+skip_blanks [] = []
+skip_blanks (x ∷ rest) = cond (is_blank x) (skip_blanks rest) (x ∷ rest)
+
+abbrev pub until_blank : List ℕ → List ℕ
+until_blank [] = []
+until_blank (x ∷ rest) = cond (is_blank x) [] (x ∷ until_blank rest)
+
+-- 値がただ 1 つの語ならその語。途中に空白があって 2 語以上に見えるときは、空にする
+abbrev pub word : (value : List ℕ) → List ℕ
+word value =
+    let inner = skip_blanks value in
+    cond (every is_blank (drop (length (until_blank inner)) inner)) (until_blank inner) []
+
+-- 1 文字以上あって、全部が `test` に合格するか
+abbrev pub filled : (test : ℕ → Bool) → List ℕ → Bool
+filled _ [] = false
+filled test (x ∷ rest) = every test (x ∷ rest)
+
+-- ---- Host
+
+-- ホスト名・IP アドレス・ポート番号に使ってよい文字（RFC 3986）。組み合わせ方までは調べない
+abbrev pub is_host_byte : ℕ → Bool
+is_host_byte byte =
+    (leb 97 byte && leb byte 122) || (leb 65 byte && leb byte 90) || (leb 48 byte && leb byte 57)
+    || contains (text "-._~!$&'()*+,;=:[]%") byte
+
+abbrev pub is_host : (value : List ℕ) → Bool
+is_host value = filled is_host_byte (word value)
+
+-- ---- Content-Length
+
+abbrev pub is_digit : ℕ → Bool
+is_digit byte = leb 48 byte && leb byte 57
+
+-- 10 進数として読む。`so_far` は、それより前の桁の値
+abbrev pub number : (so_far : ℕ) (digits : List ℕ) → ℕ
+number so_far [] = so_far
+number so_far (x ∷ rest) = number (so_far * 10 + (x - 48)) rest
+
+-- 扱う大きさの上限（1000 兆）。これより大きい数は、正しい形でも断る
+abbrev pub largest : ℕ
+largest = 1000000000000000
+
+abbrev pub content_length : (value : List ℕ) → Option ℕ
+content_length value =
+    let digits = word value in
+    cond (filled is_digit digits && leb (number 0 digits) largest) (some (number 0 digits)) none
+
+-- ---- Connection
+
+-- 同じ接続で次のリクエストを待ってよいヘッダーか。`Connection` があるなら、値が `keep-alive` だけのときに限る。
+-- `close` はもちろん、知らない指定が 1 つでもあれば、続けない
+abbrev pub allows_next : Header → Bool
+allows_next (name, value) = not (same_name name (text "Connection")) || same_name (word value) (text "keep-alive")
+
+abbrev pub all_allow : Option (List Header) → Bool
+all_allow none = false
+all_allow (some []) = true
+all_allow (some (header ∷ rest)) = allows_next header && all_allow (some rest)
+
+-- ---- 同じ名前のヘッダーをまとめて見る
+
+-- その名前のヘッダーの値を、並んでいる順に集めたもの
+abbrev pub values : (name : List ℕ) → List Header → List (List ℕ)
+values _ [] = []
+values wanted ((name, value) ∷ rest) = cond (same_name name wanted) (value ∷ values wanted rest) (values wanted rest)
+
+-- ちょうど 1 つあって、値が正しい
+abbrev pub one_host : List (List ℕ) → Bool
+one_host [ value ] = is_host value
+one_host _ = false
+
+-- 宣言された本文の長さ。宣言がなければ 0。2 つ以上あれば、同じ値でも断る
+abbrev pub declared : List (List ℕ) → Option ℕ
+declared [] = some 0
+declared [ value ] = content_length value
+declared _ = none

@@ -1,0 +1,44 @@
+-- `parse_headers` を 1 行ずつの規則として読み直したもの。
+--   next_row  改行があれば、空行なら終わり、そうでなければ「この行 + 残り」
+--   no_row    改行がなければ、途中で切れている
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.request.specs.Parse use add, after, before, later_rows, parse_header, parse_headers, read_rows
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌≡◌
+
+later : (l : List ℕ) → length (before 10 l) < length l
+    → later_rows l ≡ before 10 (after 10 l) ∷ later_rows (after 10 l)
+later [] short = absurd omega
+later (x ∷ rest) short = go (eqb x 10) (later rest) short
+  where
+    go : (found : Bool)
+        → (length (before 10 rest) < length rest → later_rows rest ≡ before 10 (after 10 rest) ∷ later_rows (after 10 rest))
+        → length (cond found [] (x ∷ before 10 rest)) < suc (length rest)
+        → cond found (before 10 rest ∷ later_rows rest) (later_rows rest)
+          ≡ before 10 (cond found rest (after 10 rest)) ∷ later_rows (cond found rest (after 10 rest))
+    go true _ _ = refl
+    go false further short = further (omega short)
+
+no_later : (l : List ℕ) → length l ≤ length (before 10 l) → later_rows l ≡ []
+no_later [] _ = refl
+no_later (x ∷ rest) long = go (eqb x 10) (no_later rest) long
+  where
+    go : (found : Bool) → (length rest ≤ length (before 10 rest) → later_rows rest ≡ [])
+        → suc (length rest) ≤ length (cond found [] (x ∷ before 10 rest))
+        → cond found (before 10 rest ∷ later_rows rest) (later_rows rest) ≡ []
+    go true _ long = absurd omega
+    go false further long = further (omega long)
+
+pub next_row : (l : List ℕ) → length (before 10 l) < length l
+    → parse_headers l
+      ≡ cond (list_eq eqb (before 10 l) [ 13 ]) (some []) (add (parse_header (before 10 l)) (parse_headers (after 10 l)))
+next_row l short = ap (read_rows (before 10 l)) (later l short)
+
+pub no_row : (l : List ℕ) → length l ≤ length (before 10 l) → parse_headers l ≡ none
+no_row l long = ap (read_rows (before 10 l)) (no_later l long)

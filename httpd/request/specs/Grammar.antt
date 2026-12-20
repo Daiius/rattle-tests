@@ -1,0 +1,62 @@
+-- **正しいリクエストとは何か。** 結論は、一番下の `Request` である。
+-- ヘッダー 1 行の形は `Headers.antt`、`Host` と `Content-Length` の値の読み方は `Fields.antt` にある。
+
+-- ---- 1 行目
+--
+--     GET /path?query HTTP/1.1
+--     ^^^ ^^^^^^^^^^^
+--     method  target
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.request.specs.Fields use declared, one_host, values
+from Rattle.request.specs.Headers use Header, all_good, every, header_lines
+from Rattle.request.specs.Text use line, new_line, text
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- 英大文字（65〜90）か `-`（45）
+abbrev pub is_method_byte : ℕ → Bool
+is_method_byte byte = (leb 65 byte && leb byte 90) || eqb byte 45
+
+-- 目に見える ASCII 文字（33〜126）。空白・改行・制御文字・日本語などは入らない
+abbrev pub is_visible : ℕ → Bool
+is_visible byte = leb 33 byte && leb byte 126
+
+-- 1 文字以上
+abbrev pub is_method : List ℕ → Bool
+is_method [] = false
+is_method (x ∷ rest) = every is_method_byte (x ∷ rest)
+
+-- `/`（47）で始まる
+abbrev pub is_target : List ℕ → Bool
+is_target [] = false
+is_target (x ∷ rest) = eqb x 47 && every is_visible (x ∷ rest)
+
+-- ---- 全体
+
+-- `input` の 1 行目が正しく、メソッドが `method`、request target が `target` で、そのあとに `rest` が続く。
+pub record RequestLine (input method target rest : List ℕ) : Type 0 where
+  pub splits : input ≡ method ++ text " " ++ target ++ text " " ++ line "HTTP/1.1" ++ rest
+  pub method_is_good : is_method method ≡ true
+  pub target_is_good : is_target target ≡ true
+
+-- `input` の先頭は、正しいリクエストである。1 行目、ヘッダー、空行、本文の順に並ぶ。
+-- `size` は、本文まで含めたリクエスト全体の長さ。
+-- `body` は、空行より後ろに今あるもの全部。宣言より短ければ本文はまだ途中で、長ければ余分がある。
+pub record Request (input method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ) : Type 0 where
+  pub rest : List ℕ
+  pub first_line : RequestLine input method target rest
+  pub splits : rest ≡ header_lines headers ++ new_line ++ body
+  pub headers_are_good : all_good headers ≡ true
+  -- `Host` はちょうど 1 つで、値も正しい
+  pub has_host : one_host (values (text "Host") headers) ≡ true
+  -- 長さを数えずに送る形式は扱わない。`Content-Length` と併用されると、終わりの位置が人によって変わる
+  pub no_coding : values (text "Transfer-Encoding") headers ≡ []
+  -- 本文の長さは、宣言されたとおり
+  pub body_length : ℕ
+  pub declares : declared (values (text "Content-Length") headers) ≡ some body_length
+  pub size_is : size + length body ≡ length input + body_length

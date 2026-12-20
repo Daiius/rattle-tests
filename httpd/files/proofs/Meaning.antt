@@ -1,0 +1,82 @@
+-- 仕様が意図どおりの意味になっているかの確認。コードには触れず、仕様だけから導く。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌/◌, ◌≤◌
+from Rattle.files.specs use decimal, file_page, is_file_byte, is_file_name, kind_of, path_of, text
+from Rattle.files.specs use after_size, before_kind, before_size
+from Rattle.request.specs.Fields use number
+from Rattle.request.specs.Headers use every
+from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- 名前
+
+ordinary : (is_file_name (text "style.css") ≡ true) × (is_file_name (text "app-1_2.min.js") ≡ true)
+ordinary = (refl, refl)
+
+-- 親を指すもの、隠し file、別の場所を指すもの、符号化したもの
+refused_names :
+    (is_file_name [] ≡ false) × (is_file_name (text ".") ≡ false) × (is_file_name (text "..") ≡ false)
+    × (is_file_name (text ".env") ≡ false) × (is_file_name (text "../secret") ≡ false)
+    × (is_file_name (text "/etc/passwd") ≡ false) × (is_file_name (text "a/b") ≡ false)
+    × (is_file_name (text "%2e%2e") ≡ false) × (is_file_name (97 ∷ 0 ∷ []) ≡ false)
+refused_names = (refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- `byte` はどこにも出てこない
+abbrev pub Without : (byte : ℕ) → List ℕ → Type 0
+Without byte [] = Unit {0}
+Without byte (x ∷ rest) = (x ≡ byte → ⊥) × Without byte rest
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true _ is = (refl, is)
+both false _ never = absurd (cc only never)
+
+clean : (name : List ℕ) → every is_file_byte name ≡ true → Without 47 name
+clean [] _ = tt
+clean (x ∷ rest) is =
+    let (this, others) = both (is_file_byte x) _ is in
+    ((λ slash. absurd (false≢true (sym (ap is_file_byte slash) ∙ this))), clean rest others)
+
+-- **通る名前に `/` は 1 つもなく、先頭は `.` ではない。** だから `public/` の直下の file しか指せない。
+pub stays_inside : (first : ℕ) (rest : List ℕ) → is_file_name (first ∷ rest) ≡ true
+    → Without 47 (first ∷ rest) × (first ≡ 46 → ⊥)
+stays_inside first rest is =
+    let (front, _) = both (not (eqb first 46) && every is_file_byte (first ∷ rest)) _ is in
+    let (dot, bytes) = both (not (eqb first 46)) _ front in
+    (clean (first ∷ rest) bytes, λ same. absurd (false≢true (sym (ap (λ it. not (eqb it 46)) same) ∙ dot)))
+
+-- ---- 応答
+
+kinds : (kind_of (text "a.css") ≡ text "text/css; charset=utf-8")
+    × (kind_of (text "a.html.exe") ≡ text "application/octet-stream")
+kinds = (refl, refl)
+
+decimals : (decimal 0 ≡ text "0") × (decimal 10 ≡ text "10") × (decimal 65535 ≡ text "65535")
+decimals = (refl, refl, refl)
+
+-- **`Content-Length` に書いた 10 進を、リクエスト側と同じ読み方で読むと、元の数に戻る。**
+pub reads_back : (n : ℕ) → n < 100000 → number 0 (decimal n) ≡ n
+reads_back n few = go (ltb n 10) refl (ltb n 100) refl (ltb n 1000) refl (ltb n 10000) refl
+  where
+    digits : List ℕ
+    digits = [ 48 + n / 10000, 48 + n / 1000 % 10, 48 + n / 100 % 10, 48 + n / 10 % 10, 48 + n % 10 ]
+    go : (a : Bool) → ltb n 10 ≡ a → (b : Bool) → ltb n 100 ≡ b → (c : Bool) → ltb n 1000 ≡ c
+        → (d : Bool) → ltb n 10000 ≡ d
+        → number 0 (drop (cond a 4 (cond b 3 (cond c 2 (cond d 1 0)))) digits) ≡ n
+    go true is _ _ _ _ _ _ = let small : n < 10 = grind only is in omega only small
+    go false _ true is _ _ _ _ = let small : n < 100 = grind only is in omega only small
+    go false _ false _ true is _ _ = let small : n < 1000 = grind only is in omega only small
+    go false _ false _ false _ true is = let small : n < 10000 = grind only is in omega only small
+    go false _ false _ false _ false _ = omega only few
+
+-- HEAD の応答に、file の中身を続けると GET の応答になる。
+pub head_then_contents : (name contents : List ℕ) (stays : Bool) → file_page name contents true stays ≡ file_page name contents false stays ++ contents
+head_then_contents name contents stays = sym
+    (append_assoc before_kind _ contents ∙ ap (before_kind ++◌)
+      (append_assoc (kind_of name) _ contents ∙ ap (kind_of name ++◌)
+        (append_assoc before_size _ contents ∙ ap (before_size ++◌)
+          (append_assoc (decimal (length contents)) _ contents ∙ ap (decimal (length contents) ++◌)
+            (append_assoc (after_size stays) [] contents)))))

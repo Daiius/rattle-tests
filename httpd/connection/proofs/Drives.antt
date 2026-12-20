@@ -1,0 +1,144 @@
+-- 1 歩分の結果を、接続の全体の約束につなぐ補題。
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
+from Rattle.connection.specs use
+    After, Conversation, Drove, Earlier, Enters, Finished, GoesOn, HasStepped, Holds, Paused, Round, Sane, Since, Stepped, Stepping,
+    TalkDone, TalkEnded, Tried, WaitsOn, is_idle, one_more
+from Rattle.connection.specs.Lemmas.Rounds use idle_ends, waits_later
+from Rattle.connection.types use Again, Connection, Done, Over, Step, Wait
+from Rattle.connection.crate.proofs.Phases use hold_of
+from Rattle.files.specs.Lemmas.Records use joins
+from Rattle.std.specs.System.Io use Exchange
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- `drive` を呼んでから `now` まで来て、さらに 1 歩進めたあと
+abbrev pub Moves : (ready : Bool) (before after : Connection) → Step → (more : List Exchange) → Type 0
+Moves ready before after step more =
+    ((whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole
+      → Since (Stepped step after.served after.descriptor after) after.served after.descriptor (whole ++ more))
+    × Tried ready after.served before.descriptor step more
+
+abbrev pub HasMoved : (ready : Bool) (before after : Connection) (step : Step) (start now : List Exchange) → Type 0
+HasMoved ready before after step start now =
+    (after.descriptor ≡ before.descriptor) × Sane after × After (Moves ready before after step) start now
+
+-- 列の継ぎ目
+seams : (before now whole more next : List Exchange) → before ++ now ≡ whole ++ more → before ++ (now ++ next) ≡ whole ++ (more ++ next)
+seams before now whole more next is =
+    sym (append_assoc before now next) ∙ ap (◌++ next) is ∙ append_assoc whole more next
+
+after_step : {ready may_try : Bool} {before now after : Connection} {step : Step} {more next : List Exchange}
+    → now.descriptor ≡ before.descriptor
+    → (after.descriptor ≡ now.descriptor) × (after.served ≡ now.served)
+    → (ready ≡ true → may_try ≡ true)
+    → GoesOn ready may_try before now more → HasStepped may_try now after step next
+    → Moves ready before after step (more ++ next)
+after_step {ready} {may_try} {before} {now} {after} {step} {more} {next} same kept may so_far (then, tries) =
+    (λ whole enters.
+        let (earlier, this, is, answered, here) = so_far whole enters in
+        transport (λ i. Since (Stepped step (sym kept.1 i) (sym kept.0 i) after) (sym kept.1 i) (sym kept.0 i) (whole ++ (more ++ next)))
+          (earlier, this ++ next, seams earlier this whole more next is, answered, then this here),
+      tried_too step tries)
+  where
+    tried_too : (step : Step) → Tried may_try now.served now.descriptor step next
+        → Tried ready after.served before.descriptor step (more ++ next)
+    tried_too Wait it = λ is. subst (λ client. WaitsOn client (more ++ next)) same (waits_later more (it (may is)))
+    tried_too Done few = subst (λ served. served < 99) (sym kept.1) few
+    tried_too Again _ = tt
+    tried_too Over _ = tt
+
+-- 1 歩の途中も、接続の途中である
+pub during_step : {ready may_try : Bool} {before now : Connection} {more next : List Exchange}
+    → now.descriptor ≡ before.descriptor
+    → GoesOn ready may_try before now more → Stepping now next
+    → (whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole
+    → Conversation before.descriptor (whole ++ (more ++ next))
+during_step {now = now} {more = more} {next = next} same so_far then whole enters =
+    let (earlier, this, is, answered, here) = so_far whole enters in
+    subst (λ client. Conversation client (whole ++ (more ++ next))) same (record {
+      served = now.served; before = earlier; now = this ++ next; in_order = seams earlier this whole more next is;
+      earlier = answered; round = then this (hold_of now here);
+    })
+
+pub one_step : {ready may_try : Bool} {before now after last : Connection} {step last_step : Step} {start middle end finish : List Exchange}
+    → now.descriptor ≡ before.descriptor → (ready ≡ true → may_try ≡ true)
+    → After (GoesOn ready may_try before now) start middle
+    → (after.descriptor ≡ now.descriptor) × (after.served ≡ now.served) → Sane after → After (HasStepped may_try now after step) middle end
+    → last ≡ after → last_step ≡ step → finish ≡ end
+    → HasMoved ready before last last_step start finish
+one_step {ready} {before = before} {after = after} {step = step} {start = start} same may (more, reached, so_far) client sane (next, then, how) is_after is_step is_end =
+    transport (λ i. HasMoved ready before (sym is_after i) (sym is_step i) start (sym is_end i))
+      (client.0 ∙ same, sane, (more ++ next, joins more next reached then, after_step {after = after} {step = step} {next = next} same client may so_far how))
+
+-- 答え終えた分に、今の 1 リクエスト分を加える
+pub counts_up : {client : ℕ} {served : ℕ} {whole next : List Exchange}
+    → Since (TalkDone served client) served client whole → served < 99
+    → Earlier client (suc served) whole
+counts_up {client} {served} (earlier, this, is, answered, (round, stays, all)) few =
+    subst (Earlier client (suc served)) is
+      (one_more served earlier this answered round stays all (omega only few))
+
+plus_one : (n : ℕ) → suc n ≡ n + 1
+plus_one n = omega
+
+-- 次のリクエストを待ち始めるところ
+pub while_starting : {ready : Bool} {before now : Connection} {more next : List Exchange}
+    → now.descriptor ≡ before.descriptor → Moves ready before now Done more
+    → Round (now.served + 1) now.descriptor next
+    → (whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole
+    → Conversation before.descriptor (whole ++ (more ++ next))
+while_starting {now = now} {more = more} {next = next} same (moves, few) round whole enters =
+    subst (λ client. Conversation client (whole ++ (more ++ next))) same (record {
+      served = now.served + 1; before = whole ++ more; now = next; in_order = append_assoc whole more next;
+      earlier = subst (λ served. Earlier now.descriptor served (whole ++ more)) (plus_one now.served)
+          (counts_up {next = next} (moves whole enters) few);
+      round = round;
+    })
+
+pub has_started : {ready : Bool} {before now after : Connection} {more next : List Exchange}
+    → Moves ready before now Done more
+    → (after.descriptor ≡ now.descriptor) × (after.served ≡ now.served + 1) → Holds after next
+    → GoesOn ready true before after (more ++ next)
+has_started {now = now} {after = after} {more = more} {next = next} (moves, few) client holds whole enters =
+    (whole ++ more, next, append_assoc whole more next,
+      transport (λ i. Earlier (sym client.0 i) ((plus_one now.served ∙ sym client.1) i) (whole ++ more))
+        (counts_up {next = next} (moves whole enters) few),
+      inl (refl, holds))
+
+pub goes_again : {ready : Bool} {before after : Connection} {more : List Exchange}
+    → Moves ready before after Again more → GoesOn ready true before after more
+goes_again (moves, _) whole enters =
+    let (earlier, this, is, answered, holds) = moves whole enters in
+    (earlier, this, is, answered, inl (refl, holds))
+
+-- ---- `drive` の終わり
+
+idle_means : (sending : Bool) (count served : ℕ) → (not sending && eqb count 0) && ltb 0 served ≡ true
+    → (sending ≡ false) × (count ≡ 0) × (0 < served)
+idle_means true _ _ never = absurd (cc only never)
+idle_means false count served is = (refl, grind only is, grind only is)
+
+pub waits_or_yields : {ready : Bool} {before after : Connection} {more : List Exchange} (yields : Bool)
+    → (yields ≡ true → is_idle after ≡ true)
+    → after.descriptor ≡ before.descriptor → Sane after → Moves ready before after Wait more
+    → ((whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole
+        → Drove (not yields) before.descriptor after (whole ++ more))
+      × (not yields ≡ true → ready ≡ true → WaitsOn before.descriptor more)
+waits_or_yields false _ same _ (moves, tried) = (moves, λ _. tried)
+waits_or_yields {after = after} {more = more} true idle same sane (moves, tried) =
+    (λ whole enters.
+        let (phase, none_yet, later) = idle_means after.sending after.count after.served (idle refl) in
+        let (earlier, this, is, answered, pauses) = moves whole enters in
+        subst (λ client. Finished client (whole ++ more)) same
+          (after.served, (earlier, this, is, answered, idle_ends after sane phase none_yet later pauses)),
+      λ never. absurd (cc only never))
+
+pub is_over : {ready : Bool} {before after : Connection} {more : List Exchange}
+    → after.descriptor ≡ before.descriptor → Moves ready before after Over more
+    → (whole : List Exchange) → Since (Enters ready before) before.served before.descriptor whole → Finished before.descriptor (whole ++ more)
+is_over {after = after} {more = more} same (moves, _) whole enters =
+    subst (λ client. Finished client (whole ++ more)) same (after.served, moves whole enters)

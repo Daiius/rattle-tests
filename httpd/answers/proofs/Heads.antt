@@ -1,0 +1,65 @@
+-- `head_of` のループのための補題。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Heads ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.answers.specs use blank_line, head_of
+from native.Bool use eqb
+from native.List use drop, drop-drop, drop_of_length-le, length, take, take-add, take_of_length-le
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b is = (refl, is)
+both false b is = absurd (false≢true is)
+
+equal : (x y : ℕ) → eqb x y ≡ true → x ≡ y
+equal x y is = grind
+
+-- 空行で始まるなら、先頭の 4 バイトが空行である。
+starts : (l needle : List ℕ) → starts_with eqb l needle ≡ true → take (length needle) l ≡ needle
+starts l [] _ = refl
+starts [] (_ ∷ _) is = absurd (false≢true is)
+starts (x ∷ l) (y ∷ needle) is =
+    let (here, later) = both (eqb y x) (starts_with eqb l needle) is in
+    (λ i. sym (equal y x here) i ∷ starts l needle later i)
+
+here : (l : List ℕ) → starts_with eqb l blank_line ≡ true → head_of l ≡ blank_line
+here [] is = absurd (false≢true is)
+here (x ∷ l) is = ap (λ it. cond it blank_line (x ∷ head_of l)) is
+
+mod _ (page : List ℕ) (count : ℕ) (so_far : head_of page ≡ take count page ++ head_of (drop count page)) where
+
+  -- ここから空行が始まるなら、空行の終わりまでが答え
+  pub found : (total : ℕ) → total ≡ count + 4 → starts_with eqb (drop count page) blank_line ≡ true
+      → take total page ≡ head_of page
+  found total is starting =
+      ap (λ n. take n page) is
+      ∙ take-add count 4 page
+      ∙ ap (λ it. take count page ++ it) (starts (drop count page) blank_line starting ∙ sym (here (drop count page) starting))
+      ∙ sym so_far
+
+  -- 最後まで空行がなければ、全部が答え
+  pub never : length page ≤ count → page ≡ head_of page
+  never all = sym (so_far
+      ∙ ap (λ it. take count page ++ head_of it) (drop_of_length-le page all)
+      ∙ append-nil (take count page) ∙ take_of_length-le page all)
+
+  -- 空行が始まらなければ、1 文字進む
+  pub onward : (next : ℕ) → next ≡ count + 1 → suc count ≤ length page
+      → starts_with eqb (drop count page) blank_line ≡ false
+      → head_of page ≡ take next page ++ head_of (drop next page)
+  onward next is more starting =
+      so_far
+      ∙ ap (λ it. take count page ++ it) (step (drop count page) starting)
+      ∙ sym (append_assoc (take count page) (take 1 (drop count page)) (head_of (drop 1 (drop count page))))
+      ∙ ap (λ it. it ++ head_of (drop 1 (drop count page))) (sym (take-add count 1 page))
+      ∙ ap (λ it. take (count + 1) page ++ head_of it) (drop-drop 1 count page)
+      ∙ ap (λ n. take n page ++ head_of (drop n page)) (sym is)
+    where
+      step : (l : List ℕ) → starts_with eqb l blank_line ≡ false → head_of l ≡ take 1 l ++ head_of (drop 1 l)
+      step [] _ = refl
+      step (x ∷ l) not = ap (λ it. cond it blank_line (x ∷ head_of l)) not

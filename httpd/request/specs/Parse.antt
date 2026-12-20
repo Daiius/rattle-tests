@@ -1,0 +1,117 @@
+-- 読み取りの計算方法。空白（32）を目印に、前から順に切り取る。
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.request.specs.Fields use all_allow, content_length, is_host
+from Rattle.request.specs.Grammar use is_method, is_target
+from Rattle.request.specs.Headers use Header, every, header_lines, is_name, is_value_byte, same_name
+from Rattle.request.specs.Text use line, text
+from native.Bool use eqb
+from native.List use drop
+from native.List use length as size_of
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- 最初の `byte` より前。なければ全部
+abbrev pub before : (byte : ℕ) → List ℕ → List ℕ
+before _ [] = []
+before byte (x ∷ rest) = cond (eqb x byte) [] (x ∷ before byte rest)
+
+-- 最初の `byte` より後ろ。なければ空
+abbrev pub after : (byte : ℕ) → List ℕ → List ℕ
+after _ [] = []
+after byte (x ∷ rest) = cond (eqb x byte) rest (after byte rest)
+
+-- 1 行目。メソッド、request target、残り
+abbrev pub parse_line : (input : List ℕ) → Option (List ℕ × List ℕ × List ℕ)
+parse_line input =
+    let method = before 32 input in
+    let target = before 32 (after 32 input) in
+    let rest = after 32 (after 32 input) in
+    cond (is_method method && is_target target && starts_with eqb rest (line "HTTP/1.1"))
+      (some (method, target, drop 10 rest))
+      none
+
+-- ヘッダー 1 行。`row` は改行（10）の手前までで、最後に CR（13）が残っている
+abbrev pub parse_header : (row : List ℕ) → Option Header
+parse_header row =
+    let name = before 58 row in
+    let value = before 13 (after 58 row) in
+    cond (is_name name && every is_value_byte value && eqb (size_of value + 1) (size_of (after 58 row)))
+      (some (name, value))
+      none
+
+-- 最初の改行より後ろを、改行ごとに分けたもの。最後の 1 つは、改行で終わっていない切れ端
+abbrev pub later_rows : List ℕ → List (List ℕ)
+later_rows [] = []
+later_rows (x ∷ rest) = cond (eqb x 10) (before 10 rest ∷ later_rows rest) (later_rows rest)
+
+abbrev pub add : Option Header → Option (List Header) → Option (List Header)
+add (some header) (some rest) = some (header ∷ rest)
+add (some _) none = none
+add none _ = none
+
+-- 空行（CR だけの行）まで読む。`row` のあとに改行がなければ、途中で切れている
+abbrev pub read_rows : (row : List ℕ) (later : List (List ℕ)) → Option (List Header)
+read_rows _ [] = none
+read_rows row (next ∷ later) = cond (list_eq eqb row [ 13 ]) (some []) (add (parse_header row) (read_rows next later))
+
+abbrev pub parse_headers : (input : List ℕ) → Option (List Header)
+parse_headers input = read_rows (before 10 input) (later_rows input)
+
+-- ---- ヘッダーを前から順に見て、`Host` と本文の長さを決める
+-- `host` は正しい `Host` をもう見たか、`length` はもう見た `Content-Length` の値。
+
+abbrev pub set_length : (host : Bool) (old new : Option ℕ) → Option (Bool × Option ℕ)
+set_length host none (some new) = some (host, some new)
+set_length _ _ _ = none
+
+abbrev pub take_header : (host : Bool) (length : Option ℕ) → Header → Option (Bool × Option ℕ)
+take_header host length (name, value) =
+    let is_host_line = same_name name (text "Host") in
+    cond (is_host_line && (host || not (is_host value))) none
+      (cond (same_name name (text "Transfer-Encoding")) none
+        (cond (same_name name (text "Content-Length"))
+          (set_length (is_host_line || host) length (content_length value))
+          (some (is_host_line || host, length))))
+
+-- 最後まで見たときの、本文の長さ
+abbrev pub conclude : (host : Bool) (length : Option ℕ) → Option ℕ
+conclude true (some length) = some length
+conclude true none = some 0
+conclude false _ = none
+
+abbrev pub body_length : (host : Bool) (length : Option ℕ) → List Header → Option ℕ
+body_length host length [] = conclude host length
+body_length host length (header ∷ rest) =
+    elim (take_header host length header) [ some (host', length') ↦ body_length host' length' rest | none ↦ none ]
+
+abbrev pub add_to : ℕ → Option ℕ → Option ℕ
+add_to start (some more) = some (start + more)
+add_to _ none = none
+
+-- ヘッダーより前に `used` バイトあるときの、リクエスト全体の長さ
+abbrev pub size_from : (host : Bool) (length : Option ℕ) (used : ℕ) → Option (List Header) → Option ℕ
+size_from host length used (some headers) =
+    add_to (used + size_of (header_lines headers) + 2) (body_length host length headers)
+size_from _ _ _ none = none
+
+-- ---- 全体。メソッド、request target、全体の長さ
+
+abbrev pub with_size : (method target : List ℕ) → Option ℕ → Option (List ℕ × List ℕ × ℕ)
+with_size method target (some size) = some (method, target, size)
+with_size _ _ none = none
+
+abbrev pub finish : (total : ℕ) → Option (List ℕ × List ℕ × List ℕ) → Option (List ℕ × List ℕ × ℕ)
+finish total (some (method, target, rest)) =
+    with_size method target (size_from false none (total - size_of rest) (parse_headers rest))
+finish _ none = none
+
+abbrev pub parse : (input : List ℕ) → Option (List ℕ × List ℕ × ℕ)
+parse input = finish (size_of input) (parse_line input)
+
+-- client が、応答のあとも接続を続けてよいと言っているか。HTTP/1.1 では、何も書いてなければ続けてよい（RFC 9112）
+abbrev pub stays_open : (input : List ℕ) → Bool
+stays_open input = elim (parse_line input) [ some (_, _, rest) ↦ all_allow (parse_headers rest) | none ↦ false ]

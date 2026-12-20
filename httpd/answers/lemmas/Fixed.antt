@@ -1,0 +1,73 @@
+-- file 以外の応答は、用意してあるものだけである。だから入力もメモリの中身も混ざらない。
+
+use Rattle.answers.specs as specs
+from Rattle.answers.specs use
+    answer, bad_request, blank_line, content_too_large, full_reply, has_end, head_of, health, home, is_enough,
+    is_ready, limit, line, not_allowed, not_found, reply, request_timeout, respond, route, same, text, too_large,
+    is_file_name, named, path_in, wanted, wanted_by
+from Rattle.request.specs use Header, Request, before, parse
+from Rattle.request.specs.Lemmas.Meaning use complete, sound
+from Rattle.request.specs.Lemmas.Tools use front_is
+from Rattle.core.specs.Sequences.Search use starts_with
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from Prim.Native.Nat use ℕ, ◌≤◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 用意してある 7 種類の応答。`stays` は、続けるか、閉じると伝えるか。
+abbrev pub IsPage : List ℕ → Type 0
+IsPage it = (stays : Bool) ×
+    ((it ≡ home stays) ⊎ ((it ≡ health stays) ⊎ ((it ≡ not_found stays) ⊎ ((it ≡ not_allowed stays) ⊎ ((it ≡ content_too_large)
+      ⊎ ((it ≡ bad_request) ⊎ (it ≡ too_large)))))))
+
+pub page_is : (stays too_big at_home at_health get : Bool)
+    → IsPage (cond too_big content_too_large
+        (cond at_home (cond get (home stays) (not_allowed stays)) (cond at_health (cond get (health stays) (not_allowed stays)) (not_found stays))))
+page_is stays true _ _ _ = (stays, inr (inr (inr (inr (inl refl)))))
+page_is stays false true _ true = (stays, inl refl)
+page_is stays false true _ false = (stays, inr (inr (inr (inl refl))))
+page_is stays false false true true = (stays, inr (inl refl))
+page_is stays false false true false = (stays, inr (inr (inr (inl refl))))
+page_is stays false false false _ = (stays, inr (inr (inl refl)))
+
+pub full_is : (stays : Bool) (size : ℕ) (method path : List ℕ) → IsPage (full_reply stays size method path)
+full_is stays size method path =
+    page_is stays (ltb limit size) (same path (text "/")) (same path (text "/health")) (same method (text "GET"))
+
+-- 応答は、用意してあるページそのものか、その本文を除いたもの。
+abbrev pub Fixed : List ℕ → Type 0
+Fixed it = (page : List ℕ) × IsPage page × ((it ≡ page) ⊎ (it ≡ head_of page))
+
+pub answer_is : (stays : Bool) (read : Option (List ℕ × List ℕ × ℕ)) → Fixed (answer stays read)
+answer_is stays (some (method, target, size)) = go (same method (text "HEAD"))
+  where
+    go : (head : Bool) → Fixed (cond head (head_of (full_reply stays size (text "GET") (path_in target)))
+        (full_reply stays size method (path_in target)))
+    go true = (full_reply stays size (text "GET") (path_in target), full_is stays size (text "GET") (path_in target), inr refl)
+    go false = (full_reply stays size method (path_in target), full_is stays size method (path_in target), inl refl)
+answer_is stays none = (bad_request, (stays, inr (inr (inr (inr (inr (inl refl)))))), inl refl)
+
+-- どんな入力でもそうなる。だから入力もメモリの中身も、応答に混ざらない。
+pub always_fixed : (stays : Bool) (input : List ℕ) → Fixed (respond stays input)
+always_fixed stays input = go (has_end input)
+  where
+    go : (ended : Bool) → Fixed (cond ended (answer stays (parse input)) too_large)
+    go true = answer_is stays (parse input)
+    go false = (too_large, (stays, inr (inr (inr (inr (inr (inr refl)))))), inl refl)
+
+-- 応答は、`head_of` と本文をつないだもの。
+pub head_then_body : (page : List ℕ) → (body : List ℕ) × (page ≡ head_of page ++ body)
+head_then_body [] = ([], refl)
+head_then_body (x ∷ rest) =
+    let (body, splits) = head_then_body rest in
+    go (starts_with eqb (x ∷ rest) blank_line) refl (body, ap (λ it. x ∷ it) splits)
+  where
+    go : (here : Bool) → starts_with eqb (x ∷ rest) blank_line ≡ here
+        → (body : List ℕ) × (x ∷ rest ≡ x ∷ (head_of rest ++ body))
+        → (body : List ℕ) × (x ∷ rest ≡ cond here blank_line (x ∷ head_of rest) ++ body)
+    go true is _ = front_is (x ∷ rest) blank_line is
+    go false _ it = it

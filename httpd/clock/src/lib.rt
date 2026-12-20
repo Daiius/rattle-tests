@@ -1,0 +1,34 @@
+//! 時計を読み、時間切れかどうかを決める。
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use std::os::linux;
+
+/// 時計（CLOCK_MONOTONIC）の秒の部分。読めなければ `None`。
+pub fn seconds() -> Option<u64>
+    always io { specs.Own (specs.Asking io.old) io.log }
+    ensures io { specs.Asked result io.old io.new }
+{
+    let mut time = [0; 16];
+    let answer = linux::clock_gettime(1, &mut time);
+    if answer != 0 {
+        return None;
+    }
+    let [a, b, c, d, e, f, g, h, _, _, _, _, _, _, _, _] = time;
+    Some(u64::from_le_bytes([a, b, c, d, e, f, g, h]))
+}
+
+/// `started` から時間切れになったか。受信と送信で、別々に計る。時計が読めなかったときも `true`。
+pub fn is_late(started: Option<u64>, now: Option<u64>) -> bool
+    ensures { result ≡ specs.is_late started now }
+{
+    let Some(started) = started else {
+        return true;
+    };
+    let Some(now) = now else {
+        return true;
+    };
+    now >= started && now - started >= 10
+}

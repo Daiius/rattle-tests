@@ -1,0 +1,336 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Guarantee
+pub mod Cutting
+
+pub mod Names
+pub mod Rows
+pub mod Words
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+use Rattle.request.crate.needs as needs
+from Rattle.request.crate.proofs.Cutting use behind, found_here, no_longer, nothing_behind, nowhere, one_more
+from Rattle.request.crate.proofs.Names use other_length, other_letter, same_letter
+from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked
+from Rattle.request.crate.proofs.Rows use allows_at_end, allows_bad, allows_row, at_end, blank, cut_off, good_row, seen_other
+from Rattle.request.crate.proofs.Words use at_blank, at_letter, front_word, no_longer_word, too_large
+from Rattle.request.specs.Fields use all_allow, allows_next, content_length, filled, is_blank, is_digit, is_host, largest, number, skip_blanks, until_blank, word
+from Rattle.request.specs.Grammar use Request
+from Rattle.request.specs.Headers use Header, every, same_name
+from Rattle.request.specs.Lemmas.Line use line_sound
+from Rattle.request.specs.Lemmas.Meaning use refused, rest_fits, sound
+from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked
+from Rattle.request.specs.Parse use after, before, conclude, parse, set_length, parse_line, parse_header, parse_headers, size_from, stays_open, take_header
+from Rattle.request.specs.Text use text
+from Rattle.request.types use Request as Found
+from native.Bool use leb
+from native.List use drop, length, length-append, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌, List, ◌++◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- 目印の前
+
+pub before-returns-then-input-byte {𝓁} : needs.before-returns-then-input-byte-goal {𝓁}
+before-returns-then-input-byte known =
+    known.split_at.ensures.front
+    ∙ found_here _ _ _ _ known.element-input.is known.if-input-byte.is known.loop-count.invariant.1
+
+pub before-loop-count-preserved {𝓁} : needs.before-loop-count-preserved-goal {𝓁}
+before-loop-count-preserved known =
+    let bound = known.loop-count-test.is in
+    let len = known.len.ensures.value in
+    let next = known.count.is in
+    (grind_qf only (bound, len, next),
+      subst (λ n. before known.args.byte known.args.input.now
+          ≡ take n known.args.input.now ++ before known.args.byte (drop n known.args.input.now)) (sym next)
+        (one_more _ _ _ _ known.element-input.is known.if-input-byte.is known.loop-count.invariant.1))
+
+pub before-returns {𝓁} : needs.before-returns-goal {𝓁}
+before-returns known =
+    nowhere _ _ _ (subst (λ n. n ≤ known.loop-count.count) known.len.ensures.value known.loop-count-test.is)
+      known.loop-count.invariant.1
+
+-- ---- 目印の後ろ
+
+mod _ (byte : ℕ) (input front : List ℕ) (is : front ≡ before byte input) (n m : ℕ)
+    (len_front : n ≡ length front) (len : m ≡ length input) where
+
+  counts : n ≡ length (before byte input)
+  counts = len_front ∙ ap length is
+
+  shorter : n ≤ length input
+  shorter = omega (counts, no_longer byte input)
+
+  rest_is : n < m → drop (n + 1) input ≡ after byte input
+  rest_is short = ap (λ k. drop (k + 1) input) counts ∙ behind byte input (omega (counts, len, short))
+
+  no_rest : m ≤ n → drop n input ≡ after byte input
+  no_rest long = ap (λ k. drop k input) counts ∙ nothing_behind byte input (omega (counts, len, long))
+
+pub after-split_at-else-count-len-requires {𝓁} : needs.after-split_at-else-count-len-requires-goal {𝓁}
+after-split_at-else-count-len-requires known =
+    shorter _ _ _ known.before-2.ensures.value _ _ known.len-count.ensures.value known.len.ensures.value
+
+pub after-returns {𝓁} : needs.after-returns-goal {𝓁}
+after-returns known = elim known.if-count-len.branch [
+    | inl way ↦ ap (λ it. it.now) way.value-is ∙ way.split_at.ensures.rest
+        ∙ rest_is _ _ _ known.before-2.ensures.value _ _ known.len-count.ensures.value known.len.ensures.value way.if-count-len.is
+    | inr way ↦ ap (λ it. it.now) way.value-is ∙ way.split_at-else-count-len.ensures.rest
+        ∙ no_rest _ _ _ known.before-2.ensures.value _ _ known.len-count.ensures.value known.len.ensures.value way.if-count-len.is
+  ]
+
+
+-- ---- 名前を比べる
+
+pub same_name-returns-then-len-len {𝓁} : needs.same_name-returns-then-len-len-goal {𝓁}
+same_name-returns-then-len-len known =
+    sym (other_length _ _ λ same.
+      known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
+
+pub same_name-returns-then-lower-lower {𝓁} : needs.same_name-returns-then-lower-lower-goal {𝓁}
+same_name-returns-then-lower-lower known =
+    sym (known.loop-at.invariant.2
+      ∙ other_letter known.args.one.now known.args.other.now known.loop-at.at _ _ known.element-one.is known.element-other.is λ same.
+          known.if-lower-lower.is (known.lower.ensures.value ∙ same ∙ sym known.lower-2.ensures.value))
+
+pub same_name-loop-at-preserved {𝓁} : needs.same_name-loop-at-preserved-goal {𝓁}
+same_name-loop-at-preserved known =
+    let one = known.args.one.now in
+    let other = known.args.other.now in
+    let next = known.at.is in
+    (known.loop-at.invariant.0,
+      omega (next, known.loop-at-test.is, known.len-3.ensures.value),
+      subst (λ n. same_name one other ≡ same_name (drop n one) (drop n other)) (sym next)
+        (known.loop-at.invariant.2
+          ∙ same_letter one other _ _ _ known.element-one.is known.element-other.is
+              (sym known.lower.ensures.value ∙ known.if-lower-lower.is ∙ known.lower-2.ensures.value)))
+
+-- ---- 値の中の語
+
+pub word_length-returns-then-is_blank {𝓁} : needs.word_length-returns-then-is_blank-goal {𝓁}
+word_length-returns-then-is_blank known =
+    omega only (known.loop-count.invariant.1,
+      at_blank known.args.value.now known.loop-count.count _ known.element-value.is
+        (sym known.is_blank.ensures.value ∙ known.if-is_blank.is))
+
+pub word_length-loop-count-preserved {𝓁} : needs.word_length-loop-count-preserved-goal {𝓁}
+word_length-loop-count-preserved known =
+    let l = known.args.value.now in
+    (omega only (known.count.is, known.loop-count-test.is, known.len.ensures.value),
+      subst (λ n. length (until_blank l) ≡ n + length (until_blank (drop n l))) (sym known.count.is)
+        (omega only (known.loop-count.invariant.1,
+          at_letter l known.loop-count.count _ known.element-value.is
+            (sym known.is_blank.ensures.value ∙ known.if-is_blank.is))))
+
+pub word-split_at-parts-requires {𝓁} : needs.word-split_at-parts-requires-goal {𝓁}
+word-split_at-parts-requires known =
+    omega only (known.word_length.ensures.value, no_longer_word known.skip_blanks-inner.result.now)
+
+pub word-returns {𝓁} : needs.word-returns-goal {𝓁}
+word-returns known =
+    let value = known.args.value.now in
+    let inner = known.skip_blanks-inner.result.now in
+    let inner_is = known.skip_blanks-inner.ensures.value in
+    let size_is = known.word_length.ensures.value in
+    let front : List ℕ → List ℕ = λ l. cond (every is_blank (drop (length (until_blank l)) l)) (until_blank l) [] in
+    let judged = known.all_blank.ensures.value
+            ∙ ap (every is_blank) (known.split_at-parts.ensures.rest ∙ ap (λ n. drop n inner) size_is) in
+    elim known.if-all_blank.branch [
+      | inl way ↦
+          ap (λ it. it.now) way.value-is ∙ known.split_at-parts.ensures.front ∙ ap (λ n. take n inner) size_is ∙ front_word inner
+          ∙ ap (λ it. cond it (until_blank inner) []) (sym way.if-all_blank.is ∙ judged)
+          ∙ ap front inner_is
+      | inr way ↦
+          ap (λ it. it.now) way.value-is ∙ way.split_at.ensures.front
+          ∙ ap (λ it. cond it (until_blank inner) []) (sym way.if-all_blank.is ∙ judged)
+          ∙ ap front inner_is
+    ]
+
+abbrev length_of : List ℕ → Option ℕ
+length_of digits = cond (filled is_digit digits && leb (number 0 digits) largest) (some (number 0 digits)) none
+
+pub content_length-returns-then-number-gt1000000000000000 {𝓁} : needs.content_length-returns-then-number-gt1000000000000000-goal {𝓁}
+content_length-returns-then-number-gt1000000000000000 known =
+    let digits = known.word-digits.result.now in
+    let over : largest < known.number.result = known.if-number-gt1000000000000000.is in
+    let seen : (rest : List ℕ) × (number 0 digits ≡ number known.number.result rest) = (known.borrow-next.new, grind default_tactic) in
+    too_large digits seen.0 known.number.result over seen.1 ∙ ap length_of known.word-digits.ensures.value
+
+-- ---- ヘッダーを順に見る
+
+still_bounded : (host host' : Bool) (length length' : Option ℕ) (name value : List ℕ)
+    → take_header host length (name, value) ≡ some (host', length')
+    → ((n : ℕ) → length ≡ some n → n ≤ largest) → (n : ℕ) → length' ≡ some n → n ≤ largest
+still_bounded host host' length length' name value taken before_it n is =
+    go (same_name name (text "Host") && (host || not (is_host value))) (same_name name (text "Transfer-Encoding"))
+      (same_name name (text "Content-Length")) length before_it (content_length value) refl taken
+  where
+    small : (n : ℕ) → content_length value ≡ some n → n ≤ largest
+    small n is =
+        let (passed, same) = picked (filled is_digit (word value) && leb (number 0 (word value)) largest) (number 0 (word value)) n is in
+        let little = (both (filled is_digit (word value)) (leb (number 0 (word value)) largest) passed).1 in
+        grind only (little, same)
+    go : (refused coding is_length : Bool) (old : Option ℕ) → ((n : ℕ) → old ≡ some n → n ≤ largest)
+        → (read : Option ℕ) → content_length value ≡ read
+        → cond refused none (cond coding none (cond is_length (set_length (same_name name (text "Host") || host) old read)
+            (some (same_name name (text "Host") || host, old)))) ≡ some (host', length')
+        → n ≤ largest
+    go true _ _ _ _ _ _ taken = absurd (clash taken)
+    go false true _ _ _ _ _ taken = absurd (clash taken)
+    go false false false old before_it _ _ taken = before_it n (ap (λ it. it.1) (inside taken) ∙ is)
+    go false false true none _ (some new) read taken = small n (read ∙ ap (λ it. it.1) (inside taken) ∙ is)
+    go false false true none _ none _ taken = absurd (clash taken)
+    go false false true (some _) _ (some _) _ taken = absurd (clash taken)
+    go false false true (some _) _ none _ taken = absurd (clash taken)
+
+cut_size : (byte : ℕ) (l : List ℕ) → length (before byte l) < length l → length (before byte l) + 1 + length (after byte l) ≡ length l
+cut_size byte l short =
+    omega (ap length (cut byte l short), length-append (before byte l) (byte ∷ after byte l))
+
+mod _ (l row rest : List ℕ) (row_is : row ≡ before 10 l) (rest_is : rest ≡ after 10 l) (differs : length row ≢ length l) where
+
+  -- この行と改行と残りで、ちょうど全部
+  shared : length row + 1 + length rest ≡ length l
+  shared = omega (ap length row_is, ap length rest_is, no_longer 10 l, differs, cut_size 10 l (omega (ap length row_is, no_longer 10 l, differs)))
+
+pub read_headers-returns-then-len-len {𝓁} : needs.read_headers-returns-then-len-len-goal {𝓁}
+read_headers-returns-then-len-len known =
+    sym (known.rows.invariant.2
+      ∙ ap (size_from known.rows.host known.rows.length known.rows.used)
+          (cut_off known.rows.rest.now known.before-row.result.now known.before-row.ensures.value
+            (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)))
+
+pub read_headers-returns-then-row-eq13 {𝓁} : needs.read_headers-returns-then-row-eq13-goal {𝓁}
+read_headers-returns-then-row-eq13 known =
+    let row = known.before-row.result.now in
+    let l = known.rows.rest.now in
+    let row_is = known.before-row.ensures.value in
+    known.finish.ensures.value
+    ∙ sym (known.rows.invariant.2
+        ∙ at_end l row row_is
+            (omega (ap length row_is, no_longer 10 l))
+            (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
+            (blank row _ (sym known.len-3.ensures.value ∙ known.if-len-eq1.is) known.element-row.is known.if-row-eq13.is)
+            known.rows.host known.rows.length known.rows.used)
+
+pub read_headers-rows-smaller {𝓁} : needs.read_headers-rows-smaller-goal {𝓁}
+read_headers-rows-smaller known =
+    omega only (shared known.rows.rest.now known.before-row.result.now _ known.before-row.ensures.value known.after-rest.ensures.value
+      λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
+
+pub read_headers-rows-preserved {𝓁} : needs.read_headers-rows-preserved-goal {𝓁}
+read_headers-rows-preserved known =
+    let row = known.before-row.result.now in
+    let l = known.rows.rest.now in
+    let row_is = known.before-row.ensures.value in
+    let rest_is = known.after-rest.ensures.value in
+    let header = known.in-Some.field-0 in
+    let next = known.in-Some-take_header.field-0 in
+    let differs : length row ≢ length l =
+            λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value) in
+    let good : parse_header row ≡ some (header.name.now, header.value.now) =
+            grind_qf only (known.parse_header-header.ensures.value, known.in-Some.is) in
+    let taken = sym known.take_header-next.ensures.value ∙ known.in-Some-take_header.is in
+    let other = seen_other row (elim known.not-then-len-eq1.branch [
+              | inl way ↦ inl λ one. way.if-len-eq1.is (known.len-3.ensures.value ∙ one)
+              | inr way ↦ inr (way.element-row.value, way.element-row.is, way.if-row-eq13.is)
+            ]) in
+    let sum : known.used.result ≡ known.rows.used + (length row + 1) =
+            omega only (known.used.is, known.len-4.ensures.value) in
+    (omega only (sum, known.rows.invariant.0, shared l row _ row_is rest_is differs),
+      still_bounded known.rows.host next.0 known.rows.length next.1 header.name.now header.value.now taken known.rows.invariant.1,
+      known.rows.invariant.2
+      ∙ good_row l row row_is (omega only (ap length row_is, no_longer 10 l)) differs other
+          header.name.now header.value.now good known.rows.host next.0 known.rows.length next.1 known.rows.used known.used.result taken sum
+      ∙ ap (λ it. size_from next.0 next.1 known.used.result (parse_headers it)) (sym rest_is))
+
+-- ---- 全体。計算どおりだと分かれば、文法どおりだとも分かる
+
+abbrev Computed : List ℕ → Option Found → Type 0
+Computed input (some it) = parse input ≡ some (it.method.now, it.target.now, it.size)
+Computed input none = parse input ≡ none
+
+abbrev FollowsGrammar : List ℕ → Option Found → Type 0
+FollowsGrammar input (some it) =
+    (headers : List Header) × (body : List ℕ) × Request input it.method.now it.target.now it.size headers body
+FollowsGrammar input none =
+    (method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ) → Request input method target size headers body → ⊥
+
+follows : (input : List ℕ) (result : Option Found) → Computed input result → FollowsGrammar input result
+follows input (some it) is = sound input _ _ _ is
+follows input none is = refused input is
+
+pub parse-returns-else-parse_line-clause-follows_grammar {𝓁} : needs.parse-returns-else-parse_line-clause-follows_grammar-goal {𝓁}
+parse-returns-else-parse_line-clause-follows_grammar known =
+    let computed : Computed known.args.input.now none = grind default_tactic in
+    follows known.args.input.now none computed
+
+pub parse-overflow_sub-len {𝓁} : needs.parse-overflow_sub-len-goal {𝓁}
+parse-overflow_sub-len known =
+    let line = known.in-Some.field-0 in
+    let read : parse_line known.args.input.now ≡ some (line.method.now, line.target.now, line.rest.now) =
+            grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
+    omega only (known.len.ensures.value, known.len-2.ensures.value,
+      rest_fits known.args.input.now _ _ _ (line_sound known.args.input.now _ _ _ read))
+
+pub parse-returns-clause-follows_grammar {𝓁} : needs.parse-returns-clause-follows_grammar-goal {𝓁}
+parse-returns-clause-follows_grammar known =
+    let computed : Computed known.args.input.now known.match-read_headers.value = grind default_tactic in
+    follows _ _ computed
+
+-- ---- 続けてよいか
+
+-- 1 行目が読めたなら、答えはヘッダーだけで決まる
+by_headers : {input method target rest : List ℕ} → parse_line input ≡ some (method, target, rest) → stays_open input ≡ all_allow (parse_headers rest)
+by_headers {input} {method} {target} {rest} = ap λ read. elim read as (λ _. Bool) [ some (_, _, rest) ↦ all_allow (parse_headers rest) | none ↦ false ]
+
+pub stays_open-returns-then-len-len {𝓁} : needs.stays_open-returns-then-len-len-goal {𝓁}
+stays_open-returns-then-len-len known =
+    let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
+            grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
+    sym (by_headers {input = known.args.input.now} line_is ∙ known.rows.invariant
+      ∙ ap all_allow (cut_off known.rows.rest.now known.before-row.result.now known.before-row.ensures.value
+          (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)))
+
+pub stays_open-returns-then-row-eq13 {𝓁} : needs.stays_open-returns-then-row-eq13-goal {𝓁}
+stays_open-returns-then-row-eq13 known =
+    let row = known.before-row.result.now in
+    let l = known.rows.rest.now in
+    let row_is = known.before-row.ensures.value in
+    let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
+            grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
+    sym (by_headers {input = known.args.input.now} line_is ∙ known.rows.invariant
+      ∙ allows_at_end l row row_is
+          (omega (ap length row_is, no_longer 10 l))
+          (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
+          (blank row _ (sym known.len-3.ensures.value ∙ known.if-len-eq1.is) known.element-row.is known.if-row-eq13.is))
+
+pub stays_open-rows-smaller {𝓁} : needs.stays_open-rows-smaller-goal {𝓁}
+stays_open-rows-smaller known =
+    omega only (shared known.rows.rest.now known.before-row.result.now _ known.before-row.ensures.value known.after-rest.ensures.value
+      λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
+
+pub stays_open-rows-preserved {𝓁} : needs.stays_open-rows-preserved-goal {𝓁}
+stays_open-rows-preserved known =
+    let row = known.before-row.result.now in
+    let l = known.rows.rest.now in
+    let row_is = known.before-row.ensures.value in
+    let header = known.in-Some-parse_header.field-0 in
+    let differs : length row ≢ length l =
+            λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value) in
+    let good : parse_header row ≡ some (header.name.now, header.value.now) =
+            grind_qf only (known.parse_header-header.ensures.value, known.in-Some-parse_header.is) in
+    let other = seen_other row (elim known.not-then-len-eq1.branch [
+              | inl way ↦ inl λ one. way.if-len-eq1.is (known.len-3.ensures.value ∙ one)
+              | inr way ↦ inr (way.element-row.value, way.element-row.is, way.if-row-eq13.is)
+            ]) in
+    known.rows.invariant
+    ∙ allows_row l row row_is (omega only (ap length row_is, no_longer 10 l)) differs other (header.name.now, header.value.now) good
+    ∙ ap (◌&& all_allow (parse_headers (after 10 l))) (sym known.allows_next.ensures.value ∙ known.if-not-allows_next.is)
+    ∙ ap (λ rest. all_allow (parse_headers rest)) (sym known.after-rest.ensures.value)

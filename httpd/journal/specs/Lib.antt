@@ -1,0 +1,22 @@
+-- アクセスログの 1 行。
+
+from Prim.Native.Nat use ℕ
+from Rattle.request.specs use before
+from native.Bool use leb
+from native.List use drop, length, take
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- 表示できる ASCII の文字（32 から 126）でなければ `?`（63）にする。
+-- リクエストの中身は client が決めるので、そのまま書くと、改行で偽の行を作ったり、端末を操作する文字を混ぜたりできてしまう
+abbrev pub shown : ℕ → ℕ
+shown byte = cond (leb 32 byte && leb byte 126) byte 63
+
+abbrev pub show_all : List ℕ → List ℕ
+show_all [] = []
+show_all (byte ∷ rest) = shown byte ∷ show_all rest
+
+-- status（応答の 10 文字目から 3 文字）、空白、リクエストの 1 行目（長くても 200 文字）、改行。
+abbrev pub line : (request response : List ℕ) → List ℕ
+line request response =
+    ((show_all (take 3 (drop 9 response)) ++ [ 32 ]) ++ show_all (take 200 (before 13 request))) ++ [ 10 ]

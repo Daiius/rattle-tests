@@ -1,0 +1,99 @@
+-- 列を切る・調べるための補題。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.request.specs.Headers use every
+from Rattle.request.specs.Parse use after, before
+from native.Bool use eqb
+from native.List use drop, length, length-append, take
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true b is = (refl, is)
+both false b is = absurd (false≢true is)
+
+pub equal : (x y : ℕ) → eqb x y ≡ true → x ≡ y
+equal x y is = grind
+
+-- 先頭の一致が確かめられたら、入力は「決まり文句 + 残り」である。
+pub front_is : (input needle : List ℕ) → starts_with eqb input needle ≡ true → (rest : List ℕ) × (input ≡ needle ++ rest)
+front_is input [] _ = (input, refl)
+front_is [] (_ ∷ _) is = absurd (false≢true is)
+front_is (x ∷ input) (y ∷ needle) is =
+    let (here, later) = both (eqb y x) (starts_with eqb input needle) is in
+    let (rest, splits) = front_is input needle later in
+    (rest, ap (λ it. it ∷ input) (sym (equal y x here)) ∙ ap (λ it. y ∷ it) splits)
+
+-- 目印が見つかったなら、入力は「前 + 目印 + 後ろ」である。
+pub cut : (byte : ℕ) (l : List ℕ) → length (before byte l) < length l → l ≡ before byte l ++ byte ∷ after byte l
+cut _ [] short = absurd omega
+cut byte (x ∷ rest) short = go (eqb x byte) (equal x byte) (cut byte rest) short
+  where
+    go : (found : Bool) → (found ≡ true → x ≡ byte)
+        → (length (before byte rest) < length rest → rest ≡ before byte rest ++ byte ∷ after byte rest)
+        → length (cond found [] (x ∷ before byte rest)) < suc (length rest)
+        → x ∷ rest ≡ cond found [] (x ∷ before byte rest) ++ byte ∷ cond found rest (after byte rest)
+    go true is _ _ = ap (λ it. it ∷ rest) (is refl)
+    go false _ further short = ap (λ it. x ∷ it) (further (omega short))
+
+-- 後ろに何かあるなら、目印は見つかっている。
+pub found_if_left : (byte : ℕ) (l : List ℕ) → 0 < length (after byte l) → length (before byte l) < length l
+found_if_left _ [] left = absurd omega
+found_if_left byte (x ∷ rest) left = go (eqb x byte) (found_if_left byte rest) left
+  where
+    go : (found : Bool) → (0 < length (after byte rest) → length (before byte rest) < length rest)
+        → 0 < length (cond found rest (after byte rest)) → length (cond found [] (x ∷ before byte rest)) < suc (length rest)
+    go true _ _ = omega
+    go false further left = omega (further left)
+
+pub shorter_after : (byte : ℕ) (l : List ℕ) → length (before byte l) < length l → length (after byte l) < length l
+shorter_after byte l short = omega (ap length (cut byte l short), length-append (before byte l) (byte ∷ after byte l))
+
+-- `front` に目印が出てこないなら、目印でちょうど `front` と `rest` に分かれる。
+pub cut_there : (byte : ℕ) (test : ℕ → Bool) → test byte ≡ false
+    → (front rest : List ℕ) → every test front ≡ true
+    → (before byte (front ++ byte ∷ rest) ≡ front) × (after byte (front ++ byte ∷ rest) ≡ rest)
+cut_there byte _ _ [] rest _ =
+    (ap (λ found. cond found [] (byte ∷ before byte rest)) (itself byte),
+      ap (λ found. cond found rest (after byte rest)) (itself byte))
+  where
+    itself : (x : ℕ) → eqb x x ≡ true
+    itself x = grind
+cut_there byte test stops (x ∷ front) rest passes =
+    let (here, later) = both (test x) _ passes in
+    let further = cut_there byte test stops front rest later in
+    let other : eqb x byte ≡ false = differs x byte λ is. false≢true (sym stops ∙ ap test (sym is) ∙ here) in
+    (ap (λ found. cond found [] (x ∷ before byte (front ++ byte ∷ rest))) other ∙ ap (λ it. x ∷ it) further.0,
+      ap (λ found. cond found (front ++ byte ∷ rest) (after byte (front ++ byte ∷ rest))) other ∙ further.1)
+  where
+    differs : (x y : ℕ) → x ≢ y → eqb x y ≡ false
+    differs x y other = grind
+
+
+pub every_append : (test : ℕ → Bool) (xs ys : List ℕ) → every test xs ≡ true → every test ys ≡ true → every test (xs ++ ys) ≡ true
+every_append _ [] _ _ it = it
+every_append test (x ∷ xs) ys passes it =
+    let (here, later) = both (test x) (every test xs) passes in
+    ap (λ a. a && every test (xs ++ ys)) here ∙ every_append test xs ys later it
+
+-- `test` に合格するものが `weaker` にも合格するなら、列の全部でもそうなる。
+pub every_weaker : (test weaker : ℕ → Bool) → ((x : ℕ) → test x ≡ true → weaker x ≡ true)
+    → (xs : List ℕ) → every test xs ≡ true → every weaker xs ≡ true
+every_weaker _ _ _ [] _ = refl
+every_weaker test weaker so (x ∷ xs) passes =
+    let (here, later) = both (test x) (every test xs) passes in
+    ap (λ a. a && every weaker xs) (so x here) ∙ every_weaker test weaker so xs later
+
+pub picked : {A : Type 0} (test : Bool) (it found : A) → cond test (some it) none ≡ some found → (test ≡ true) × (it ≡ found)
+picked true it found is = (refl, cc)
+picked false it found is = absurd cc
+
+pub clash : {A : Type 0} {x : A} → none ≡ some x → ⊥
+clash is = cc
+
+pub inside : {A : Type 0} {x y : A} → some x ≡ some y → x ≡ y
+inside is = cc

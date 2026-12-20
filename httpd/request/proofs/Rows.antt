@@ -1,0 +1,122 @@
+-- ヘッダーを 1 行ずつ見ていくループのための補題。`row` はコードが切り出した 1 行、`l` は残り全部。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Rows ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.request.specs.Fields use all_allow, allows_next
+from Rattle.request.specs.Headers use Header, header_lines
+from Rattle.request.specs.Lemmas.Headers use row_size
+from Rattle.request.specs.Lemmas.Rows use next_row, no_row
+from Rattle.request.specs.Parse use
+    add, add_to, after, before, body_length, conclude, parse_header, parse_headers, size_from, take_header
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, and-false, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev is_blank : List ℕ → Bool
+is_blank row = list_eq eqb row [ 13 ]
+
+-- CR だけの行か、そうでないか
+pub blank : (row : List ℕ) (x : ℕ) → length row ≡ 1 → get_elem? row 0 ≡ some x → x ≡ 13 → is_blank row ≡ true
+blank [] x is _ _ = absurd (omega only is)
+blank (y ∷ []) x _ here is = ap (λ it. it && true) (same y (inside here ∙ is))
+  where
+    inside : some y ≡ some x → y ≡ x
+    inside is = cc
+    same : (y : ℕ) → y ≡ 13 → eqb y 13 ≡ true
+    same y is = grind
+blank (_ ∷ _ ∷ _) x is _ _ = absurd (omega only is)
+
+pub not_blank : (row : List ℕ) → (is_blank row ≡ true → ⊥) → is_blank row ≡ false
+not_blank row never = go (is_blank row) never
+  where
+    go : (it : Bool) → (it ≡ true → ⊥) → it ≡ false
+    go true never = absurd (never refl)
+    go false _ = refl
+
+pub blank_means : (row : List ℕ) → is_blank row ≡ true → row ≡ [ 13 ]
+blank_means [] is = absurd (grind only is)
+blank_means (y ∷ []) is = ap (λ it. [ it ]) (grind_qf only is)
+blank_means (_ ∷ _ ∷ _) is = absurd (grind only is)
+
+-- 1 文字目を見て、空行ではないと分かった
+pub seen_other : (row : List ℕ) → (length row ≢ 1) ⊎ ((x : ℕ) × (get_elem? row 0 ≡ some x) × (x ≢ 13)) → is_blank row ≡ false
+seen_other row why = not_blank row λ is. clash why (blank_means row is)
+  where
+    clash : (length row ≢ 1) ⊎ ((x : ℕ) × (get_elem? row 0 ≡ some x) × (x ≢ 13)) → row ≡ [ 13 ] → ⊥
+    clash (inl other) is = other (ap length is)
+    clash (inr (x, here, other)) is = other (inside (sym here ∙ ap (λ it. get_elem? it 0) is))
+      where
+        inside : some x ≡ some 13 → x ≡ 13
+        inside is = cc
+
+mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
+
+  -- 改行がない
+  pub cut_off : length row ≡ length l → parse_headers l ≡ none
+  cut_off same = no_row l (omega (ap length row_is, same))
+
+  mod _ (bound : length row ≤ length l) (differs : length row ≢ length l) where
+
+    short : length (before 10 l) < length l
+    short = omega (ap length row_is, bound, differs)
+
+    opened : parse_headers l ≡ cond (is_blank row) (some []) (add (parse_header row) (parse_headers (after 10 l)))
+    opened = next_row l short
+        ∙ ap (λ it. cond (is_blank it) (some []) (add (parse_header it) (parse_headers (after 10 l)))) (sym row_is)
+
+    -- 空行まで来た
+    pub allows_at_end : is_blank row ≡ true → all_allow (parse_headers l) ≡ true
+    allows_at_end is = ap all_allow (opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is)
+
+    -- 空行。ヘッダーの終わり
+    pub at_end : is_blank row ≡ true → (host : Bool) (length : Option ℕ) (used : ℕ)
+        → size_from host length used (parse_headers l) ≡ add_to (used + 2) (conclude host length)
+    at_end is host length used =
+        ap (size_from host length used) (opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is)
+        ∙ ap (λ n. add_to n (conclude host length)) (plus_zero used)
+      where
+        plus_zero : (n : ℕ) → n + 0 + 2 ≡ n + 2
+        plus_zero n = omega
+
+    going : is_blank row ≡ false → parse_headers l ≡ add (parse_header row) (parse_headers (after 10 l))
+    going is = opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is
+
+    -- 読めない行
+    pub allows_bad : is_blank row ≡ false → parse_header row ≡ none → all_allow (parse_headers l) ≡ false
+    allows_bad is bad = ap all_allow (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) bad)
+
+    -- 読める行。残りと合わせて判断する
+    pub allows_row : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header
+        → all_allow (parse_headers l) ≡ allows_next header && all_allow (parse_headers (after 10 l))
+    allows_row is header good = ap all_allow (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good) ∙ go (parse_headers (after 10 l))
+      where
+        go : (others : Option (List Header)) → all_allow (add (some header) others) ≡ allows_next header && all_allow others
+        go none = sym (and-false (allows_next header))
+        go (some _) = refl
+
+    -- 正しい行。状態を更新し、この行の長さ（改行を含む）だけ進む
+    pub good_row : is_blank row ≡ false → (name value : List ℕ) → parse_header row ≡ some (name, value)
+        → (host host' : Bool) (length_now length' : Option ℕ) (used used' : ℕ)
+        → take_header host length_now (name, value) ≡ some (host', length')
+        → used' ≡ used + (length row + 1)
+        → size_from host length_now used (parse_headers l) ≡ size_from host' length' used' (parse_headers (after 10 l))
+    good_row is name value good host host' length_now length' used used' taken sum =
+        ap (size_from host length_now used) (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good)
+        ∙ go (parse_headers (after 10 l))
+      where
+        go : (others : Option (List Header)) → size_from host length_now used (add (some (name, value)) others)
+            ≡ size_from host' length' used' others
+        go none = refl
+        go (some others) = λ i. add_to (moved i) (then_rest (taken i))
+          where
+            then_rest : Option (Bool × Option ℕ) → Option ℕ
+            then_rest it = elim it [ some (h, n) ↦ body_length h n others | none ↦ none ]
+            moved : used + length (header_lines ((name, value) ∷ others)) + 2 ≡ used' + length (header_lines others) + 2
+            moved = omega (sum, row_size row name value others good)

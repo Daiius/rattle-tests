@@ -1,0 +1,184 @@
+-- ヘッダーの読み取りが、文法と一致すること。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.request.specs.Headers use Header, all_good, every, header_lines, is_name, is_name_byte, is_value_byte
+from Rattle.request.specs.Lemmas.Rows use next_row, no_row
+from Rattle.request.specs.Lemmas.Tools use
+    both, clash, cut, cut_there, equal, every_append, every_weaker, found_if_left, front_is, inside, picked,
+    shorter_after
+from Rattle.request.specs.Parse use add, after, before, parse_header, parse_headers
+from Rattle.request.specs.Text use new_line, text
+from native.Bool use eqb
+from native.List use length, length-append
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- 1 行
+
+empty_if : (l : List ℕ) → length l ≡ 0 → l ≡ []
+empty_if [] _ = refl
+empty_if (_ ∷ _) is = absurd (omega only is)
+
+header_sound : (row name value : List ℕ) → parse_header row ≡ some (name, value)
+    → (row ≡ name ++ 58 ∷ (value ++ [ 13 ])) × (is_name name ≡ true) × (every is_value_byte value ≡ true)
+header_sound row name value is =
+    let n = before 58 row in
+    let rest = after 58 row in
+    let v = before 13 rest in
+    let (passed, same) = picked (is_name n && every is_value_byte v && eqb (length v + 1) (length rest)) (n, v) (name, value) is in
+    let (goods, ends) = both (is_name n && every is_value_byte v) _ passed in
+    let (good_name, good_value) = both (is_name n) _ goods in
+    let long = equal (length v + 1) (length rest) ends in
+    let first = cut 58 row (found_if_left 58 row (omega long)) in
+    let second = cut 13 rest (omega long) in
+    let nothing = empty_if (after 13 rest)
+            (omega (long, ap length second, length-append v (13 ∷ after 13 rest))) in
+    subst (λ it. (row ≡ it.0 ++ 58 ∷ (it.1 ++ [ 13 ])) × (is_name it.0 ≡ true) × (every is_value_byte it.1 ≡ true)) same
+      (first ∙ ap (λ it. n ++ 58 ∷ it) (second ∙ ap (λ it. v ++ 13 ∷ it) nothing), good_name, good_value)
+
+-- 1 行の長さ。改行（10）は `row` に入っていないので、その分を足す
+pub row_size : (row name value : List ℕ) (others : List Header) → parse_header row ≡ some (name, value)
+    → length (header_lines ((name, value) ∷ others)) ≡ length row + 1 + length (header_lines others)
+row_size row name value others is =
+    let all = ap length (header_sound row name value is).0 in
+    let more = header_lines others in
+    omega (all, length-append name (58 ∷ (value ++ [ 13 ])), length-append value [ 13 ],
+      length-append (name ++ text ":" ++ value ++ new_line) more, length-append (name ++ text ":" ++ value) new_line,
+      length-append (name ++ text ":") value, length-append name (text ":"))
+
+name_bytes : (name : List ℕ) → is_name name ≡ true → every is_name_byte name ≡ true
+name_bytes [] is = absurd (false≢true is)
+name_bytes (_ ∷ _) is = is
+
+header_complete : (name value : List ℕ) → is_name name ≡ true → every is_value_byte value ≡ true
+    → parse_header (name ++ 58 ∷ (value ++ [ 13 ])) ≡ some (name, value)
+header_complete name value good_name good_value =
+    let first = cut_there 58 is_name_byte refl name (value ++ [ 13 ]) (name_bytes name good_name) in
+    let second = cut_there 13 is_value_byte refl value [] good_value in
+    let long : eqb (length value + 1) (length (value ++ [ 13 ])) ≡ true =
+            itself _ _ (sym (length-append value [ 13 ])) in
+    let v_is = ap (before 13) first.1 ∙ second.0 in
+    (λ i. cond (is_name (first.0 i) && every is_value_byte (v_is i) && eqb (length (v_is i) + 1) (length (first.1 i)))
+        (some (first.0 i, v_is i)) none)
+    ∙ ap (λ test. cond (test && every is_value_byte value && eqb (length value + 1) (length (value ++ [ 13 ]))) (some (name, value)) none) good_name
+    ∙ ap (λ test. cond (test && eqb (length value + 1) (length (value ++ [ 13 ]))) (some (name, value)) none) good_value
+    ∙ ap (λ test. cond test (some (name, value)) none) long
+  where
+    itself : (x y : ℕ) → x ≡ y → eqb x y ≡ true
+    itself x y is = grind
+
+-- ---- 全部の行
+
+short_or_not : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+short_or_not a b = omega
+
+regroup : (name value more body : List ℕ)
+    → (name ++ 58 ∷ (value ++ [ 13 ])) ++ 10 ∷ (more ++ new_line ++ body)
+      ≡ name ++ text ":" ++ value ++ new_line ++ more ++ new_line ++ body
+regroup name value more body = simp append_assoc
+
+abbrev pub Splits : List ℕ → List Header → Type 0
+Splits l headers =
+    (body : List ℕ) × (l ≡ header_lines headers ++ new_line ++ body) × (all_good headers ≡ true)
+
+-- 先頭の 1 行を読んだところ。残りについては、もう分かっているとする。
+one_row : (l : List ℕ) → length (before 10 l) < length l
+    → ((headers : List Header) → parse_headers (after 10 l) ≡ some headers → Splits (after 10 l) headers)
+    → (blank : Bool) → list_eq eqb (before 10 l) [ 13 ] ≡ blank
+    → (first : Option Header) → parse_header (before 10 l) ≡ first
+    → (others : Option (List Header)) → parse_headers (after 10 l) ≡ others
+    → (headers : List Header) → cond blank (some []) (add first others) ≡ some headers
+    → Splits l headers
+one_row l short _ true blank _ _ _ _ headers is =
+    let row_is = same_row (before 10 l) blank in
+    subst (λ it. (body : List ℕ) × (l ≡ header_lines it ++ new_line ++ body) × (all_good it ≡ true)) (inside is)
+      (after 10 l, cut 10 l short ∙ ap (λ it. it ++ 10 ∷ after 10 l) row_is, refl)
+  where
+    same_row : (row : List ℕ) → list_eq eqb row [ 13 ] ≡ true → row ≡ [ 13 ]
+    same_row [] is = absurd (false≢true is)
+    same_row (x ∷ []) is = ap (λ it. [ it ]) (equal x 13 (both (eqb x 13) true is).0)
+    same_row (x ∷ _ ∷ _) is = absurd (false≢true (both (eqb x 13) false is).1)
+one_row l short rest_is false _ (some (name, value)) first (some others) more headers is =
+    let (body, splits, good) = rest_is others more in
+    let (row_is, good_name, good_value) = header_sound (before 10 l) name value first in
+    subst (λ it. (body : List ℕ) × (l ≡ header_lines it ++ new_line ++ body) × (all_good it ≡ true)) (inside is)
+      (body,
+        cut 10 l short
+        ∙ ap (λ it. it ++ 10 ∷ after 10 l) row_is
+        ∙ ap (λ it. (name ++ 58 ∷ (value ++ [ 13 ])) ++ 10 ∷ it) splits
+        ∙ regroup name value (header_lines others) body,
+        ap (λ it. it && every is_value_byte value && all_good others) good_name
+        ∙ ap (λ it. it && all_good others) good_value ∙ good)
+one_row _ _ _ false _ (some _) _ none _ _ is = absurd (clash is)
+one_row _ _ _ false _ none _ _ _ _ is = absurd (clash is)
+
+pub headers_sound : (fuel : ℕ) (l : List ℕ) → length l ≤ fuel → (headers : List Header)
+    → parse_headers l ≡ some headers → Splits l headers
+headers_sound zero l enough headers is =
+    absurd (clash (sym (no_row l (omega enough)) ∙ is))
+headers_sound (suc fuel) l enough headers is =
+    elim (short_or_not (length (before 10 l)) (length l)) [
+      | inr long ↦ absurd (clash (sym (no_row l long) ∙ is))
+      | inl short ↦
+          one_row l short (headers_sound fuel (after 10 l) (omega (shorter_after 10 l short, enough)))
+            _ refl _ refl _ refl headers (sym (next_row l short) ∙ is)
+    ]
+
+-- 改行（10）ではない
+not_line_feed : ℕ → Bool
+not_line_feed x = cond (eqb x 10) false true
+
+other : (x : ℕ) → (x ≡ 10 → ⊥) → cond (eqb x 10) false true ≡ true
+other x differs = let no : eqb x 10 ≡ false = grind in ap (λ it. cond it false true) no
+
+name_goes_on : (x : ℕ) → is_name_byte x ≡ true → not_line_feed x ≡ true
+unfolding not_line_feed
+name_goes_on x is = other x λ at. false≢true (ap is_name_byte (sym at) ∙ is)
+
+value_goes_on : (x : ℕ) → is_value_byte x ≡ true → not_line_feed x ≡ true
+unfolding not_line_feed
+value_goes_on x is = other x λ at. false≢true (ap is_value_byte (sym at) ∙ is)
+
+not_ten : not_line_feed 10 ≡ false
+unfolding not_line_feed
+not_ten = refl
+
+one_line : (name value : List ℕ) → is_name name ≡ true → every is_value_byte value ≡ true
+    → every not_line_feed (name ++ 58 ∷ (value ++ [ 13 ])) ≡ true
+unfolding not_line_feed
+one_line name value good_name good_value =
+    every_append not_line_feed name (58 ∷ (value ++ [ 13 ]))
+      (every_weaker is_name_byte not_line_feed name_goes_on name (name_bytes name good_name))
+      (every_append not_line_feed value [ 13 ] (every_weaker is_value_byte not_line_feed value_goes_on value good_value) refl)
+
+not_blank : (name value : List ℕ) → is_name name ≡ true
+    → list_eq eqb (name ++ 58 ∷ (value ++ [ 13 ])) [ 13 ] ≡ false
+not_blank [] _ is = absurd (false≢true is)
+not_blank (x ∷ rest) value is = go (eqb x 13) refl
+  where
+    go : (it : Bool) → eqb x 13 ≡ it → it && list_eq eqb (rest ++ 58 ∷ (value ++ [ 13 ])) [] ≡ false
+    go false _ = refl
+    go true at = absurd (false≢true (sym (ap is_name_byte (equal x 13 at)) ∙ (both (is_name_byte x) (every is_name_byte rest) is).0))
+
+pub headers_complete : (headers : List Header) (body : List ℕ) → all_good headers ≡ true
+    → parse_headers (header_lines headers ++ new_line ++ body) ≡ some headers
+headers_complete [] _ _ = refl
+headers_complete ((name, value) ∷ headers) body good =
+    let (goods, good_rest) = both (is_name name && every is_value_byte value) _ good in
+    let (good_name, good_value) = both (is_name name) _ goods in
+    let row = name ++ 58 ∷ (value ++ [ 13 ]) in
+    let more = header_lines headers ++ new_line ++ body in
+    let in_one_row = one_line name value good_name good_value in
+    let (row_is, more_is) = cut_there 10 not_line_feed not_ten row more in_one_row in
+    let short : length (before 10 (row ++ 10 ∷ more)) < length (row ++ 10 ∷ more) =
+            omega (ap length row_is, length-append row (10 ∷ more)) in
+    ap parse_headers (sym (regroup name value (header_lines headers) body))
+    ∙ next_row (row ++ 10 ∷ more) short
+    ∙ (λ i. cond (list_eq eqb (row_is i) [ 13 ]) (some []) (add (parse_header (row_is i)) (parse_headers (more_is i))))
+    ∙ ap (λ blank. cond blank (some []) (add (parse_header row) (parse_headers more))) (not_blank name value good_name)
+    ∙ ap (λ it. add it (parse_headers more)) (header_complete name value good_name good_value)
+    ∙ ap (add (some (name, value))) (headers_complete headers body good_rest)

@@ -1,0 +1,16 @@
+-- 文字列をバイトの列として書くための道具。
+
+from Prim.Native.Char use code
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub text : String → List ℕ
+text String.[] = []
+text (String.◌∷◌ c rest) = code c ∷ text rest
+
+abbrev pub new_line : List ℕ
+new_line = [ 13, 10 ]
+
+abbrev pub line : String → List ℕ
+line it = text it ++ new_line

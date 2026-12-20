@@ -1,0 +1,16 @@
+-- 仕様が意図どおりの意味になっているかの確認。
+
+from Rattle.clock.specs use is_late
+from std.Bool use false, true
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+nine_seconds : is_late (some 100) (some 109) ≡ false
+nine_seconds = refl
+
+ten_seconds : is_late (some 100) (some 110) ≡ true
+ten_seconds = refl
+
+-- 時計が読めなければ、時間切れとして扱う
+no_clock : (is_late none (some 100) ≡ true) × (is_late (some 100) none ≡ true)
+no_clock = (refl, refl)

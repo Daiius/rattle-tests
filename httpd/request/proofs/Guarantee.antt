@@ -1,0 +1,206 @@
+-- 仕様そのものが、ほしい答えになっているかを具体例で確かめる。`refl` は「計算するとその値になる」。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.request.specs use line, new_line, parse, stays_open, text
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+abbrev reads : (method target : List ℕ) (size : ℕ) → Option (List ℕ × List ℕ × ℕ)
+reads method target size = some (method, target, size)
+
+-- 1 行目のあとに、正しいヘッダーと空行を付けたもの
+abbrev with_host : List ℕ → List ℕ
+with_host first = first ++ line "Host: a" ++ new_line
+
+-- 正しい 1 行目のあとに、このヘッダーと空行を付けたもの
+abbrev get : List ℕ → List ℕ
+get headers = line "GET / HTTP/1.1" ++ headers ++ new_line
+
+-- 読み取れて、全体の長さが `size`。（1 行目は 16 バイト、`Host: a` の行は 9 バイト、空行は 2 バイト）
+abbrev accepted : (size : ℕ) → Option (List ℕ × List ℕ × ℕ)
+accepted = reads (text "GET") (text "/")
+
+-- ---- 1 行目: 読み取れるもの
+
+home : parse (with_host (line "GET / HTTP/1.1")) ≡ accepted 27
+home = refl
+
+with_query : parse (with_host (line "GET /search?q=rattle HTTP/1.1")) ≡ reads (text "GET") (text "/search?q=rattle") 42
+with_query = refl
+
+other_method : parse (with_host (line "DELETE /items/1 HTTP/1.1")) ≡ reads (text "DELETE") (text "/items/1") 37
+other_method = refl
+
+-- ---- 1 行目: 断るもの
+
+empty : parse [] ≡ none
+empty = refl
+
+no_version : parse (with_host (line "GET /")) ≡ none
+no_version = refl
+
+old_version : parse (with_host (line "GET / HTTP/1.0")) ≡ none
+old_version = refl
+
+no_method : parse (with_host (line " / HTTP/1.1")) ≡ none
+no_method = refl
+
+small_letters : parse (with_host (line "get / HTTP/1.1")) ≡ none
+small_letters = refl
+
+two_spaces : parse (with_host (line "GET  / HTTP/1.1")) ≡ none
+two_spaces = refl
+
+space_in_target : parse (with_host (line "GET /a b HTTP/1.1")) ≡ none
+space_in_target = refl
+
+no_slash : parse (with_host (line "GET index.html HTTP/1.1")) ≡ none
+no_slash = refl
+
+only_line_feed : parse (with_host (text "GET / HTTP/1.1" ++ [ 10 ])) ≡ none
+only_line_feed = refl
+
+hidden_line : parse (with_host (text "GET /" ++ [ 13, 10 ] ++ line "X HTTP/1.1")) ≡ none
+hidden_line = refl
+
+hidden_zero : parse (with_host (text "GET /a" ++ [ 0 ] ++ line ".html HTTP/1.1")) ≡ none
+hidden_zero = refl
+
+-- ---- ヘッダー: 読み取れるもの
+
+many : parse (get (line "Accept: */*" ++ line "host: a" ++ line "X-Empty:")) ≡ accepted 50
+many = refl
+
+any_body : parse (get (line "Host: a") ++ [ 0, 13, 255 ]) ≡ accepted 27
+any_body = refl
+
+-- 本文の長さは全体の長さに入る。本文がまだ届いていなくても分かる
+with_length : parse (get (line "Host: a" ++ line "Content-Length: 5")) ≡ accepted 51
+with_length = refl
+
+-- 余分なバイトが続いていても、宣言した長さのまま
+more_than_said : parse (get (line "Host: a" ++ line "content-length:  5 ") ++ text "hello, world") ≡ accepted 53
+more_than_said = refl
+
+with_port : parse (get (line "Host: [::1]:18081")) ≡ accepted 37
+with_port = refl
+
+-- ---- ヘッダー: 断るもの
+
+-- `Host` がない
+no_host : parse (get (line "Accept: */*")) ≡ none
+no_host = refl
+
+-- `Host` が 2 つ。大文字と小文字を変えても見逃さない
+two_hosts : parse (get (line "Host: a" ++ line "HOST: b")) ≡ none
+two_hosts = refl
+
+-- `:` の前に空白（別のヘッダーに見せかける手口に使われる）
+space_before_colon : parse (get (line "Host: a" ++ line "Content-Length : 5")) ≡ none
+space_before_colon = refl
+
+-- 空白で始まる行（古い折り返しの書き方）
+folded : parse (get (line "Host: a" ++ line " b")) ≡ none
+folded = refl
+
+-- `:` がない
+no_colon : parse (get (line "Host: a" ++ line "nonsense")) ≡ none
+no_colon = refl
+
+-- 名前がない
+no_name : parse (get (line "Host: a" ++ line ": b")) ≡ none
+no_name = refl
+
+-- 値の途中に CR だけがある
+lone_return : parse (get (text "Host: a" ++ [ 13 ] ++ line "X: b")) ≡ none
+lone_return = refl
+
+-- 値に NUL がある
+zero_in_value : parse (get (text "Host: a" ++ [ 0 ] ++ new_line)) ≡ none
+zero_in_value = refl
+
+-- 行末が LF だけ
+line_feed_only : parse (get (line "Host: a" ++ text "X: b" ++ [ 10 ])) ≡ none
+line_feed_only = refl
+
+-- 空行がない
+no_blank_line : parse (line "GET / HTTP/1.1" ++ line "Host: a") ≡ none
+no_blank_line = refl
+
+-- ---- Host と Content-Length: 断るもの
+
+-- `Host` が空
+empty_host : parse (get (line "Host: ")) ≡ none
+empty_host = refl
+
+-- `Host` に空白
+host_with_space : parse (get (line "Host: a b")) ≡ none
+host_with_space = refl
+
+-- `Host` に `/`
+host_with_path : parse (get (line "Host: a/b")) ≡ none
+host_with_path = refl
+
+-- 数ではない
+not_number : parse (get (line "Host: a" ++ line "Content-Length: 5x")) ≡ none
+not_number = refl
+
+-- 符号が付いている
+with_sign : parse (get (line "Host: a" ++ line "Content-Length: +5")) ≡ none
+with_sign = refl
+
+-- 数がない
+no_number : parse (get (line "Host: a" ++ line "Content-Length:")) ≡ none
+no_number = refl
+
+-- 数が 2 つ並んでいる
+two_numbers : parse (get (line "Host: a" ++ line "Content-Length: 5, 5")) ≡ none
+two_numbers = refl
+
+-- 大きすぎる
+too_long : parse (get (line "Host: a" ++ line "Content-Length: 99999999999999999999")) ≡ none
+too_long = refl
+
+-- `Content-Length` が 2 つ。どちらを信じるかで、本文の終わりが変わってしまう
+two_lengths : parse (get (line "Host: a" ++ line "Content-Length: 5" ++ line "content-length: 6")) ≡ none
+two_lengths = refl
+
+-- 同じ値でも 2 つあれば断る
+same_lengths : parse (get (line "Host: a" ++ line "Content-Length: 5" ++ line "Content-Length: 5")) ≡ none
+same_lengths = refl
+
+-- `Transfer-Encoding`。この形式は扱わない
+chunked : parse (get (line "Host: a" ++ line "Transfer-Encoding: chunked")) ≡ none
+chunked = refl
+
+-- 両方ある
+chunked_and_length : parse (get (line "Host: a" ++ line "Content-Length: 5" ++ line "transfer-encoding: chunked")) ≡ none
+chunked_and_length = refl
+
+-- ---- 続けてよいか
+
+-- 何も書いてなければ続けてよい
+by_default : stays_open (get (line "Host: a")) ≡ true
+by_default = refl
+
+asked_to_stay : stays_open (get (line "Host: a" ++ line "connection: Keep-Alive")) ≡ true
+asked_to_stay = refl
+
+asked_to_close : stays_open (get (line "Host: a" ++ line "Connection: close")) ≡ false
+asked_to_close = refl
+
+-- `close` がほかの指定に混ざっていても、見落とさない
+close_among_others : stays_open (get (line "Host: a" ++ line "Connection: keep-alive, close")) ≡ false
+close_among_others = refl
+
+-- 1 行目が keep-alive でも、2 行目に close があれば続けない
+one_of_two : stays_open (get (line "Connection: keep-alive" ++ line "CONNECTION: close")) ≡ false
+one_of_two = refl
+
+wants_upgrade : stays_open (get (line "Host: a" ++ line "Connection: Upgrade")) ≡ false
+wants_upgrade = refl

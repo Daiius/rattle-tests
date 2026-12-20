@@ -1,0 +1,96 @@
+-- 内部の関数の約束。`Serving` を証明するための足場なので、読まなくてよい。
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.connection.specs use Blocked, Paused, Sane
+from Rattle.epoll.specs.Calls use Accepts, Failed, Succeeded, WatchesClient, slots, stop_mark, stop_signals
+from Rattle.epoll.specs.Server use Bound, Handles, HasSubscribed, Listening, NotIdle, Prepared, Resting, Subscribing, Turned, Unable, Underway, Visit, Watching
+from Rattle.epoll.types use Arrival, NoMore, One, Refused, Slot
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Signals use Fails
+from RattleIntegers.Integer use pos, ℤ, ◌<ℤ◌
+from native.List use get_elem?, get_or, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Opened : Option ℕ → List Exchange → Type 0
+Opened none calls = Unable calls
+Opened (some listener) calls = Listening listener calls
+
+abbrev pub Watched : (listener : ℕ) → Option ℕ → List Exchange → Type 0
+Watched _ none calls = Unable calls
+Watched listener (some epoll) calls = Watching listener epoll calls
+
+abbrev pub Subscribed : (epoll : ℕ) → Bool → (before now : List Exchange) → Type 0
+Subscribed epoll true before now = HasSubscribed epoll before now
+Subscribed epoll false before now =
+    (Subscribing epoll before now × (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ now) × Failed last)
+    ⊎ ((error : ℕ) × Fails stop_signals before now error)
+
+-- slot の変数と、その接続の記録が合っている。
+abbrev pub Keeps : (listener epoll number : ℕ) → Slot → (is_open : Bool) → List Exchange → Type 0
+Keeps _ _ _ _ false whole = whole ≡ []
+Keeps listener epoll number slot true whole =
+    (accept adding : Exchange) × (talk : List Exchange) × (accept ∷ adding ∷ talk ≡ whole)
+    × Accepts listener accept × (accept.result ≡ pos slot.connection.descriptor)
+    × WatchesClient epoll number slot.connection.descriptor adding × Succeeded adding
+    × Sane slot.connection × Paused slot.connection talk
+
+abbrev pub Matches : (listener epoll number : ℕ) → Slot → List Exchange → Type 0
+Matches listener epoll number slot whole = Keeps listener epoll number slot slot.is_open whole
+
+-- `before` までの記録 `whole` がどんなものでも、合ってさえいれば、続きの `more` は約束どおりである。
+abbrev pub Taking : (before : Slot) (more : List Exchange) → Type 0
+Taking before more =
+    (listener epoll number : ℕ) (whole : List Exchange) → Matches listener epoll number before whole
+    → Underway listener epoll number (whole ++ more) × (whole ≡ [] → more ≡ [])
+
+-- 譲るように言われたら、遊んでいるだけの接続を残さない
+abbrev pub GivesWay : (crowded : Bool) (listener epoll number : ℕ) (whole left : List Exchange) → Type 0
+GivesWay crowded listener epoll number whole left =
+    crowded ≡ true → (whole ≡ [] → ⊥) → NotIdle listener epoll number left
+
+abbrev pub Taken : (ready crowded : Bool) (before after : Slot) (more : List Exchange) → Type 0
+Taken ready crowded before after more =
+    (listener epoll number : ℕ) (whole : List Exchange) → Matches listener epoll number before whole
+    → (left : List Exchange) × Turned listener epoll number (whole ++ more) left × Matches listener epoll number after left
+      × Handles ready more left × GivesWay crowded listener epoll number whole left
+      × (whole ≡ [] → (more ≡ []) × (left ≡ []))
+
+-- 受け付けられなかったか、受け付けて 1 回目の番を済ませたか。
+abbrev pub Welcomed : (listener epoll number : ℕ) → Arrival → (after : Slot) (more : List Exchange) → Type 0
+Welcomed listener epoll number One after more =
+    (left : List Exchange) × Turned listener epoll number more left × Matches listener epoll number after left
+Welcomed listener _ _ NoMore after more =
+    (call : Exchange) × ([ call ] ≡ more) × Accepts listener call × Blocked call × (after.is_open ≡ false)
+Welcomed listener _ _ Refused after more =
+    (call : Exchange) × ([ call ] ≡ more) × Accepts listener call × Failed call × (after.is_open ≡ false)
+
+-- epoll_wait の答えの読み取り。`index` 番目の知らせの目印が、どの slot のものか、待ち受けのものかに振り分けてある。
+abbrev pub IsSorted : (ready : List Bool) (arrived called : Bool) (number : ℕ) → Type 0
+IsSorted ready arrived called number =
+    (number < slots → get_or ready number false ≡ true) × (number ≡ slots → arrived ≡ true) × (number ≡ stop_mark → called ≡ true)
+
+-- `index` 番目より前に、目印が `number` の知らせがある
+abbrev pub Found : (events : List ℕ) (count : ℤ) (number upto : ℕ) → Type 0
+Found events count number upto =
+    (index : ℕ) × (index < upto) × (pos index <ℤ count) × (get_elem? events (index * 12 + 4) ≡ some number)
+
+abbrev pub Sorts : (events : List ℕ) (count : ℤ) (ready : List Bool) (arrived called : Bool) (upto : ℕ) → Type 0
+Sorts events count ready arrived called upto =
+    ((index : ℕ) → index < upto → pos index <ℤ count
+      → (number : ℕ) → get_elem? events (index * 12 + 4) ≡ some number → IsSorted ready arrived called number)
+    × (called ≡ true → Found events count stop_mark upto)
+
+abbrev pub IsEmpty : (all : List Slot) → Bool → Type 0
+IsEmpty all true = (number : ℕ) → number < slots → (slot : Slot) → get_elem? all number ≡ some slot → slot.is_open ≡ false
+IsEmpty all false = (number : ℕ) × (number < slots) × (slot : Slot) × (get_elem? all number ≡ some slot) × (slot.is_open ≡ true)
+
+-- すべての slot が、記録と合っている。
+pub record AllMatch (listener epoll : ℕ) (all : List Slot) (records : List (List Exchange)) : Type 0 where
+  pub how_many : length records ≡ slots
+  pub size : length all ≡ slots
+  pub each : (number : ℕ) → number < slots → (slot : Slot) → get_elem? all number ≡ some slot
+      → Matches listener epoll number slot (get_or records number [])

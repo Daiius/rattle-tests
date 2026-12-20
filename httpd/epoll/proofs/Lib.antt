@@ -1,0 +1,691 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Guarantee
+mod Meaning
+pub mod News
+pub mod Slots
+pub mod Table
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.connection.specs use After, Conversation, Enters, Finished, Holds, IsIdle, Paused, Sane, Since
+from Rattle.connection.specs.Lemmas.Rounds use first_whole, just_begun
+from Rattle.connection.types use Connection
+use Rattle.epoll.crate.needs as needs
+from Rattle.epoll.crate.proofs.News use all_sorted, found_reports, last_or_not, one_more, raised, sorted_as
+from Rattle.epoll.crate.proofs.Slots use Started, closed_slot, drove, ends, gives_up, giving_up, handled, open_slot, registering, rests, still_closing, talks_on
+from Rattle.epoll.crate.proofs.Table use
+    AllClosed, all_same, InRound, Standing, asked, asleep, at_rest, fails_once, finishes, found_new, in_turn, in_welcome, last_rounds, passes, renamed, shutting, starts,
+    still_shut, takes_turn, wakes_up, welcomes_none, welcomes_one, went_round
+from Rattle.epoll.specs use
+    Bound, Closes, Exits, Failed, IsEmpty, IsSorted, Keeps, Listening, Listens, Matches, Opens, OpensEpoll, Preparing, Reports, Resting, Serving, Shuts, Sorts, Subscribed, Succeeded, Taken,
+    Taking, Turned, Unable, Underway, Visit, Welcomed, accepting, asks, binds, blocks, creates, empty, keeps, listens, opens, registers, reuses, shut, slots, stop_mark, stop_signals, subscribing, Subscribing, visiting, watches
+from Rattle.epoll.types use Slot
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use Appends, request
+from Rattle.std.specs.System.Signals use Subscribes
+from Rattle.talk.specs.Lemmas.Moves use fails, joins, not_negative, succeeds
+from RattleIntegers.Integer use positive_part, pos, ℤ, ◌≤ℤ◌
+from RattleLanguage.Target use address_space
+from RattleLinuxSignatures.Signatures use named
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use get_elem?, replicate, set
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+-- ---- 待ち受けの準備
+
+begins : {a b z : List Exchange} → a ≡ [] → a ++ b ≡ z → b ≡ z
+begins {b} no_calls next = ap (◌++ b) (sym no_calls) ∙ next
+
+extends : {a m z : List Exchange} {call : Exchange} → a ≡ m → m ++ [ call ] ≡ z → a ++ [ call ] ≡ z
+extends {call} so_far next = ap (◌++ [ call ]) so_far ∙ next
+
+-- 負でない戻り値が、そのまま file descriptor になる
+numbers : {answer result : ℤ} {file : ℕ} → answer ≡ result → pos 0 ≤ℤ answer → file ≡ positive_part answer → result ≡ pos file
+numbers {answer} same positive is = sym same ∙ sym (not_negative answer positive) ∙ ap pos (sym is)
+
+pub listen-socket-answer-always {𝓁} : needs.listen-socket-answer-always-goal {𝓁}
+listen-socket-answer-always known =
+    own_steps λ _ it. subst Preparing (begins known.requires.io it.is_next) (opens it.call it.is_call.0)
+
+pub listen-returns-then-answer-lt0 {𝓁} : needs.listen-returns-then-answer-lt0-goal {𝓁}
+listen-returns-then-answer-lt0 known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    record { plain = tt; io = inl (subst Preparing one (opens opening.call opening.is_call.0), known.io.old, opening.call, opening.is_next, fails opening.call openinged.0 known.if-answer-lt0.is) }
+
+pub listen-setsockopt_reuseaddr-always {𝓁} : needs.listen-setsockopt_reuseaddr-always-goal {𝓁}
+listen-setsockopt_reuseaddr-always known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    own_steps λ _ it. subst Preparing (extends one it.is_next) (reuses known.listener.result opening.call it.call opening.is_call.0 is_listener it.is_call.0)
+
+pub listen-returns-then-setsockopt_reuseaddr-lt0 {𝓁} : needs.listen-returns-then-setsockopt_reuseaddr-lt0-goal {𝓁}
+listen-returns-then-setsockopt_reuseaddr-lt0 known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
+    let two = extends one reuse.is_next in
+    record { plain = tt; io = inl (subst Preparing two (reuses known.listener.result opening.call reuse.call opening.is_call.0 is_listener reuse.is_call.0), known.socket-answer.io, reuse.call, reuse.is_next, fails reuse.call reused.0 known.if-setsockopt_reuseaddr-lt0.is) }
+
+pub listen-bind-always {𝓁} : needs.listen-bind-always-goal {𝓁}
+listen-bind-always known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
+    let two = extends one reuse.is_next in
+    let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    own_steps λ _ it. subst Preparing (extends two it.is_next) (binds known.listener.result opening.call reuse.call it.call opening.is_call.0 is_listener reuse.is_call.0 reuse_ok it.is_call.0)
+
+pub listen-returns-then-bind-lt0 {𝓁} : needs.listen-returns-then-bind-lt0-goal {𝓁}
+listen-returns-then-bind-lt0 known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
+    let two = extends one reuse.is_next in
+    let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    let (bind, bound) = known.bind.ensures.io in
+    let three = extends two bind.is_next in
+    record { plain = tt; io = inl (subst Preparing three (binds known.listener.result opening.call reuse.call bind.call opening.is_call.0 is_listener reuse.is_call.0 reuse_ok bind.is_call.0), known.setsockopt_reuseaddr.io, bind.call, bind.is_next, fails bind.call bound.0 known.if-bind-lt0.is) }
+
+pub listen-listen-always {𝓁} : needs.listen-listen-always-goal {𝓁}
+listen-listen-always known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
+    let two = extends one reuse.is_next in
+    let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    let (bind, bound) = known.bind.ensures.io in
+    let three = extends two bind.is_next in
+    let bind_ok = succeeds (named "bind") bind.call refl bind.is_call.1 bound.0 known.if-bind-lt0.is in
+    let is_bound : Bound known.listener.result known.bind.io =
+            (opening.call, reuse.call, bind.call, three, opening.is_call.0, is_listener, reuse.is_call.0, reuse_ok, bind.is_call.0, bind_ok) in
+    own_steps λ _ it. subst Preparing it.is_next (listens known.listener.result known.bind.io it.call is_bound it.is_call.0)
+
+pub listen-returns-then-listen-lt0 {𝓁} : needs.listen-returns-then-listen-lt0-goal {𝓁}
+listen-returns-then-listen-lt0 known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
+    let two = extends one reuse.is_next in
+    let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    let (bind, bound) = known.bind.ensures.io in
+    let three = extends two bind.is_next in
+    let bind_ok = succeeds (named "bind") bind.call refl bind.is_call.1 bound.0 known.if-bind-lt0.is in
+    let is_bound : Bound known.listener.result known.bind.io =
+            (opening.call, reuse.call, bind.call, three, opening.is_call.0, is_listener, reuse.is_call.0, reuse_ok, bind.is_call.0, bind_ok) in
+    let (listen, listened) = known.listen.ensures.io in
+    record { plain = tt; io = inl (subst Preparing listen.is_next (listens known.listener.result known.bind.io listen.call is_bound listen.is_call.0), known.bind.io, listen.call, listen.is_next, fails listen.call listened.0 known.if-listen-lt0.is) }
+
+pub listen-returns {𝓁} : needs.listen-returns-goal {𝓁}
+listen-returns known =
+    let (opening, openinged) = known.socket-answer.ensures.io in
+    let one = begins known.requires.io opening.is_next in
+    let is_listener = numbers openinged.0 known.if-answer-lt0.is known.listener.is in
+    let (reuse, reused) = known.setsockopt_reuseaddr.ensures.io in
+    let two = extends one reuse.is_next in
+    let reuse_ok = succeeds (named "setsockopt_reuseaddr") reuse.call refl reuse.is_call.1 reused.0 known.if-setsockopt_reuseaddr-lt0.is in
+    let (bind, bound) = known.bind.ensures.io in
+    let three = extends two bind.is_next in
+    let bind_ok = succeeds (named "bind") bind.call refl bind.is_call.1 bound.0 known.if-bind-lt0.is in
+    let is_bound : Bound known.listener.result known.bind.io =
+            (opening.call, reuse.call, bind.call, three, opening.is_call.0, is_listener, reuse.is_call.0, reuse_ok, bind.is_call.0, bind_ok) in
+    let (listen, listened) = known.listen.ensures.io in
+    let listen_ok = succeeds (named "listen") listen.call refl listen.is_call.1 listened.0 known.if-listen-lt0.is in
+    record { plain = tt; io = (known.bind.io, listen.call, listen.is_next, is_bound, listen.is_call.0, listen_ok) }
+
+-- ---- epoll の準備
+
+pub watch-epoll_create1-answer-always {𝓁} : needs.watch-epoll_create1-answer-always-goal {𝓁}
+watch-epoll_create1-answer-always known =
+    own_steps λ _ it. subst Preparing it.is_next (creates known.args.listener known.io.old it.call known.requires.io it.is_call.0)
+
+pub watch-returns-then-answer-lt0 {𝓁} : needs.watch-returns-then-answer-lt0-goal {𝓁}
+watch-returns-then-answer-lt0 known =
+    let (create, created) = known.epoll_create1-answer.ensures.io in
+    record { plain = tt; io = inl (subst Preparing create.is_next (creates known.args.listener known.io.old create.call known.requires.io create.is_call.0),
+      known.io.old, create.call, create.is_next, fails create.call created.0 known.if-answer-lt0.is) }
+
+pub watch-epoll_ctl_add-always {𝓁} : needs.watch-epoll_ctl_add-always-goal {𝓁}
+watch-epoll_ctl_add-always known =
+    let (create, created) = known.epoll_create1-answer.ensures.io in
+    let is_epoll = numbers created.0 known.if-answer-lt0.is known.epoll.is in
+    own_steps λ _ it. subst Preparing (joins [ create.call ] [ it.call ] create.is_next it.is_next)
+      (watches known.args.listener known.epoll.result known.io.old create.call it.call known.requires.io create.is_call.0 is_epoll it.is_call.0)
+
+pub watch-returns-then-epoll_ctl_add-lt0 {𝓁} : needs.watch-returns-then-epoll_ctl_add-lt0-goal {𝓁}
+watch-returns-then-epoll_ctl_add-lt0 known =
+    let (create, created) = known.epoll_create1-answer.ensures.io in
+    let is_epoll = numbers created.0 known.if-answer-lt0.is known.epoll.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ create.call ] [ add.call ] create.is_next add.is_next in
+    record { plain = tt; io = inl (subst Preparing both
+        (watches known.args.listener known.epoll.result known.io.old create.call add.call known.requires.io create.is_call.0 is_epoll add.is_call.0),
+      known.epoll_create1-answer.io, add.call, add.is_next, fails add.call added.0 known.if-epoll_ctl_add-lt0.is) }
+
+pub watch-returns {𝓁} : needs.watch-returns-goal {𝓁}
+watch-returns known =
+    let (create, created) = known.epoll_create1-answer.ensures.io in
+    let is_epoll = numbers created.0 known.if-answer-lt0.is known.epoll.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ create.call ] [ add.call ] create.is_next add.is_next in
+    let add_ok = succeeds (named "epoll_ctl_add") add.call refl add.is_call.1 added.0 known.if-epoll_ctl_add-lt0.is in
+    record { plain = tt; io = (known.io.old, create.call, add.call, both, known.requires.io, create.is_call.0, is_epoll, add.is_call.0, add_ok) }
+
+-- ---- 終わるように頼む signal
+
+pub subscribe-new-always {𝓁} : needs.subscribe-new-always-goal {𝓁}
+subscribe-new-always _ = own_steps λ _ it. blocks _ it
+
+pub subscribe-returns-in-Err {𝓁} : needs.subscribe-returns-in-Err-goal {𝓁}
+subscribe-returns-in-Err known =
+    record { plain = tt; io = inr (known.in-Err.field-0, subst (Subscribes stop_signals known.io.old known.new.io) known.in-Err.is known.new.ensures.io) }
+
+pub subscribe-signalfd4-answer-always {𝓁} : needs.subscribe-signalfd4-answer-always-goal {𝓁}
+subscribe-signalfd4-answer-always known =
+    let blocked = subst (Subscribes stop_signals known.io.old known.new.io) known.in-Ok.is known.new.ensures.io in
+    own_steps λ _ it. subst (Subscribing known.args.epoll known.io.old) it.is_next (asks known.in-Ok.field-0 known.new.io it.call blocked it.is_call.0)
+
+pub subscribe-returns-then-answer-lt0 {𝓁} : needs.subscribe-returns-then-answer-lt0-goal {𝓁}
+subscribe-returns-then-answer-lt0 known =
+    let blocked = subst (Subscribes stop_signals known.io.old known.new.io) known.in-Ok.is known.new.ensures.io in
+    let (opening, opened) = known.signalfd4-answer.ensures.io in
+    record { plain = tt; io = inl (subst (Subscribing known.args.epoll known.io.old) opening.is_next (asks known.in-Ok.field-0 known.new.io opening.call blocked opening.is_call.0),
+      known.new.io, opening.call, opening.is_next, fails opening.call opened.0 known.if-answer-lt0.is) }
+
+pub subscribe-epoll_ctl_add-always {𝓁} : needs.subscribe-epoll_ctl_add-always-goal {𝓁}
+subscribe-epoll_ctl_add-always known =
+    let blocked = subst (Subscribes stop_signals known.io.old known.new.io) known.in-Ok.is known.new.ensures.io in
+    let (opening, opened) = known.signalfd4-answer.ensures.io in
+    let is_signals = numbers opened.0 known.if-answer-lt0.is known.signals.is in
+    own_steps λ _ it. subst (Subscribing known.args.epoll known.io.old) (joins [ opening.call ] [ it.call ] opening.is_next it.is_next)
+      (registers known.in-Ok.field-0 known.signals.result known.new.io opening.call it.call blocked opening.is_call.0 is_signals it.is_call.0)
+
+pub subscribe-returns-then-epoll_ctl_add-lt0 {𝓁} : needs.subscribe-returns-then-epoll_ctl_add-lt0-goal {𝓁}
+subscribe-returns-then-epoll_ctl_add-lt0 known =
+    let blocked = subst (Subscribes stop_signals known.io.old known.new.io) known.in-Ok.is known.new.ensures.io in
+    let (opening, opened) = known.signalfd4-answer.ensures.io in
+    let is_signals = numbers opened.0 known.if-answer-lt0.is known.signals.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ opening.call ] [ add.call ] opening.is_next add.is_next in
+    record { plain = tt; io = inl (subst (Subscribing known.args.epoll known.io.old) both
+        (registers known.in-Ok.field-0 known.signals.result known.new.io opening.call add.call blocked opening.is_call.0 is_signals add.is_call.0),
+      known.signalfd4-answer.io, add.call, add.is_next, fails add.call added.0 known.if-epoll_ctl_add-lt0.is) }
+
+pub subscribe-returns {𝓁} : needs.subscribe-returns-goal {𝓁}
+subscribe-returns known =
+    let blocked = subst (Subscribes stop_signals known.io.old known.new.io) known.in-Ok.is known.new.ensures.io in
+    let (opening, opened) = known.signalfd4-answer.ensures.io in
+    let is_signals = numbers opened.0 known.if-answer-lt0.is known.signals.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ opening.call ] [ add.call ] opening.is_next add.is_next in
+    let add_ok = succeeds (named "epoll_ctl_add") add.call refl add.is_call.1 added.0 known.if-epoll_ctl_add-lt0.is in
+    record { plain = tt; io = (known.in-Ok.field-0, known.signals.result, known.new.io, opening.call, add.call, both, blocked, opening.is_call.0, is_signals, add.is_call.0, add_ok) }
+
+-- ---- 知らせの読み取り
+
+pub read_news-loop-index-preserved {𝓁} : needs.read_news-loop-index-preserved-goal {𝓁}
+read_news-loop-index-preserved known =
+    let few = known.loop-index-test.is in
+    let room = known.ranges-loop-index.ready-length in
+    let next : suc known.loop-index.index ≡ (known.loop-index.index + 1) % address_space known.target = grind known in
+    let go : Sorts known.args.events.now known.args.count known.if-index-count.ready known.if-index-count.arrived known.if-index-count.called (suc known.loop-index.index) =
+          elim known.if-index-count.branch [
+            | inl way ↦
+                let found = λ (number : ℕ) (is : get_elem? known.args.events.now (known.loop-index.index * 12 + 4) ≡ some number).
+                      way.number.is ∙ the_same (sym way.element-events.is ∙ is) in
+                elim way.if-number-lt32.branch [
+                  | inl arm ↦ sorted_as (way.ready-is ∙ arm.ready-is) (way.arrived-is ∙ arm.arrived-is) (way.called-is ∙ arm.called-is)
+                      (one_more known.loop-index.invariant
+                        (λ number (before, others, third). ((λ less. raised known.loop-index.ready way.number.result number (omega only (less, room)) (inr (before less))), others, third))
+                        (λ _ number is. ((λ less. raised known.loop-index.ready way.number.result number (omega only (less, room)) (inl (found number is))),
+                          (λ big. absurd (omega only (big, found number is, arm.if-number-lt32.is))), λ big. absurd (omega only (big, found number is, arm.if-number-lt32.is))))
+                        inl)
+                  | inr arm ↦ elim arm.if-number-eq33.branch [
+                      | inl it ↦ sorted_as (way.ready-is ∙ arm.ready-is) (way.arrived-is ∙ arm.arrived-is ∙ it.arrived-is) (way.called-is ∙ arm.called-is ∙ it.called-is)
+                          (one_more known.loop-index.invariant
+                            (λ number (before, others, _). (before, others, λ _. refl))
+                            (λ _ number is. ((λ less. absurd (omega only (less, found number is, arm.if-number-lt32.is))),
+                              (λ same. absurd (omega only (same, found number is, it.if-number-eq33.is))), λ _. refl))
+                            (λ _. inr (way.if-index-count.is, way.element-events.is ∙ ap some (sym way.number.is ∙ it.if-number-eq33.is))))
+                      | inr it ↦ sorted_as (way.ready-is ∙ arm.ready-is) (way.arrived-is ∙ arm.arrived-is ∙ it.arrived-is) (way.called-is ∙ arm.called-is ∙ it.called-is)
+                          (one_more known.loop-index.invariant
+                            (λ number (before, _, third). (before, (λ _. refl), third))
+                            (λ _ number is. ((λ less. absurd (omega only (less, found number is, arm.if-number-lt32.is))), (λ _. refl),
+                              λ same. absurd (it.if-number-eq33.is (found number is ∙ same))))
+                            inl)
+                    ]
+                ]
+            | inr way ↦ sorted_as way.ready-is way.arrived-is way.called-is
+                (one_more known.loop-index.invariant (λ _ is. is) (λ less. absurd (omega only (less, way.if-index-count.is))) inl)
+          ] in
+    subst (Sorts known.args.events.now known.args.count known.if-index-count.ready known.if-index-count.arrived known.if-index-count.called) next go
+  where
+    the_same : {a b : ℕ} → some a ≡ some b → a ≡ b
+    the_same is = cc only is
+
+pub is_empty-loop-number-init {𝓁} : needs.is_empty-loop-number-init-goal {𝓁}
+is_empty-loop-number-init _ _ few = absurd (omega only few)
+
+pub is_empty-returns-then-is_open {𝓁} : needs.is_empty-returns-then-is_open-goal {𝓁}
+is_empty-returns-then-is_open known = (known.loop-number.number, known.loop-number-test.is, known.element-slots.value, known.element-slots.is, known.if-is_open.is)
+
+pub is_empty-loop-number-preserved {𝓁} : needs.is_empty-loop-number-preserved-goal {𝓁}
+is_empty-loop-number-preserved known =
+    let next : suc known.loop-number.number ≡ (known.loop-number.number + 1) % address_space known.target = grind known in
+    subst (AllClosed known.args.slots.now) next λ number few slot is. elim (last_or_not number known.loop-number.number few) [
+      | inl less ↦ known.loop-number.invariant number less slot is
+      | inr same ↦ ap (λ (it : Slot). it.is_open) (the_same (sym is ∙ ap (get_elem? known.args.slots.now) same ∙ known.element-slots.is)) ∙ known.if-is_open.is
+    ]
+  where
+    the_same : {a b : Slot} → some a ≡ some b → a ≡ b
+    the_same is = cc only is
+
+pub is_empty-returns {𝓁} : needs.is_empty-returns-goal {𝓁}
+is_empty-returns known number few = known.loop-number.invariant number (omega only (few, known.loop-number-test.is))
+
+-- ---- slot 1 つの番
+
+pub turn-returns-then-not-is_open {𝓁} : needs.turn-returns-then-not-is_open-goal {𝓁}
+turn-returns-then-not-is_open known =
+    record {
+      plain = tt;
+      io = ([], append-nil _, λ listener epoll number whole matches.
+        let none_kept : whole ≡ [] = subst (λ is_open. Keeps listener epoll number known.args.slot.old is_open whole) known.if-not-is_open.is matches in
+        (whole, subst (λ all. Turned listener epoll number all whole) (sym (append-nil whole))
+            (subst (λ all. Turned listener epoll number all all) (sym none_kept) (keeps [] empty)),
+          subst (λ slot. Matches listener epoll number slot whole) (sym known.end-slot) matches, (λ _. inl none_kept), (λ _ some. absurd (some none_kept)), λ _. (refl, none_kept)));
+    }
+
+-- 待ちになっていた接続の番を始める
+waking : {ready : Bool} {it : Connection} {calls : List Exchange} → Paused it calls → Since (Enters ready it) it.served it.descriptor calls
+waking (before, now, is, earlier, pauses) = (before, now, is, earlier, inr pauses)
+
+pub turn-drive-requires {𝓁} : needs.turn-drive-requires-goal {𝓁}
+turn-drive-requires known =
+    record { plain = known.requires.plain known.if-not-is_open.is; io = tt }
+
+pub turn-drive-always {𝓁} : needs.turn-drive-always-goal {𝓁}
+turn-drive-always known =
+    own_steps λ _ (more, next, goes). (more, next, λ listener epoll number whole matches.
+        let (accept, adding, talk, is_whole, accepts, is_client, adds, added, _, pauses) =
+                subst (λ is_open. Keeps listener epoll number known.args.slot.old is_open whole) known.if-not-is_open.is matches in
+        let started : Started listener epoll number known.args.slot.old.connection.descriptor accept adding = (accepts, is_client, adds, added) in
+        (subst (λ all. Underway listener epoll number (all ++ more)) is_whole
+          (talks_on accept adding started (talk ++ more) (goes talk (waking pauses))), λ none. absurd (cc only (is_whole, none))))
+
+pub turn-close-always {𝓁} : needs.turn-close-always-goal {𝓁}
+turn-close-always known =
+    let (more, next, how) = known.drive.ensures.io in
+    let is_client_too = known.descriptor.ensures.value ∙ known.drive.ensures.plain.client in
+    own_steps λ _ it. (more ++ [ it.call ], joins more [ it.call ] next it.is_next, λ listener epoll number whole matches.
+        let (accept, adding, talk, is_whole, accepts, is_client, adds, added, _, pauses) =
+                subst (λ is_open. Keeps listener epoll number known.args.slot.old is_open whole) known.if-not-is_open.is matches in
+        let started : Started listener epoll number known.args.slot.old.connection.descriptor accept adding = (accepts, is_client, adds, added) in
+        (subst (λ all. Underway listener epoll number (all ++ (more ++ [ it.call ]))) is_whole
+          (subst (λ end. Underway listener epoll number (accept ∷ adding ∷ end)) (append_assoc talk more [ it.call ])
+            (still_closing accept adding started (talk ++ more) it.call
+              (drove known.if-not-drive.is (how.0 talk (waking pauses)))
+              (it.is_call.0 ∙ ap (λ client. request "close" [ client ] []) is_client_too))), λ none. absurd (cc only (is_whole, none))))
+
+pub turn-returns {𝓁} : needs.turn-returns-goal {𝓁}
+turn-returns known =
+    let (more, next, how) = known.drive.ensures.io in
+    elim known.if-not-drive.branch [
+      | inl way ↦
+          let (close, _) = way.close.ensures.io in
+          let is_client_too = way.descriptor.ensures.value ∙ known.drive.ensures.plain.client in
+          record {
+            plain = tt;
+            io = (more ++ [ close.call ], joins more [ close.call ] next close.is_next ∙ sym way.io-is, λ listener epoll number whole matches.
+        let (accept, adding, talk, is_whole, accepts, is_client, adds, added, _, pauses) =
+                subst (λ is_open. Keeps listener epoll number known.args.slot.old is_open whole) known.if-not-is_open.is matches in
+        let started : Started listener epoll number known.args.slot.old.connection.descriptor accept adding = (accepts, is_client, adds, added) in
+              ([], subst (λ all. Turned listener epoll number (all ++ (more ++ [ close.call ])) []) is_whole
+                (subst (λ end. Turned listener epoll number (accept ∷ adding ∷ end) []) (append_assoc talk more [ close.call ])
+                  (ends accept adding started (talk ++ more) close.call
+                    (drove way.if-not-drive.is (how.0 talk (waking pauses)))
+                    (close.is_call.0 ∙ ap (λ client. request "close" [ client ] []) is_client_too))),
+                closed_slot known.args.slot.new (ap (λ (it : Slot). it.is_open) known.end-slot ∙ way.slot-is_open-is), (λ _. inl refl), (λ _ _. inl refl), λ none. absurd (cc only (is_whole, none))));
+          }
+      | inr way ↦
+          record {
+            plain = tt;
+            io = (more, next ∙ sym way.io-is, λ listener epoll number whole matches.
+        let (accept, adding, talk, is_whole, accepts, is_client, adds, added, _, pauses) =
+                subst (λ is_open. Keeps listener epoll number known.args.slot.old is_open whole) known.if-not-is_open.is matches in
+        let started : Started listener epoll number known.args.slot.old.connection.descriptor accept adding = (accepts, is_client, adds, added) in
+              let pauses_now = drove way.if-not-drive.is (how.0 talk (waking pauses)) in
+              let (turned, kept, busy) = rests accept adding started known.borrow-drive.new (talk ++ more)
+                      known.drive.ensures.plain.client known.drive.ensures.plain.sane known.drive.ensures.plain.room pauses_now in
+              let is_whole_too : accept ∷ adding ∷ (talk ++ more) ≡ whole ++ more = ap (◌++ more) is_whole in
+              (whole ++ more, subst (λ all. Turned listener epoll number all all) is_whole_too turned,
+                subst (λ slot. Matches listener epoll number slot (whole ++ more)) (sym known.end-slot)
+                  (open_slot (record { is_open = known.if-not-drive.slot-is_open; connection = known.borrow-drive.new })
+                    (way.slot-is_open-is ∙ known.if-not-is_open.is)
+                    (subst (Keeps listener epoll number (record { is_open = true; connection = known.borrow-drive.new }) true) is_whole_too kept)),
+                handled way.if-not-drive.is is_client is_whole how.1,
+                (λ crowded _. let (visit, busy_too) = subst (λ all. (it : Visit listener epoll number known.args.slot.old.connection.descriptor all) × (IsIdle it.talks.round → ⊥)) is_whole_too
+                  (busy (known.drive.ensures.plain.yields way.if-not-drive.is crowded)) in inr (_, visit, busy_too)), λ none. absurd (cc only (is_whole, none))));
+          }
+    ]
+
+-- ---- 受け付け
+
+pub welcome-accept4_no_address-answer-always {𝓁} : needs.welcome-accept4_no_address-answer-always-goal {𝓁}
+welcome-accept4_no_address-answer-always known =
+    own_steps λ _ it. ([ it.call ], it.is_next, accepting it.call it.is_call.0)
+
+pub welcome-epoll_ctl_add-always {𝓁} : needs.welcome-epoll_ctl_add-always-goal {𝓁}
+welcome-epoll_ctl_add-always known =
+    let (accept, accepted) = known.accept4_no_address-answer.ensures.io in
+    let is_client = numbers accepted.0 known.if-answer-lt0.is known.client.is in
+    own_steps λ _ it. ([ accept.call, it.call ], joins [ accept.call ] [ it.call ] accept.is_next it.is_next,
+      registering accept.call it.call accept.is_call.0 is_client it.is_call.0)
+
+pub welcome-start-always {𝓁} : needs.welcome-start-always-goal {𝓁}
+welcome-start-always known =
+    let (accept, accepted) = known.accept4_no_address-answer.ensures.io in
+    let is_client = numbers accepted.0 known.if-answer-lt0.is known.client.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ accept.call ] [ add.call ] accept.is_next add.is_next in
+    let started : Started known.args.listener known.args.epoll known.args.number known.client.result accept.call add.call =
+            (accept.is_call.0, is_client, add.is_call.0, sym added.0 ∙ known.if-epoll_ctl_add-eq0.is) in
+    own_steps λ _ (more, next, it). (accept.call ∷ (add.call ∷ more), joins [ accept.call, add.call ] more both next,
+      talks_on accept.call add.call started more (first_whole it))
+
+pub welcome-drive-always {𝓁} : needs.welcome-drive-always-goal {𝓁}
+welcome-drive-always known =
+    let (accept, accepted) = known.accept4_no_address-answer.ensures.io in
+    let is_client = numbers accepted.0 known.if-answer-lt0.is known.client.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ accept.call ] [ add.call ] accept.is_next add.is_next in
+    let started : Started known.args.listener known.args.epoll known.args.number known.client.result accept.call add.call =
+            (accept.is_call.0, is_client, add.is_call.0, sym added.0 ∙ known.if-epoll_ctl_add-eq0.is) in
+    let (first, next, holds) = known.start.ensures.io in
+    let (same, begun) = known.start.ensures.plain.client in
+    own_steps λ _ (more, then, goes). (accept.call ∷ (add.call ∷ (first ++ more)), joins [ accept.call, add.call ] (first ++ more) both (joins first more next then),
+      talks_on accept.call add.call started (first ++ more)
+        (subst (λ client. Conversation client (first ++ more)) same (goes first (just_begun _ begun holds))))
+
+pub welcome-returns-then-drive {𝓁} : needs.welcome-returns-then-drive-goal {𝓁}
+welcome-returns-then-drive known =
+    let (accept, accepted) = known.accept4_no_address-answer.ensures.io in
+    let is_client = numbers accepted.0 known.if-answer-lt0.is known.client.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ accept.call ] [ add.call ] accept.is_next add.is_next in
+    let started : Started known.args.listener known.args.epoll known.args.number known.client.result accept.call add.call =
+            (accept.is_call.0, is_client, add.is_call.0, sym added.0 ∙ known.if-epoll_ctl_add-eq0.is) in
+    let (first, next, holds) = known.start.ensures.io in
+    let (same, begun) = known.start.ensures.plain.client in
+    let (more, then, how) = known.drive.ensures.io in
+    let pauses_now = drove known.if-drive.is (how.0 first (just_begun _ begun holds)) in
+    let (turned, kept, _) = rests accept.call add.call started known.borrow-drive.new (first ++ more)
+            (known.drive.ensures.plain.client ∙ same) known.drive.ensures.plain.sane known.drive.ensures.plain.room pauses_now in
+    record {
+      plain = tt;
+      io = (accept.call ∷ (add.call ∷ (first ++ more)), joins [ accept.call, add.call ] (first ++ more) both (joins first more next then),
+        (_, turned, subst (λ slot. Matches known.args.listener known.args.epoll known.args.number slot (accept.call ∷ add.call ∷ (first ++ more)))
+          (sym known.end-slot) kept));
+    }
+
+pub welcome-close-always {𝓁} : needs.welcome-close-always-goal {𝓁}
+welcome-close-always known =
+    let (accept, accepted) = known.accept4_no_address-answer.ensures.io in
+    let is_client = numbers accepted.0 known.if-answer-lt0.is known.client.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ accept.call ] [ add.call ] accept.is_next add.is_next in
+    elim known.if-epoll_ctl_add-eq0.branch [
+      | inl way ↦
+          let started : Started known.args.listener known.args.epoll known.args.number known.client.result accept.call add.call =
+                  (accept.is_call.0, is_client, add.is_call.0, sym added.0 ∙ way.if-epoll_ctl_add-eq0.is) in
+          let (first, next, holds) = way.start.ensures.io in
+          let (same, begun) = way.start.ensures.plain.client in
+          let (more, then, how) = way.drive.ensures.io in
+          let ended = subst (λ client. Finished client (first ++ more)) same (drove way.if-drive.is (how.0 first (just_begun _ begun holds))) in
+          own_steps λ _ it. (accept.call ∷ (add.call ∷ ((first ++ more) ++ [ it.call ])),
+            joins [ accept.call, add.call ] ((first ++ more) ++ [ it.call ]) both (joins (first ++ more) [ it.call ] (joins first more next then ∙ sym way.io-is) it.is_next),
+            still_closing accept.call add.call started (first ++ more) it.call ended it.is_call.0)
+      | inr way ↦
+          own_steps λ _ it. ([ accept.call, add.call, it.call ], joins [ accept.call, add.call ] [ it.call ] (both ∙ sym way.io-is) it.is_next,
+            giving_up accept.call add.call accept.is_call.0 is_client add.is_call.0 it.call (λ ok. way.if-epoll_ctl_add-eq0.is (added.0 ∙ ok)) it.is_call.0)
+    ]
+
+pub welcome-returns {𝓁} : needs.welcome-returns-goal {𝓁}
+welcome-returns known =
+    let (accept, accepted) = known.accept4_no_address-answer.ensures.io in
+    let is_client = numbers accepted.0 known.if-answer-lt0.is known.client.is in
+    let (add, added) = known.epoll_ctl_add.ensures.io in
+    let both = joins [ accept.call ] [ add.call ] accept.is_next add.is_next in
+    let (close, _) = known.close.ensures.io in
+    let still_closed = closed_slot known.args.slot.new (ap (λ (it : Slot). it.is_open) known.end-slot ∙ known.requires.plain) in
+    elim known.if-epoll_ctl_add-eq0.branch [
+      | inl way ↦
+          let started : Started known.args.listener known.args.epoll known.args.number known.client.result accept.call add.call =
+                  (accept.is_call.0, is_client, add.is_call.0, sym added.0 ∙ way.if-epoll_ctl_add-eq0.is) in
+          let (first, next, holds) = way.start.ensures.io in
+          let (same, begun) = way.start.ensures.plain.client in
+          let (more, then, how) = way.drive.ensures.io in
+          let ended = subst (λ client. Finished client (first ++ more)) same (drove way.if-drive.is (how.0 first (just_begun _ begun holds))) in
+          record { plain = tt; io = (accept.call ∷ (add.call ∷ ((first ++ more) ++ [ close.call ])),
+            joins [ accept.call, add.call ] ((first ++ more) ++ [ close.call ]) both (joins (first ++ more) [ close.call ] (joins first more next then ∙ sym way.io-is) close.is_next),
+            ([], ends accept.call add.call started (first ++ more) close.call ended close.is_call.0, still_closed)) }
+      | inr way ↦
+          record { plain = tt; io = ([ accept.call, add.call, close.call ], joins [ accept.call, add.call ] [ close.call ] (both ∙ sym way.io-is) close.is_next,
+            ([], gives_up accept.call add.call accept.is_call.0 is_client add.is_call.0 close.call (λ ok. way.if-epoll_ctl_add-eq0.is (added.0 ∙ ok)) close.is_call.0, still_closed)) }
+    ]
+
+-- ---- 全体
+
+pub main-returns-else-listen {𝓁} : needs.main-returns-else-listen-goal {𝓁}
+main-returns-else-listen known _ ends =
+    rw (only_own ends) (record { plain = tt; io = inl (refl, rw known.in-None.is at known.listen-listener.ensures.io) })
+
+pub main-returns-else-watch {𝓁} : needs.main-returns-else-watch-goal {𝓁}
+main-returns-else-watch known _ ends =
+    rw (only_own ends) (record { plain = tt; io = inl (refl, rw known.in-None-watch.is at known.watch-epoll.ensures.io) })
+
+pub main-subscribe-always {𝓁} : needs.main-subscribe-always-goal {𝓁}
+main-subscribe-always known =
+    let watching = rw known.in-Some-watch.is at known.watch-epoll.ensures.io in
+    own_steps λ _ it. inl (subscribing known.in-Some.field-0 known.in-Some-watch.field-0 known.watch-epoll.io _ watching it)
+
+pub main-returns-then-not-subscribe {𝓁} : needs.main-returns-then-not-subscribe-goal {𝓁}
+main-returns-then-not-subscribe known _ ends =
+    let watching = rw known.in-Some-watch.is at known.watch-epoll.ensures.io in
+    let how : Unable known.subscribe.io =
+          elim (subst (λ ok. Subscribed known.in-Some-watch.field-0 ok known.watch-epoll.io known.subscribe.io) known.if-not-subscribe.is known.subscribe.ensures.io) [
+            | inl (under, earlier, last, is, failed) ↦ inl (subscribing known.in-Some.field-0 known.in-Some-watch.field-0 known.watch-epoll.io known.subscribe.io watching under, earlier, last, is, failed)
+            | inr (error, it) ↦ inr (known.in-Some.field-0, known.in-Some-watch.field-0, known.watch-epoll.io, error, watching, it)
+          ] in
+    rw (only_own ends) (record { plain = tt; io = inl (refl, how) })
+
+pub main-loop-stopping-init {𝓁} : needs.main-loop-stopping-init-goal {𝓁}
+main-loop-stopping-init known =
+    starts refl (known.watch-epoll.io, rw known.in-Some-watch.is at known.watch-epoll.ensures.io,
+      subst (λ ok. Subscribed known.in-Some-watch.field-0 ok known.watch-epoll.io known.subscribe.io) known.if-not-subscribe.is known.subscribe.ensures.io)
+
+pub main-returns-then-is_empty {𝓁} : needs.main-returns-then-is_empty-goal {𝓁}
+main-returns-then-is_empty known _ ends =
+    rw (only_own ends) (record { plain = tt; io = inr (refl, finishes known.loop-stopping.invariant known.if-stopping.is
+      (subst (IsEmpty known.loop-stopping.slots) known.if-is_empty.is known.is_empty.ensures.value)) })
+
+-- 眠る長さは 0 か 1000。0 でないのは、`again` が false のときだけ
+how_long : {again : Bool} {time : ℕ} → ((again ≡ true) × (time ≡ 0)) ⊎ ((again ≡ false) × (time ≡ 1000)) → (time ≤ 1000) × ((time ≡ 0) ⊎ (again ≡ false))
+how_long (inl (_, is)) = (omega only is, inl is)
+how_long (inr (calm, is)) = (omega only is, inr calm)
+
+pub main-epoll_wait-count-always {𝓁} : needs.main-epoll_wait-count-always-goal {𝓁}
+main-epoll_wait-count-always known =
+    let (few, why) = how_long (elim known.if-again.branch [ inl way ↦ inl (way.if-again.is, way.time-is) | inr way ↦ inr (way.if-again.is, way.time-is) ]) in
+    let busy : (known.loop-stopping.stopping ≡ true → IsEmpty known.loop-stopping.slots false) = λ surely. elim known.not-then-stopping.branch [
+          | inl way ↦ absurd (cc only (way.if-stopping.is, surely))
+          | inr way ↦ subst (IsEmpty known.loop-stopping.slots) way.if-is_empty.is way.is_empty.ensures.value
+        ] in
+    own_steps λ _ it. subst Serving it.is_next (asleep it.call known.loop-stopping.invariant busy why (it.is_call.0, few))
+
+-- 渡した buffer は 0 ばかりなので、signal の目印はない
+no_mark : (j : ℕ) → get_elem? (replicate 408 0) j ≡ some stop_mark → ⊥
+no_mark j is = absurd (omega only (all_same 408 j 0 stop_mark is))
+
+pub main-shutdown-always {𝓁} : needs.main-shutdown-always-goal {𝓁}
+main-shutdown-always known =
+    let (few, why) = how_long (elim known.if-again.branch [ inl way ↦ inl (way.if-again.is, way.time-is) | inr way ↦ inr (way.if-again.is, way.time-is) ]) in
+    let (wait, gave) = known.epoll_wait-count.ensures.io in
+    let sorted = known.read_news-news.ensures.value in
+    let at = asked wait.call known.loop-stopping.invariant (λ surely. absurd (cc only (known.if-not-stopping.is, surely))) why (wait.is_call.0, few)
+            known.read_news-news.result.ready known.read_news-news.result.arrived known.read_news-news.result.called
+            (all_sorted {call = wait.call} gave sorted) known.if-not-stopping.is
+            (found_reports {call = wait.call} gave no_mark (sorted.1 known.if-called.is)) in
+    own_steps λ _ it. subst Serving (ap (◌++ [ it.call ]) wait.is_next ∙ it.is_next) (at_rest (shutting it.call at it.is_call.0))
+
+pub main-loop-number-init {𝓁} : needs.main-loop-number-init-goal {𝓁}
+main-loop-number-init known =
+    let (few, why) = how_long (elim known.if-again.branch [ inl way ↦ inl (way.if-again.is, way.time-is) | inr way ↦ inr (way.if-again.is, way.time-is) ]) in
+    let busy : (known.loop-stopping.stopping ≡ true → IsEmpty known.loop-stopping.slots false) = λ surely. elim known.not-then-stopping.branch [
+          | inl way ↦ absurd (cc only (way.if-stopping.is, surely))
+          | inr way ↦ subst (IsEmpty known.loop-stopping.slots) way.if-is_empty.is way.is_empty.ensures.value
+        ] in
+    let (wait, gave) = known.epoll_wait-count.ensures.io in
+    let news = known.read_news-news.result in
+    let sorted = known.read_news-news.ensures.value in
+    let after = known.after-if-called in
+    let pending = known.after-if-not-stopping.value in
+    let spread = all_sorted {call = wait.call} gave sorted in
+    let none_pending : (after.stopping ≡ true → pending ≡ false) = λ surely. elim known.after-if-not-stopping.branch [
+          | inl way ↦ absurd (cc only (way.if-not-stopping-2.is, surely))
+          | inr way ↦ way.value-is
+        ] in
+    let is_pending : (after.stopping ≡ false → pending ≡ known.loop-stopping.pending || news.arrived) = λ still_open. elim known.after-if-not-stopping.branch [
+          | inl way ↦ way.value-is ∙ elim way.after-if-pending.branch [
+              | inl arm ↦ sym (ap (◌|| news.arrived) arm.if-pending.is)
+              | inr arm ↦ sym (λ i. arm.if-pending.is i || arm.if-arrived.is i)
+            ]
+          | inr way ↦ way.value-is ∙ elim way.not-then-not-stopping.branch [
+              | inl arm ↦ absurd (cc only (arm.if-not-stopping-2.is, still_open))
+              | inr arm ↦ sym (λ i. arm.if-pending.is i || arm.if-arrived.is i)
+            ]
+        ] in
+    let shut_before : (known.loop-stopping.stopping ≡ true → after.stopping ≡ known.loop-stopping.stopping → after.io ≡ known.epoll_wait-count.io
+            → InRound known.in-Some.field-0 known.in-Some-watch.field-0 0 0 news.ready known.loop-stopping.pending after.stopping pending pending false known.loop-stopping.slots after.io) =
+          λ surely same io_is. let now = same ∙ surely in
+            renamed now (none_pending now) (none_pending now) refl refl (io_is ∙ sym wait.is_next)
+              (last_rounds (still_shut wait.call known.loop-stopping.invariant busy why (wait.is_call.0, few) news.ready news.arrived news.called spread surely)) in
+    elim after.branch [
+      | inl way ↦
+          let (stop, _) = way.shutdown.ensures.io in
+          let at = asked wait.call known.loop-stopping.invariant busy why (wait.is_call.0, few) news.ready news.arrived news.called
+                  spread way.if-not-stopping.is (found_reports {call = wait.call} gave no_mark (sorted.1 way.if-called.is)) in
+          renamed way.stopping-is (none_pending way.stopping-is) (none_pending way.stopping-is) refl refl
+            (way.io-is ∙ sym (ap (◌++ [ stop.call ]) wait.is_next ∙ stop.is_next)) (last_rounds (shutting stop.call at stop.is_call.0))
+      | inr way ↦ elim way.not-then-called.branch [
+          | inr arm ↦ shut_before arm.if-not-stopping.is way.stopping-is way.io-is
+          | inl arm ↦ elim (true_or_false known.loop-stopping.stopping) [
+              | inl surely ↦ shut_before surely way.stopping-is way.io-is
+              | inr still_open ↦ renamed (way.stopping-is ∙ still_open) refl refl refl refl (way.io-is ∙ sym wait.is_next)
+                  (wakes_up wait.call known.loop-stopping.invariant busy why (wait.is_call.0, few) news.ready news.arrived news.called spread
+                    pending (is_pending (way.stopping-is ∙ still_open)) still_open arm.if-called.is)
+            ]
+        ]
+    ]
+  where
+    true_or_false : (it : Bool) → (it ≡ true) ⊎ (it ≡ false)
+    true_or_false true = inl refl
+    true_or_false false = inr refl
+
+pub main-turn-always {𝓁} : needs.main-turn-always-goal {𝓁}
+main-turn-always known =
+    own_steps λ now it. in_turn {after = known.borrow-turn.new} {end = now} known.loop-number-test.is known.element-slots.is known.loop-number.invariant now it
+
+pub main-welcome-always {𝓁} : needs.main-welcome-always-goal {𝓁}
+main-welcome-always known =
+    let few = known.loop-number-test.is in
+    let when_stopping : (known.after-if-called.stopping ≡ true → known.after-if-stopping-2.value ≡ true) = λ surely. elim known.after-if-stopping-2.branch [
+          | inl way ↦ way.value-is
+          | inr way ↦ absurd (cc only (way.if-stopping-2.is, surely))
+        ] in
+    let when_crowded : (known.loop-stopping.pending ≡ true → known.loop-number.trying ≡ true → known.after-if-stopping-2.value ≡ true) =
+            λ late trying. elim known.after-if-stopping-2.branch [
+              | inl way ↦ way.value-is
+              | inr way ↦ elim way.not-then-crowded.branch [
+                  | inl calm ↦ absurd (cc only (calm.if-crowded.is, late))
+                  | inr done ↦ absurd (cc only (done.if-trying.is, trying))
+                ]
+            ] in
+    let round = takes_turn few known.element-slots.is known.element-news-ready.is (when_stopping, when_crowded) known.loop-number.invariant known.turn.ensures.io in
+    own_steps λ now it. in_welcome {after = known.borrow-turn.new} {end = now} few known.element-slots-2.is known.if-trying-2.is known.if-not-is_open.is round now it
+
+pub main-loop-number-preserved {𝓁} : needs.main-loop-number-preserved-goal {𝓁}
+main-loop-number-preserved known =
+    let few = known.loop-number-test.is in
+    let when_stopping : (known.after-if-called.stopping ≡ true → known.after-if-stopping-2.value ≡ true) = λ surely. elim known.after-if-stopping-2.branch [
+          | inl way ↦ way.value-is
+          | inr way ↦ absurd (cc only (way.if-stopping-2.is, surely))
+        ] in
+    let when_crowded : (known.loop-stopping.pending ≡ true → known.loop-number.trying ≡ true → known.after-if-stopping-2.value ≡ true) =
+            λ late trying. elim known.after-if-stopping-2.branch [
+              | inl way ↦ way.value-is
+              | inr way ↦ elim way.not-then-crowded.branch [
+                  | inl calm ↦ absurd (cc only (calm.if-crowded.is, late))
+                  | inr done ↦ absurd (cc only (done.if-trying.is, trying))
+                ]
+            ] in
+    let round = takes_turn few known.element-slots.is known.element-news-ready.is (when_stopping, when_crowded) known.loop-number.invariant known.turn.ensures.io in
+    let next : suc known.loop-number.number ≡ (known.loop-number.number + 1) % address_space known.target = grind known in
+    let go : InRound known.in-Some.field-0 known.in-Some-watch.field-0 (suc known.loop-number.number) (suc known.loop-number.number) known.read_news-news.result.ready
+            known.loop-stopping.pending known.after-if-called.stopping known.after-if-trying.pending known.after-if-trying.trying known.after-if-trying.again known.after-if-trying.slots known.after-if-trying.io =
+          elim known.after-if-trying.branch [
+            | inl way ↦
+                let is = way.element-slots-2.is in
+                let tried = way.if-trying-2.is in
+                let closed = way.if-not-is_open.is in
+                let io = way.welcome.ensures.io in
+                elim way.match-welcome.branch [
+                  | inl arm ↦
+                      let calmer : way.match-welcome.again ≡ false → (known.loop-number.again ≡ false) × (way.borrow-welcome.new.is_open ≡ true) =
+                            λ calm. elim arm.after-if-again.branch [
+                              | inl other ↦ absurd (cc only (calm, arm.again-is, other.value-is))
+                              | inr other ↦ (other.if-again-in-One.is, sym (ap (λ (it : Slot). it.is_open)
+                                  (found_new (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number way.borrow-welcome.new other.element-slots-3.value other.element-slots-3.is)) ∙ other.if-not-is_open-else-again.is)
+                            ] in
+                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) way.again-is way.slots-is way.io-is
+                        (welcomes_one few is tried closed round calmer
+                          (subst (λ arrival. After (Welcomed _ _ _ arrival way.borrow-welcome.new) known.turn.io way.welcome.io) arm.in-One.is io))
+                  | inr (inl arm) ↦
+                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) (way.again-is ∙ arm.again-is) way.slots-is way.io-is
+                        (welcomes_none few is tried closed round
+                          (subst (λ arrival. After (Welcomed _ _ _ arrival way.borrow-welcome.new) known.turn.io way.welcome.io) arm.in-NoMore.is io))
+                  | inr (inr arm) ↦
+                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) (way.again-is ∙ arm.again-is) way.slots-is way.io-is
+                        (fails_once few is tried closed round
+                          (subst (λ arrival. After (Welcomed _ _ _ arrival way.borrow-welcome.new) known.turn.io way.welcome.io) arm.in-Refused.is io))
+                ]
+            | inr way ↦
+                let (slot, is_slot, full) : (slot : Slot) × (get_elem? (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number ≡ some slot)
+                          × (known.loop-number.trying ≡ true → slot.is_open ≡ true) =
+                      elim way.not-then-trying.branch [
+                        | inl arm ↦ (known.borrow-turn.new, set_there known.loop-number.slots known.loop-number.number known.element-slots.value known.borrow-turn.new known.element-slots.is, λ is. absurd (cc only (is, arm.if-trying-2.is)))
+                        | inr arm ↦ (arm.element-slots-2.value, arm.element-slots-2.is, λ _. arm.if-not-is_open.is)
+                      ] in
+                renamed refl way.pending-is way.trying-is way.again-is way.slots-is way.io-is (passes {after = known.borrow-turn.new} {end = known.turn.io} few is_slot full round)
+          ] in
+    subst (λ n. InRound known.in-Some.field-0 known.in-Some-watch.field-0 n n known.read_news-news.result.ready
+        known.loop-stopping.pending known.after-if-called.stopping known.after-if-trying.pending known.after-if-trying.trying known.after-if-trying.again known.after-if-trying.slots known.after-if-trying.io) next go
+  where
+    set_there : {A : Type 0} (all : List A) (i : ℕ) (old new : A) → get_elem? all i ≡ some old → get_elem? (set all i new) i ≡ some new
+    set_there [] _ _ _ is = absurd (cc only is)
+    set_there (_ ∷ _) zero _ _ _ = refl
+    set_there (_ ∷ rest) (suc i) old new is = set_there rest i old new is

@@ -1,0 +1,17 @@
+-- `%` の復号を、前から順に進められること。
+
+from Rattle.answers.specs.Paths use decode, escaped, put
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌≡◌
+
+abbrev pub after_these : (front : List ℕ) → Option (List ℕ) → Option (List ℕ)
+after_these front (some rest) = some (front ++ rest)
+after_these _ none = none
+
+pub one_more : (front : List ℕ) (byte : ℕ) (rest : Option (List ℕ)) → after_these front (put byte rest) ≡ after_these (front ++ [ byte ]) rest
+one_more front byte (some rest) = ap some (sym (append_assoc front [ byte ] rest))
+one_more _ _ none = refl

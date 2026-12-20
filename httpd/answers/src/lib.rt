@@ -1,0 +1,257 @@
+//! リクエストを読んだ結果から、何を返すかを決める。system call は使わない。
+//! 何を約束しているかは `specs/Pages.antt` にある。
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use files::{LARGEST, build, is_file_name};
+use request::{before, parse, stays_open};
+
+pub mod pages;
+
+/// 受け取れるリクエストの大きさ。
+const LIMIT: usize = 4096;
+
+/// リクエストの先頭部分の終わり（空行）があるか。
+fn has_end(input: &[u8]) -> bool
+    ensures { result ≡ specs.has_end input.now }
+{
+    let mut rest = input;
+    while rest.len() > 0 {
+        if rest.starts_with(&pages::END) {
+            return true;
+        }
+        rest = rest.split_at(1).1;
+    }
+    false
+}
+
+/// 2 つのバイト列が同じか。
+fn same(bytes: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.same bytes.now word.now }
+{
+    bytes == word
+}
+
+/// 応答から本文を除いたもの。最初の空行までを返す。
+fn head_of(page: &'static [u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.head_of page.now }
+{
+    let mut count = 0;
+    while count < page.len() {
+        if page.split_at(count).1.starts_with(&pages::END) {
+            return page.split_at(count + 4).0;
+        }
+        count += 1;
+    }
+    page
+}
+
+/// そのページを GET にだけ見せる。
+fn for_get(stays: bool, method: &[u8], page: &'static [u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.for_get stays method.now page.now }
+{
+    if same(method, &pages::GET) {
+        page
+    } else if stays {
+        &pages::NOT_ALLOWED_STAYS
+    } else {
+        &pages::NOT_ALLOWED
+    }
+}
+
+/// パスとメソッドから、返すページを選ぶ。
+fn route(stays: bool, method: &[u8], path: &[u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.route stays method.now path.now }
+{
+    if same(path, &pages::AT_HOME) {
+        for_get(stays, method, if stays { &pages::HOME_STAYS } else { &pages::HOME })
+    } else if same(path, &pages::AT_HEALTH) {
+        for_get(stays, method, if stays { &pages::HEALTH_STAYS } else { &pages::HEALTH })
+    } else if stays {
+        &pages::NOT_FOUND_STAYS
+    } else {
+        &pages::NOT_FOUND
+    }
+}
+
+/// 大きすぎるものは、どのページかによらず 413。
+fn full_reply(stays: bool, size: usize, method: &[u8], path: &[u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.full_reply stays size method.now path.now }
+{
+    if size > LIMIT { &pages::CONTENT_TOO_LARGE } else { route(stays, method, path) }
+}
+
+/// HEAD には、GET への応答から本文だけを除いたものを返す。
+fn reply(stays: bool, size: usize, method: &[u8], path: &[u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.reply stays size method.now path.now }
+{
+    if same(method, &pages::HEAD) { head_of(full_reply(stays, size, &pages::GET, path)) } else { full_reply(stays, size, method, path) }
+}
+
+/// 16 進の数字 1 つ。
+fn digit(byte: u8) -> Option<u8>
+    ensures value { result ≡ specs.digit byte }
+    ensures small { (it : ℕ) → result ≡ Some it → it < 16 }
+{
+    if 48 <= byte && byte <= 57 {
+        Some(byte - 48)
+    } else if 65 <= byte && byte <= 70 {
+        Some(byte - 55)
+    } else if 97 <= byte && byte <= 102 {
+        Some(byte - 87)
+    } else {
+        None
+    }
+}
+
+/// `%` の後ろの 2 文字が表す文字。
+fn unescape(rest: &[u8]) -> Option<u8>
+    ensures { specs.Unescapes rest.now result }
+{
+    if rest.len() < 3 {
+        return None;
+    }
+    let Some(high) = digit(rest[1]) else {
+        return None;
+    };
+    let Some(low) = digit(rest[2]) else {
+        return None;
+    };
+    Some(high * 16 + low)
+}
+
+/// `%` を復号した path を `place` に書いて返す。復号できないものと、長すぎるものは空になる。
+fn decoded<'a>(path: &[u8], place: &'a mut [u8]) -> &'a [u8]
+    requires { length place.old ≡ 101 }
+    ensures { result.now ≡ specs.decoded path.now }
+{
+    let mut rest = path;
+    let mut count = 0;
+    while rest.len() > 0 {
+        let mut byte = rest[0];
+        let mut used = 1;
+        if byte == 37 {
+            let Some(it) = unescape(rest) else {
+                return &[];
+            };
+            byte = it;
+            used = 3;
+        }
+        if count == place.len() {
+            return &[];
+        }
+        place[count] = byte;
+        count += 1;
+        rest = rest.split_at(used).1;
+    }
+    place.split_at(count).0
+}
+
+/// どの応答を返すか。`stays` が `false` なら、応答のあとに閉じると伝える。
+pub fn respond(stays: bool, input: &[u8]) -> &'static [u8]
+    ensures value { result.now ≡ specs.respond stays input.now }
+    ensures short { length result.now ≤ 300 }
+{
+    if !has_end(input) {
+        return &pages::TOO_LARGE;
+    }
+    let mut place = [0; 101];
+    match parse(input) {
+        Some(request) => reply(stays, request.size, request.method, decoded(before(63, request.target), &mut place)),
+        None => &pages::BAD_REQUEST,
+    }
+}
+
+/// path が指す file の名前。配信してよい名前でなければ `None`。
+fn named<'a>(path: &'a [u8], with_body: bool) -> Option<(&'a [u8], bool)>
+    ensures { elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.named path.now with_body }
+{
+    if path.len() == 0 || path[0] != 47 {
+        return None;
+    }
+    let name = path.split_at(1).1;
+    if is_file_name(name) { Some((name, with_body)) } else { None }
+}
+
+/// 探す file の名前と、本文も返すか。`None` なら file system には触らない。名前は、復号して `place` に置く。
+pub fn wanted<'a>(input: &[u8], place: &'a mut [u8]) -> Option<(&'a [u8], bool)>
+    requires { length place.old ≡ 101 }
+    ensures { elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.wanted input.now }
+{
+    if !has_end(input) {
+        return None;
+    }
+    let Some(request) = parse(input) else {
+        return None;
+    };
+    let path = decoded(before(63, request.target), place);
+    if request.size > LIMIT || same(path, &pages::AT_HEALTH) {
+        None
+    } else if same(request.method, &pages::GET) {
+        named(path, true)
+    } else if same(request.method, &pages::HEAD) {
+        named(path, false)
+    } else {
+        None
+    }
+}
+
+/// 大きすぎる file の代わりに返すもの。
+pub fn file_too_large(stays: bool, with_body: bool) -> &'static [u8]
+    ensures value { result.now ≡ cond with_body (specs.file_too_large stays) (specs.head_of (specs.file_too_large stays)) }
+    ensures short { length result.now ≤ 300 }
+{
+    let page: &'static [u8] = if stays { &pages::FILE_TOO_LARGE_STAYS } else { &pages::FILE_TOO_LARGE };
+    if with_body { page } else { head_of(page) }
+}
+
+/// file を読んだ結果から、応答を決める。`page` は応答を組み立てる場所。
+pub fn file_response<'a>(
+    stays: bool,
+    page: &'a mut [u8],
+    input: &[u8],
+    name: &[u8],
+    contents: &[u8],
+    found: Option<usize>,
+    with_body: bool,
+) -> &'a [u8]
+    requires { (length page.old ≡ 66048) × (length contents.now ≡ 65536) }
+    ensures { result.now ≡ specs.file_response stays input.now name.now with_body (specs.found_in found contents.now) }
+{
+    let Some(count) = found else {
+        return respond(stays, input);
+    };
+    if count < LARGEST {
+        let size = build(page, name, contents.split_at(count).0, with_body, stays);
+        page.split_at(size).0
+    } else {
+        file_too_large(stays, with_body)
+    }
+}
+
+/// ここまで読めば応答できるか。ヘッダーの後の本文は、宣言された長さだけ待つ。
+pub fn is_ready(input: &[u8]) -> bool
+    ensures { result ≡ specs.is_ready input.now }
+{
+    if !has_end(input) {
+        return false;
+    }
+    match parse(input) {
+        Some(request) => request.size > LIMIT || request.size <= input.len(),
+        None => true,
+    }
+}
+
+/// 応答のあとも、同じ接続で次のリクエストを待ってよいか。ちょうど 1 リクエスト分だけ届いているときに限る。
+pub fn persists(input: &[u8]) -> bool
+    ensures { result ≡ specs.persists input.now }
+{
+    if !has_end(input) {
+        return false;
+    }
+    match parse(input) {
+        Some(request) => request.size == input.len() && stays_open(input),
+        None => false,
+    }
+}

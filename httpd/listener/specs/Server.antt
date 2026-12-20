@@ -1,0 +1,120 @@
+-- **サーバー全体の約束。** 下から読むとよい。
+--   Serving   どの時点でも成り立つこと
+--   Finished  済んだ 1 回分（受け付けてから閉じるまで）
+--   Visit     その中身。どの file descriptor に、どの順で、何をしたか
+-- 読み書きの部分（`Talk`）の約束は `talk/specs/Conversation.antt` にある。
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.listener.specs.Calls use
+    Accepts, Binds, Closes, Failed, LimitsReceiving, LimitsSending, Listens, Opens, Reuses,
+    Succeeded
+from Rattle.talk.specs use IsOver, Talk
+from Rattle.std.specs.System.Io use Exchange
+from RattleIntegers.Integer use pos
+from native.Bool use leb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- 準備
+
+-- 準備の途中。前の呼び出しがうまくいったときだけ、次へ進む。
+abbrev pub Preparing : List Exchange → Type 0
+Preparing [ opening ] = Opens opening
+Preparing [ opening, reusing ] =
+    (listener : ℕ) × Opens opening × (opening.result ≡ pos listener) × Reuses listener reusing
+Preparing [ opening, reusing, binding ] =
+    (listener : ℕ) × Opens opening × (opening.result ≡ pos listener) × Reuses listener reusing
+    × Succeeded reusing × Binds listener binding
+Preparing [ opening, reusing, binding, listening ] =
+    (listener : ℕ) × Opens opening × (opening.result ≡ pos listener) × Reuses listener reusing
+    × Succeeded reusing × Binds listener binding × Succeeded binding × Listens listener listening
+Preparing _ = ⊥
+
+-- 準備が済み、`listener` で待ち受けている。
+abbrev pub Prepared : (listener : ℕ) → List Exchange → Type 0
+Prepared listener calls =
+    (opening reusing binding listening : Exchange)
+    × ([ opening, reusing, binding, listening ] ≡ calls)
+    × Opens opening × (opening.result ≡ pos listener)
+    × Reuses listener reusing × Succeeded reusing
+    × Binds listener binding × Succeeded binding
+    × Listens listener listening × Succeeded listening
+
+-- ---- 接続 1 本
+
+-- 受け付けてから閉じる直前まで。`client` は、この accept が返した file descriptor である。
+pub record Visit (listener client : ℕ) (calls : List Exchange) : Type 0 where
+  pub accept : Exchange
+  pub receiving : Exchange
+  pub sending : Exchange
+  pub talk : List Exchange
+  pub in_order : accept ∷ receiving ∷ sending ∷ talk ≡ calls
+  pub accepts : Accepts listener accept
+  pub is_client : accept.result ≡ pos client
+  pub limits_receiving : LimitsReceiving client receiving
+  pub limits_sending : LimitsSending client sending
+  -- timeout が両方とも付かなかった接続とは、会話しない
+  pub is_limited : (talk ≡ []) ⊎ (Succeeded receiving × Succeeded sending)
+  pub input : List ℕ
+  pub written : List ℕ
+  pub talks : Talk false client talk input written
+
+-- 閉じてよい理由。
+abbrev pub MayClose : {listener client : ℕ} {calls : List Exchange} → Visit listener client calls → Type 0
+MayClose it =
+    IsOver it.talks
+    ⊎ ((Succeeded it.receiving × Succeeded it.sending) → ⊥)
+
+-- 済んだ 1 回分。受け付けに失敗したか、受け付けた接続を 1 回だけ閉じたか。
+pub data Finished (listener : ℕ) : List Exchange → Type 0 where
+  no_connection : (accept : Exchange)
+      → Accepts listener accept
+      → Failed accept
+      → Finished listener [ accept ]
+  closed : (client : ℕ) (visit : List Exchange) (close : Exchange)
+      → (it : Visit listener client visit)
+      → MayClose it
+      → Closes client close
+      → Finished listener (visit ++ [ close ])
+
+-- まだ閉じていない 1 回分。
+pub data Underway (listener : ℕ) : List Exchange → Type 0 where
+  accepting : (accept : Exchange) → Accepts listener accept → Underway listener [ accept ]
+  limiting : (client : ℕ) (accept receiving : Exchange)
+      → Accepts listener accept
+      → accept.result ≡ pos client
+      → LimitsReceiving client receiving
+      → Underway listener [ accept, receiving ]
+  visiting : (client : ℕ) (calls : List Exchange)
+      → Visit listener client calls
+      → Underway listener calls
+
+-- ---- サーバー全体
+
+-- 準備のあとに、済んだ 1 回分だけが 0 個以上並んでいる。つまり、開いたままの接続も file もない。
+pub data Between (listener : ℕ) : List Exchange → Type 0 where
+  ready : (calls : List Exchange) → Prepared listener calls → Between listener calls
+  after_one : (before one : List Exchange)
+      → Between listener before
+      → Finished listener one
+      → Between listener (before ++ one)
+
+-- どの時点でも: 準備の途中か、接続の合間か、合間のあとに 1 回分だけが途中である。
+-- 次の accept は、新しい 1 回分の始まりとしてしか現れない。だから、その前の接続は閉じてある。
+abbrev pub Serving : List Exchange → Type 0
+Serving calls =
+    Preparing calls
+    ⊎ ((listener : ℕ)
+      × (Between listener calls
+        ⊎ ((before now : List Exchange) × (before ++ now ≡ calls)
+          × Between listener before × Underway listener now)))
+
+-- 終わるのは、準備の最後の呼び出しが失敗したときだけ。
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls =
+    (status ≡ 1) × Preparing calls
+    × (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Failed last

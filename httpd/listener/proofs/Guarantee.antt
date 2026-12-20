@@ -1,0 +1,31 @@
+-- できあがったプログラム全体が何を保証するか。`main` の契約が弱まると、ここが失敗する。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.listener.contracts use main-guarantee
+use Rattle.listener.specs as specs
+from Rattle.listener.specs use Progress, looking, no_files
+from Rattle.std.specs.Lemmas.Claims use AlwaysOfCalls, EndsOfCalls
+from Rattle.std.specs.System.Io use Exchange
+from RattleGenerated.Logic.Special use Both
+from std.Bool use false, true
+from std.List use List, []
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+its_claim {𝓁} : main-guarantee {𝓁} ≡ λ _. record {
+  always = AlwaysOfCalls specs.Serving;
+  ensures = EndsOfCalls specs.Serving λ status calls. Both {𝓁, _, _} (Unit {0}) (specs.Exits status calls);
+  may_panic = false;
+  total = none;
+  detaches = true;
+  limit = none;
+}
+its_claim = refl
+
+-- 時間切れになった接続では、file を 1 つも開かない。
+late_means_no_files : (input : List ℕ) (files : List Exchange) → Progress true input files → files ≡ []
+late_means_no_files _ _ no_files = refl
+late_means_no_files _ _ (looking _ _ _ never _ _ _) = absurd (cc only never)

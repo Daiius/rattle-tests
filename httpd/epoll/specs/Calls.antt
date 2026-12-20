@@ -1,0 +1,94 @@
+-- システムコール 1 回ずつの形。`Serving` を書くための言葉で、ここだけでは何も約束していない。
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.std.specs.System.Io use Exchange, count_of
+from Rattle.std.specs.System.Linux use request
+from Rattle.std.specs.System.Signals use as_bytes, bits
+from Rattle.std.types use signal-Signal as Signal
+from RattleIntegers.Integer use negsuc, pos
+from native.List use get_elem?, get_or
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub Succeeded : Exchange → Type 0
+Succeeded call = call.result ≡ pos 0
+
+abbrev pub Failed : Exchange → Type 0
+Failed call = (error : ℕ) × (call.result ≡ negsuc error)
+
+-- 同時に開いておく接続の数の上限
+abbrev pub slots : ℕ
+slots = 32
+
+-- 待ち受ける場所は 127.0.0.1:18082 に固定。外からは届かない。
+abbrev pub address : List ℕ
+address = [ 2, 0, 18082 / 256, 18082 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+-- socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0)
+abbrev pub Opens : Exchange → Type 0
+Opens call = call.request ≡ request "socket" [ 2, 0x80801, 0 ] []
+
+-- SO_REUSEADDR を 1 にする
+abbrev pub Reuses : (listener : ℕ) → Exchange → Type 0
+Reuses listener call =
+    call.request ≡ request "setsockopt_reuseaddr" [ listener, 1, 2, 1, 4 ] [ [ 1, 0, 0, 0 ] ]
+
+abbrev pub Binds : (listener : ℕ) → Exchange → Type 0
+Binds listener call = call.request ≡ request "bind" [ listener, 1, 16 ] [ address ]
+
+abbrev pub Listens : (listener : ℕ) → Exchange → Type 0
+Listens listener call = call.request ≡ request "listen" [ listener, 128 ] []
+
+-- EPOLL_CLOEXEC
+abbrev pub OpensEpoll : Exchange → Type 0
+OpensEpoll call = call.request ≡ request "epoll_create1" [ 0x80000 ] []
+
+-- 待ち受け用の socket を epoll に登録する。EPOLLIN | EPOLLET で、目印は 32（どの slot の番号でもない）
+abbrev pub WatchesListener : (epoll listener : ℕ) → Exchange → Type 0
+WatchesListener epoll listener call =
+    call.request ≡ request "epoll_ctl_add" [ epoll, 1, listener, 1 ] [ [ 1, 0, 0, 128, slots, 0, 0, 0, 0, 0, 0, 0 ] ]
+
+-- 接続を登録する。EPOLLIN | EPOLLOUT | EPOLLET で、目印は slot の番号
+abbrev pub WatchesClient : (epoll number client : ℕ) → Exchange → Type 0
+WatchesClient epoll number client call =
+    call.request ≡ request "epoll_ctl_add" [ epoll, 1, client, 1 ] [ [ 5, 0, 0, 128, number, 0, 0, 0, 0, 0, 0, 0 ] ]
+
+-- 終わるように頼む signal。15 は SIGTERM、2 は SIGINT で、signal n は n - 1 番目の bit にあたる
+abbrev pub stop_signals : List Signal
+stop_signals = [ Signal.Terminate, Signal.Interrupt ]
+
+-- signal の知らせの目印
+abbrev pub stop_mark : ℕ
+stop_mark = 33
+
+-- signalfd4 で、`stop_signals` を読める file descriptor を作る。SFD_CLOEXEC | SFD_NONBLOCK
+abbrev pub OpensSignals : Exchange → Type 0
+OpensSignals call = call.request ≡ request "signalfd4" [ 0xffff_ffff, 1, 8, 0x80800 ] [ as_bytes (bits stop_signals) ]
+
+-- それを epoll に登録する。EPOLLIN | EPOLLET
+abbrev pub WatchesSignals : (epoll signals : ℕ) → Exchange → Type 0
+WatchesSignals epoll signals call =
+    call.request ≡ request "epoll_ctl_add" [ epoll, 1, signals, 1 ] [ [ 1, 0, 0, 128, stop_mark, 0, 0, 0, 0, 0, 0, 0 ] ]
+
+-- shutdown(listener, SHUT_RD)。待ち受けをやめる。新しい接続も、並んでいた接続も、kernel が断るようになる
+abbrev pub Shuts : (listener : ℕ) → Exchange → Type 0
+Shuts listener call = call.request ≡ request "shutdown" [ listener, 0 ] []
+
+-- epoll_wait。`time` は眠る長さの上限（ミリ秒）で、長くても 1 秒。0 なら眠らない。
+abbrev pub Waits : (epoll time : ℕ) → Exchange → Type 0
+Waits epoll time call = (call.request ≡ request "epoll_wait" [ epoll, 34, time ] []) × (time ≤ 1000)
+
+-- epoll_wait の答えに、目印が `number` の知らせが入っている。
+-- 知らせは 1 つ 12 byte で、登録のときに渡した目印が 4 byte 目からそのまま返ってくる。
+abbrev pub Reports : Exchange → (number : ℕ) → Type 0
+Reports call number =
+    (index : ℕ) × (index < 34) × (index < count_of call)
+    × (get_elem? (get_or call.received 0 []) (index * 12 + 4) ≡ some number)
+
+-- 相手のアドレスは受け取らない。SOCK_CLOEXEC | SOCK_NONBLOCK を付ける。
+abbrev pub Accepts : (listener : ℕ) → Exchange → Type 0
+Accepts listener call = call.request ≡ request "accept4_no_address" [ listener, 0, 0, 0x80800 ] []
+
+abbrev pub Closes : (client : ℕ) → Exchange → Type 0
+Closes client call = call.request ≡ request "close" [ client ] []

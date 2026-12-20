@@ -1,0 +1,244 @@
+//! 接続 1 本分の状態機械。**`drive` は、進められるだけ進めて、待ちになったら戻る。**
+//!
+//! socket は O_NONBLOCK で開いてあるので、`read` と `write` は待たずに EAGAIN を返す。
+//! 途中経過は `Connection` の中に残るので、続きはあとから `drive` を呼べば進む。
+//! いつ呼ぶかは決めない。epoll のことは、ここには出てこない。
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use answers::{is_ready, pages, persists, respond, wanted};
+use clock::{is_late, seconds};
+use files::{LARGEST, PAGE, append, build, fetch};
+use journal::{LONGEST, front, line};
+use std::io;
+
+/// EAGAIN
+const BLOCKED: u16 = 11;
+/// 1 本の接続で答えるリクエストの数の上限
+const REQUESTS: u8 = 100;
+
+/// 接続 1 本の途中経過。使い終わった場所は、次の接続に使い回す。
+#[derive(Clone, Copy)]
+pub struct Connection {
+    descriptor: u32,
+    /// 受信か送信を始めた時刻
+    started: Option<u64>,
+    /// この接続で、答え終えたリクエストの数
+    served: u8,
+    /// 受信中なら `false`、送信中なら `true`
+    sending: bool,
+    /// 受信中は読んだ長さ、送信中は書いた長さ
+    count: usize,
+    /// リクエストの長さ。送信中だけ意味がある
+    asked: usize,
+    /// 応答のあとも、次のリクエストを待つか。送信中だけ意味がある
+    stays: bool,
+    /// 応答の長さ。送信中だけ意味がある
+    size: usize,
+    input: [u8; 4096],
+    page: [u8; PAGE],
+}
+
+/// 1 歩進めた結果。
+#[derive(Clone, Copy)]
+enum Step {
+    /// まだ進められる
+    Again,
+    /// 待ちになった
+    Wait,
+    /// 応答を全部書いた。次のリクエストを待つ
+    Done,
+    /// 会話が終わった
+    Over,
+}
+
+/// 応答を決めて `page` の先頭に書き、その長さを返す。要るなら file を 1 つ読む。
+fn answer(stays: bool, input: &[u8], page: &mut [u8]) -> usize
+    requires { length page.old ≡ 66048 }
+    ensures same_length { length page.new ≡ length page.old }
+    ensures fits { result ≤ 66048 }
+    always io { specs.Own (specs.After (specs.Answering input.now) io.old) io.log }
+    ensures io { specs.After (specs.Answered stays input.now (take result page.new)) io.old io.new }
+{
+    let mut place = [0; 101];
+    let Some((name, with_body)) = wanted(input, &mut place) else {
+        return append(page, 0, respond(stays, input));
+    };
+    let mut contents = [0; LARGEST];
+    let Some(count) = fetch(name, &mut contents) else {
+        return append(page, 0, respond(stays, input));
+    };
+    if count < LARGEST {
+        build(page, name, contents.split_at(count).0, with_body, stays)
+    } else {
+        append(page, 0, answers::file_too_large(stays, with_body))
+    }
+}
+
+impl Connection {
+    /// まだ何にも使っていない場所。
+    pub const EMPTY: Connection =
+        Connection {
+            descriptor: 0,
+            started: None,
+            served: 0,
+            sending: false,
+            count: 0,
+            asked: 0,
+            stays: false,
+            size: 0,
+            input: [0; 4096],
+            page: [0; PAGE],
+        };
+
+    /// `descriptor` との会話を始める。`served` は、この接続で答え終えたリクエストの数。
+    pub fn start(&mut self, descriptor: u32, served: u8)
+        ensures client { (self.new.descriptor ≡ descriptor) × (self.new.served ≡ served) }
+        ensures sane { specs.Sane self.new }
+        always io { specs.Own (specs.After (specs.Round served descriptor) io.old) io.log }
+        ensures io { specs.After (specs.Holds self.new) io.old io.new }
+    {
+        self.descriptor = descriptor;
+        self.started = seconds();
+        self.served = served;
+        self.sending = false;
+        self.count = 0;
+        self.stays = false;
+    }
+
+    /// `page` の先頭 `size` byte を送り始める。時計は計り直す。
+    fn reply(&mut self, size: usize, stays: bool)
+        ensures client { (self.new.descriptor ≡ self.old.descriptor) × (self.new.served ≡ self.old.served) }
+        ensures page { self.new.page ≡ self.old.page }
+        ensures input { self.new.input ≡ self.old.input }
+        ensures phase {
+            (self.new.sending ≡ true) × (self.new.count ≡ 0) × (self.new.size ≡ size) × (self.new.stays ≡ stays)
+            × (self.new.asked ≡ self.old.count)
+        }
+        always io { specs.Own (specs.Asking io.old) io.log }
+        ensures io { specs.Asked self.new.started io.old io.new }
+    {
+        self.started = seconds();
+        self.sending = true;
+        self.asked = self.count;
+        self.count = 0;
+        self.size = size;
+        self.stays = stays;
+    }
+
+    /// 受信を 1 歩進める。そろったら応答を決めて、送信に移る。
+    fn receive(&mut self, ready: bool) -> Step
+        requires { (self.old.sending ≡ false) × specs.Sane self.old }
+        ensures client { (self.new.descriptor ≡ self.old.descriptor) × (self.new.served ≡ self.old.served) }
+        ensures sane { specs.Sane self.new }
+        always io { specs.Own (specs.After (specs.Stepping self.old) io.old) io.log }
+        ensures io { specs.After (specs.HasStepped ready self.old self.new result) io.old io.new }
+    {
+        let now = seconds();
+        if is_late(self.started, now) {
+            // 次のリクエストを頼まれてもいないのに、応答を送ってはいけない
+            if self.served > 0 && self.count == 0 {
+                return Step::Over;
+            }
+            let size = append(&mut self.page, 0, &pages::REQUEST_TIMEOUT);
+            self.reply(size, false);
+            return Step::Again;
+        }
+        if !ready {
+            return Step::Wait;
+        }
+        let free = self.input.split_at_mut(self.count).1;
+        let added = match io::read(self.descriptor, free) {
+            Ok(0) => return Step::Over,
+            Ok(added) => added,
+            Err(error) => return if error.0 == BLOCKED { Step::Wait } else { Step::Over },
+        };
+        self.count += added;
+        let input = self.input.split_at(self.count).0;
+        if self.count == self.input.len() || is_ready(input) {
+            let stays = self.served < REQUESTS - 1 && persists(input);
+            let size = answer(stays, input, &mut self.page);
+            self.reply(size, stays);
+        }
+        Step::Again
+    }
+
+    /// 応答を全部書いたことを、アクセスログ（stdout）に 1 行で残す。書けなくても、会話には影響しない。
+    fn note(&self)
+        always io { specs.Own (specs.Noting self.now io.old) io.log }
+        ensures io { specs.Noting self.now io.old io.new }
+    {
+        let mut place = [0; LONGEST];
+        let size = line(front(&self.input, self.asked), front(&self.page, self.size), &mut place);
+        let _ = io::write(1, place.split_at(size).0);
+    }
+
+    /// 送信を 1 歩進める。
+    fn send(&mut self, ready: bool) -> Step
+        requires { (self.old.sending ≡ true) × specs.Sane self.old }
+        ensures client { (self.new.descriptor ≡ self.old.descriptor) × (self.new.served ≡ self.old.served) }
+        ensures sane { specs.Sane self.new }
+        always io { specs.Own (specs.After (specs.Stepping self.old) io.old) io.log }
+        ensures io { specs.After (specs.HasStepped ready self.old self.new result) io.old io.new }
+    {
+        if self.count == self.size {
+            self.note();
+            return if self.stays { Step::Done } else { Step::Over };
+        }
+        let now = seconds();
+        if is_late(self.started, now) {
+            return Step::Over;
+        }
+        if !ready {
+            return Step::Wait;
+        }
+        let rest = self.page.split_at(self.size).0.split_at(self.count).1;
+        let added = match io::write(self.descriptor, rest) {
+            Ok(0) => return Step::Over,
+            Ok(added) => added,
+            Err(error) => return if error.0 == BLOCKED { Step::Wait } else { Step::Over },
+        };
+        self.count += added;
+        Step::Again
+    }
+
+    /// 次のリクエストを待っていて、まだ 1 byte も届いていないか。
+    pub fn is_idle(&self) -> bool
+        ensures { result ≡ specs.is_idle self.now }
+    {
+        !self.sending && self.count == 0 && self.served > 0
+    }
+
+    /// 進められるだけ進める。待ちになったら `true`、会話が終わったら `false` を返す。
+    /// `ready` が `false` なら、時間切れかどうかだけを見る。
+    /// `crowded` が `true` なら、次のリクエストを待つだけの接続は、終わったことにする。
+    pub fn drive(&mut self, ready: bool, crowded: bool) -> bool
+        requires { specs.Sane self.old }
+        ensures client { self.new.descriptor ≡ self.old.descriptor }
+        ensures sane { specs.Sane self.new }
+        ensures room { length self.new.input ≡ 4096 }
+        ensures yields { result ≡ true → crowded ≡ true → specs.is_idle self.new ≡ false }
+        always io { specs.Own (specs.After (specs.Driving ready self.old) io.old) io.log }
+        ensures io { specs.After (specs.Driven ready self.old self.new result) io.old io.new }
+    {
+        let mut may_try = ready;
+        loop {
+            let step = if self.sending { self.send(may_try) } else { self.receive(may_try) };
+            match step {
+                Step::Again => {}
+                Step::Done => self.start(self.descriptor, self.served + 1),
+                Step::Wait => return !(crowded && self.is_idle()),
+                Step::Over => return false,
+            }
+            may_try = true;
+        }
+    }
+
+    /// 閉じるための file descriptor。
+    pub fn descriptor(&self) -> u32
+        ensures { result ≡ self.now.descriptor }
+    {
+        self.descriptor
+    }
+}

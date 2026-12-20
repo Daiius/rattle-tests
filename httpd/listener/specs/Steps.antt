@@ -1,0 +1,35 @@
+-- 内部の関数の約束。`Serving` を証明するための足場なので、読まなくてよい。
+-- `before` は関数に入ったとき、`after` はその後の記録。
+
+from Prim.Native.Nat use ℕ
+from Rattle.listener.specs.Calls use Closes, LimitsReceiving, LimitsSending, Succeeded
+from Rattle.listener.specs.Server use Exits, Prepared
+from Rattle.std.specs.System.Io use Exchange
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Opened : Option ℕ → List Exchange → Type 0
+Opened none calls = Exits 1 calls
+Opened (some listener) calls = Prepared listener calls
+
+abbrev pub Limiting : (client : ℕ) (before after : List Exchange) → Type 0
+Limiting client before after =
+    ((receiving : Exchange) × (before ++ [ receiving ] ≡ after) × LimitsReceiving client receiving)
+    ⊎ ((receiving sending : Exchange) × (before ++ [ receiving, sending ] ≡ after)
+      × LimitsReceiving client receiving × LimitsSending client sending)
+
+abbrev pub Both : Bool → Exchange → Exchange → Type 0
+Both true receiving sending = Succeeded receiving × Succeeded sending
+Both false receiving sending = (Succeeded receiving × Succeeded sending) → ⊥
+
+abbrev pub Limited : Bool → (client : ℕ) (before after : List Exchange) → Type 0
+Limited done client before after =
+    (receiving sending : Exchange) × (before ++ [ receiving, sending ] ≡ after)
+    × LimitsReceiving client receiving × LimitsSending client sending
+    × Both done receiving sending
+
+abbrev pub Closing : (client : ℕ) (before after : List Exchange) → Type 0
+Closing client before after = (close : Exchange) × (before ++ [ close ] ≡ after) × Closes client close

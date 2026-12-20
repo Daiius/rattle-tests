@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.answers.crate.given use decoded-given, has_end-given, head_of-given
+from Rattle.answers.specs use decode, has_end as ends, head_of as front
+from Rattle.answers.specs.Lemmas.Decoding use after_these
+from native.List use drop, length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub has_end {𝓁} : has_end-given {𝓁, _}
+has_end = record { loop-rest = λ now. ends now.rest.now ≡ ends now.input.now }
+
+-- ここまでに見た `count` 個の中では、空行は始まっていない。
+abbrev pub head_of {𝓁} : head_of-given {𝓁, _}
+head_of = record {
+  loop-count = λ now.
+      (now.count ≤ length now.page.now)
+      × (front now.page.now ≡ take now.count now.page.now ++ front (drop now.count now.page.now));
+}
+
+-- 書いた `count` 文字の後ろに、残りを復号したものが続く。
+abbrev pub decoded {𝓁} : decoded-given {𝓁, _}
+decoded = record {
+  loop-rest = λ now.
+      (now.count ≤ 101) × (length now.place.old ≡ 101)
+      × (decode now.path.now ≡ after_these (take now.count now.place.old) (decode now.rest.now));
+}

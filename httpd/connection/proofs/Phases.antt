@@ -1,0 +1,124 @@
+-- 変数（`Connection`）の値と記録を行き来する補題と、応答が決まったところの補題。
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.answers.specs use file_response, persists, respond
+from Rattle.clock.specs use AsksClock, seconds
+from Rattle.connection.specs.Lemmas.Rounds use only_reading, reply_begins, reply_holds, talk_of
+from Rattle.connection.specs use Answered, Answering, Enters, Holds, InRange, Pausing, Phase, PhaseWaits, Replying, Round, Sane
+from Rattle.connection.types use Connection
+from Rattle.files.specs use done
+from Rattle.files.specs.Lemmas.Records use length_take
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.talk.specs use Answers, IsReady, Receiving, SoFar, fixed, from_file, looking, timed_out
+from Rattle.talk.specs.Lemmas.Moves use reading_file
+from native.List use length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- 変数と記録
+
+pub while_receiving : {calls : List Exchange} (it : Connection) → it.sending ≡ false
+    → Holds it calls → SoFar it.descriptor [] calls it.started (take it.count it.input)
+while_receiving {calls} it phase = subst (λ sending. Phase sending it calls) phase
+
+pub as_receiving : {calls : List Exchange} (it : Connection) → it.sending ≡ false
+    → SoFar it.descriptor [] calls it.started (take it.count it.input) → Holds it calls
+as_receiving {calls} it phase = subst (λ sending. Phase sending it calls) (sym phase)
+
+pub while_sending : {calls : List Exchange} (it : Connection) → it.sending ≡ true → Holds it calls
+    → Replying it.stays it.served it.descriptor it.started (take it.asked it.input) (take it.size it.page) (take it.count (take it.size it.page)) calls
+while_sending {calls} it phase = subst (λ sending. Phase sending it calls) phase
+
+pub as_sending : {calls : List Exchange} (it : Connection) → it.sending ≡ true
+    → Replying it.stays it.served it.descriptor it.started (take it.asked it.input) (take it.size it.page) (take it.count (take it.size it.page)) calls → Holds it calls
+as_sending {calls} it phase = subst (λ sending. Phase sending it calls) (sym phase)
+
+pub receiving_pause : {calls : List Exchange} (it : Connection) → it.sending ≡ false → Pausing it calls → PhaseWaits false it calls
+receiving_pause {calls} it phase = subst (λ sending. PhaseWaits sending it calls) phase
+
+pub pause_receiving : {calls : List Exchange} (it : Connection) → it.sending ≡ false → PhaseWaits false it calls → Pausing it calls
+pause_receiving {calls} it phase = subst (λ sending. PhaseWaits sending it calls) (sym phase)
+
+pub sending_pause : {calls : List Exchange} (it : Connection) → it.sending ≡ true → Pausing it calls → PhaseWaits true it calls
+sending_pause {calls} it phase = subst (λ sending. PhaseWaits sending it calls) phase
+
+pub pause_sending : {calls : List Exchange} (it : Connection) → it.sending ≡ true → PhaseWaits true it calls → Pausing it calls
+pause_sending {calls} it phase = subst (λ sending. PhaseWaits sending it calls) (sym phase)
+
+pub pause_holds : {calls : List Exchange} (it : Connection) → Pausing it calls → Holds it calls
+pause_holds {calls} it = go it.sending
+  where
+    go : (sending : Bool) → PhaseWaits sending it calls → Phase sending it calls
+    go true (reply, _) = reply
+    go false (so_far, _) = so_far
+
+pub hold_of : {ready : Bool} {calls : List Exchange} (it : Connection) → Enters ready it calls → Holds it calls
+hold_of _ (inl (_, holds)) = holds
+hold_of it (inr pauses) = pause_holds it pauses
+
+pub resting : {ready : Bool} {calls : List Exchange} (it : Connection) → ready ≡ false → Enters ready it calls → Pausing it calls
+resting _ not_ready (inl (is, _)) = absurd (cc only (is, not_ready))
+resting _ _ (inr pauses) = pauses
+
+-- ---- 応答が決まったところ
+
+pub answers_of : {stays late : Bool} {input response : List ℕ} {files : List Exchange}
+    → late ≡ false → IsReady input → Answered stays input response files
+    → (stays ≡ true → persists input ≡ true) → Answers stays late input files response
+answers_of {stays} {late} {input} {response} {files} in_time whole how may = elim how [
+  | inl (none_read, none_wanted, is) ↦
+      subst (λ all. Answers stays late input all response) (sym none_read)
+        (subst (Answers stays late input []) (sym is) (fixed may in_time whole none_wanted))
+  | inr (name, with_body, found, is_wanted, fetched, is) ↦
+      subst (Answers stays late input files) (sym is) (from_file name with_body files found may in_time whole is_wanted fetched)
+]
+
+-- file を読んでいる途中
+pub while_answering : {served client : ℕ} {calls files : List Exchange} {input : List ℕ}
+    → (it : Receiving client calls input) → timed_out it ≡ false → IsReady input → Answering input files
+    → Round served client (calls ++ files)
+while_answering {served} {client} {calls} {files} {input} it in_time whole (name, with_body, is_wanted, fetching) =
+    subst (Round served client) (ap (calls ++◌) (append-nil files)) (record {
+      stays = false; input = input; written = []; talking = calls ++ (files ++ []); note = []; in_order = append-nil _; noted = inl refl;
+      talk = reading_file it (looking name with_body files in_time whole is_wanted fetching); unasked = λ _ _. refl;
+    })
+
+-- 応答が決まって、送信の時計を読んだ
+mod _ {stays : Bool} {served client : ℕ} {calls files : List Exchange} {input response : List ℕ}
+    (it : Receiving client calls input) (answers : Answers stays (timed_out it) input files response)
+    (asked : 0 < served → input ≡ [] → ⊥) (clock : Exchange) (asks : AsksClock clock) where
+
+  pub in_reply : Round served client (calls ++ (files ++ [ clock ]))
+  in_reply = talk_of {rest = response} (reply_begins it answers asked clock asks) refl
+
+  pub reply_ready : (after : Connection) → after.stays ≡ stays → after.served ≡ served
+      → after.descriptor ≡ client → after.sending ≡ true → after.count ≡ 0 → after.started ≡ seconds clock
+      → take after.asked after.input ≡ input → take after.size after.page ≡ response → Holds after (calls ++ (files ++ [ clock ]))
+  reply_ready after is_stays is_served is_client phase none_yet is_started is_request is_response =
+      reply_holds after is_stays is_served is_client phase none_yet is_started is_request is_response (reply_begins it answers asked clock asks)
+
+-- 読むものがそろったなら、何かは届いている
+pub something_came : {input : List ℕ} → IsReady input → input ≡ [] → ⊥
+something_came {input} ready none = elim (subst IsReady none ready) [
+  | inl never ↦ cc only never
+  | inr never ↦ omega only never
+]
+
+-- 別の変数に写しても、相手と、答えた数は変わらない
+pub same_client : {now before : Connection} → now ≡ before
+    → (now.descriptor ≡ before.descriptor) × (now.served ≡ before.served)
+same_client is = (ap (λ (it : Connection). it.descriptor) is, ap (λ (it : Connection). it.served) is)
+
+-- 受信を始めて時間切れになったとき、応答を送ってよいのは、最初のリクエストか、1 byte でも届いているとき
+pub may_ask : (it : Connection) → length it.input ≡ 4096 → it.count < 4096 → (it.served ≤ 0) ⊎ ¬ (it.count ≡ 0)
+    → 0 < it.served → take it.count it.input ≡ [] → ⊥
+may_ask it full few how later none = elim how [
+  | inl first ↦ omega only (first, later)
+  | inr some ↦ some (sym (length_take it.count it.input (omega only (full, few))) ∙ ap length none)
+]
+
+pub may_send : (it : Connection) → it.sending ≡ true → it.count ≡ 0 → it.size ≤ 66048 → (it.stays ≡ true → it.served < 99) → Sane it
+may_send it phase none_yet few room = (subst (λ sending. InRange sending it.count it.size) (sym phase) (omega only none_yet, few), room)

@@ -1,0 +1,53 @@
+-- request target から path を取り出す。**`%` の復号はここで 1 回だけ行い、判断はすべて復号した後の path で行う。**
+-- 判断のあとに復号すると、`%2e%2e%2f` が検査をすり抜けてから `../` に変わってしまう。
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.request.specs use before
+from native.Bool use eqb, leb
+from native.List use drop, length
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- 16 進の数字 1 つ。大文字でも小文字でもよい
+abbrev pub digit : ℕ → Option ℕ
+digit byte =
+    cond (leb 48 byte && leb byte 57) (some (byte - 48))
+      (cond (leb 65 byte && leb byte 70) (some (byte - 55))
+        (cond (leb 97 byte && leb byte 102) (some (byte - 87)) none))
+
+abbrev pub put : ℕ → Option (List ℕ) → Option (List ℕ)
+put byte (some rest) = some (byte ∷ rest)
+put _ none = none
+
+abbrev pub pair : Option ℕ → Option ℕ → Option (List ℕ) → Option (List ℕ)
+pair (some high) (some low) rest = put (high * 16 + low) rest
+pair _ _ _ = none
+
+-- `%`（37）の後ろには、16 進の数字がちょうど 2 つ要る。なければ全体が none
+abbrev mutual
+  pub decode : List ℕ → Option (List ℕ)
+  decode [] = some []
+  decode (byte ∷ rest) = cond (eqb byte 37) (escaped rest) (put byte (decode rest))
+
+  pub escaped : List ℕ → Option (List ℕ)
+  escaped (high ∷ low ∷ rest) = pair (digit high) (digit low) (decode rest)
+  escaped _ = none
+
+-- 長くても 101 文字（`/` と、100 文字の名前）。復号できないものと長すぎるものは空とみなす。空の path は、どのページでもない
+abbrev pub fitting : Option (List ℕ) → List ℕ
+fitting (some it) = cond (leb (length it) 101) it []
+fitting none = []
+
+abbrev pub decoded : List ℕ → List ℕ
+decoded path = fitting (decode path)
+
+-- `?`（63）より前を、復号したもの
+abbrev pub path_in : (target : List ℕ) → List ℕ
+path_in target = decoded (before 63 target)
+
+-- 先頭の `%xx` を読んだ結果
+abbrev pub Unescapes : List ℕ → Option ℕ → Type 0
+Unescapes rest (some byte) = (3 ≤ length rest) × (escaped (drop 1 rest) ≡ put byte (decode (drop 3 rest)))
+Unescapes rest none = escaped (drop 1 rest) ≡ none

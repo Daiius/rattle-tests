@@ -1,0 +1,58 @@
+-- システムコール 1 回ずつの形。`Serving` を書くための言葉で、ここだけでは何も約束していない。
+
+from Prim.Native.Nat use zero, ℕ, ◌%◌, ◌/◌
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use request
+from RattleIntegers.Integer use negsuc, pos
+from native.List use get_or, take
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- 1 回 1 回のシステムコール
+-- `call.request` は呼び出しの名前・引数・渡したバイト列、`call.result` は戻り値（負ならエラー）。
+
+abbrev pub Succeeded : Exchange → Type 0
+Succeeded call = call.result ≡ pos 0
+
+abbrev pub Failed : Exchange → Type 0
+Failed call = (error : ℕ) × (call.result ≡ negsuc error)
+
+-- 待ち受ける場所は 127.0.0.1:18081 に固定。外からは届かない。
+abbrev pub address : List ℕ
+address = [ 2, 0, 18081 / 256, 18081 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+-- read と write 1 回ごとの timeout は 5 秒。
+abbrev pub five_seconds : List ℕ
+five_seconds = [ 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+-- socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)
+abbrev pub Opens : Exchange → Type 0
+Opens call = call.request ≡ request "socket" [ 2, 0x80001, 0 ] []
+
+-- SO_REUSEADDR を 1 にする
+abbrev pub Reuses : (listener : ℕ) → Exchange → Type 0
+Reuses listener call =
+    call.request ≡ request "setsockopt_reuseaddr" [ listener, 1, 2, 1, 4 ] [ [ 1, 0, 0, 0 ] ]
+
+abbrev pub Binds : (listener : ℕ) → Exchange → Type 0
+Binds listener call = call.request ≡ request "bind" [ listener, 1, 16 ] [ address ]
+
+abbrev pub Listens : (listener : ℕ) → Exchange → Type 0
+Listens listener call = call.request ≡ request "listen" [ listener, 16 ] []
+
+-- 相手のアドレスは受け取らない。SOCK_CLOEXEC を付ける。
+abbrev pub Accepts : (listener : ℕ) → Exchange → Type 0
+Accepts listener call = call.request ≡ request "accept4_no_address" [ listener, 0, 0, 0x80000 ] []
+
+-- SO_RCVTIMEO と SO_SNDTIMEO
+abbrev pub LimitsReceiving : (client : ℕ) → Exchange → Type 0
+LimitsReceiving client call =
+    call.request ≡ request "setsockopt_rcvtimeo" [ client, 1, 20, 1, 16 ] [ five_seconds ]
+
+abbrev pub LimitsSending : (client : ℕ) → Exchange → Type 0
+LimitsSending client call =
+    call.request ≡ request "setsockopt_sndtimeo" [ client, 1, 21, 1, 16 ] [ five_seconds ]
+
+abbrev pub Closes : (client : ℕ) → Exchange → Type 0
+Closes client call = call.request ≡ request "close" [ client ] []
