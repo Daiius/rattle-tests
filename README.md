@@ -1,7 +1,7 @@
 # rattle-tests
 
-[Rattle](../rattle)（契約と証明を書ける Rust 風の言語）で、小さなプログラムを作って試す場所。
-コンパイラは `../rattle/rattle/build/rattle`（コミット 3237c1496 を手元でビルドしたもの）を使う。
+[Rattle](https://github.com/anthropics/rattle)（契約と証明を書ける Rust 風の言語）で、小さなプログラムを作って試す場所。
+隣の `../rattle` に clone し、手元でビルドしたコンパイラ（`../rattle/rattle/build/rattle`、commit 3237c1496）を使う。
 
 | コマンド | すること |
 |---|---|
