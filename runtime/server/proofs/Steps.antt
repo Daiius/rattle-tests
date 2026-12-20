@@ -33,20 +33,20 @@ SoFar allows descriptor at old new before now = (more : List Exchange) × (befor
 
 abbrev pub none_yet : {allows : Allows} {descriptor : ℕ} {at : Time} (seat : Seat) (now : List Exchange) → SoFar allows descriptor at seat seat now now
 none_yet {allows} {descriptor} seat now =
-    ([], append-nil now, λ calls so_far. subst (λ it. Talks allows descriptor it (settled seat.talk) seat.wait) (sym (append-nil calls)) so_far)
+    ([], append-nil now, λ opened calls so_far. subst (λ it. Talks allows descriptor opened it (settled seat.talk) seat.wait) (sym (append-nil calls)) so_far)
 
 abbrev pub adds_up : {allows : Allows} {descriptor : ℕ} {at : Time} {a b c : Seat} {x y z : List Exchange} (so_far : SoFar allows descriptor at a b x y) (more : List Exchange)
     → y ++ more ≡ z → Continues allows descriptor at b c more → SoFar allows descriptor at a c x z
 adds_up {allows} {descriptor} {at} {a} {b} {c} (first, next, how) more next' how' =
-    (first ++ more, joins first more next next', λ calls so_far.
-      subst (λ it. Talks allows descriptor it (settled c.talk) c.wait) (onto calls at first more) (how' (calls ++ stamped at first) (how calls so_far)))
+    (first ++ more, joins first more next next', λ opened calls so_far.
+      subst (λ it. Talks allows descriptor opened it (settled c.talk) c.wait) (onto calls at first more) (how' opened (calls ++ stamped at first) (how opened calls so_far)))
 
 pub on_the_way : {allows : Allows} {descriptor : ℕ} {at : Time} {a b : Seat} {x y z : List Exchange} → SoFar allows descriptor at a b x y
     → Continuing allows descriptor at b y z → Continuing allows descriptor at a x z
 on_the_way {allows} {descriptor} {at} (first, next, how) (more, next', how') =
-    (first ++ more, joins first more next next', λ calls so_far.
-      let (talk, wait, it) = how' (calls ++ stamped at first) (how calls so_far) in
-      (talk, wait, subst (λ calls. Talks allows descriptor calls talk wait) (onto calls at first more) it))
+    (first ++ more, joins first more next next', λ opened calls so_far.
+      let (talk, wait, it) = how' opened (calls ++ stamped at first) (how opened calls so_far) in
+      (talk, wait, subst (λ calls. Talks allows descriptor opened calls talk wait) (onto calls at first more) it))
 
 pub blocked_after : (first more : List Exchange) → EndsBlocked more → EndsBlocked (first ++ more)
 blocked_after first more (earlier, last, is, blocked) =
@@ -58,26 +58,26 @@ mod _ {rule : Rules} {listener epoll number client : ℕ} {at : Time} where
 
   -- 記録を伸ばす
   grows : {old new : Talk} {wait next : Wait} {whole : List Timed} (more : List Exchange) → Visit rule listener epoll number client old wait whole
-      → ((calls : List Timed) → Talks rule.allows client calls old wait → Talks rule.allows client (calls ++ stamped at more) new next)
+      → ((opened : Time) (calls : List Timed) → Talks rule.allows client opened calls old wait → Talks rule.allows client opened (calls ++ stamped at more) new next)
       → Visit rule listener epoll number client new next (whole ++ stamped at more)
   grows more it how = record {
     at = it.at; accept = it.accept; adding = it.adding; talks = it.talks ++ stamped at more; in_order = ap (◌++ stamped at more) it.in_order;
-    accepts = it.accepts; is_client = it.is_client; adds = it.adds; is_added = it.is_added; follows = how it.talks it.follows;
+    accepts = it.accepts; is_client = it.is_client; adds = it.adds; is_added = it.is_added; follows = how it.at it.talks it.follows;
   }
 
   pub opened : (accept adding : Exchange) → Accepts listener accept → accept.result ≡ pos client → WatchesClient epoll number client adding
-      → Succeeded adding → Visit rule listener epoll number client at_first free (stamped at [ accept, adding ])
+      → Succeeded adding → Visit rule listener epoll number client (at_first at) free (stamped at [ accept, adding ])
   opened accept adding accepts is_client adds is_added = record {
     at = at; accept = accept; adding = adding; talks = []; in_order = refl; accepts = accepts; is_client = is_client; adds = adds; is_added = is_added;
     follows = begins;
   }
 
   pub talks_on : {old : Seat} {more : List Exchange} {whole : List Timed}
-      → ((calls : List Timed) → Talks rule.allows client calls (settled old.talk) old.wait
-          → (talk : Talk) × (wait : Wait) × Talks rule.allows client (calls ++ stamped at more) talk wait)
+      → ((opened : Time) (calls : List Timed) → Talks rule.allows client opened calls (settled old.talk) old.wait
+          → (talk : Talk) × (wait : Wait) × Talks rule.allows client opened (calls ++ stamped at more) talk wait)
       → Visit rule listener epoll number client (settled old.talk) old.wait whole → Underway rule listener epoll number (whole ++ stamped at more)
   talks_on {more = more} {whole = whole} how it =
-      let (talk, wait, follows) = how it.talks it.follows in
+      let (talk, wait, follows) = how it.at it.talks it.follows in
       talking client talk wait (whole ++ stamped at more) (record {
         at = it.at; accept = it.accept; adding = it.adding; talks = it.talks ++ stamped at more; in_order = ap (◌++ stamped at more) it.in_order;
         accepts = it.accepts; is_client = it.is_client; adds = it.adds; is_added = it.is_added; follows = follows;

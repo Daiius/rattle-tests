@@ -11,10 +11,10 @@ unsafe impl Algebra for Agree {
 /// 一方の持ち分。値は `specs.talk_of` で読む。
 pub type Share = Element<Agree>;
 
-/// 新しい履歴を、2 つの持ち分に分けて作る。
-pub fn pair() -> (Share, Share)
+/// 時刻 `opened` に受け付けた接続の新しい履歴を、2 つの持ち分に分けて作る。
+pub fn pair(opened: Option<u64>) -> (Share, Share)
     ensures names { result.0.name ≡ result.1.name }
-    ensures talks { (specs.talk_of result.0 ≡ specs.at_first) × (specs.talk_of result.1 ≡ specs.at_first) }
+    ensures talks { (specs.talk_of result.0 ≡ specs.at_first opened) × (specs.talk_of result.1 ≡ specs.at_first opened) }
 {
     Share::new().split()
 }

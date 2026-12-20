@@ -1,15 +1,13 @@
--- 時刻の扱い。時計は秒単位で、読めなかったときは `none`。
+-- 時刻の扱い。
 from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.driver.specs.History use Order, is_reading, is_total, limit_of
+pub from Rattle.driver.specs.History use Time
 from Rattle.std.specs.System.Io use Exchange
 from RattleGenerated.Prelude use ⊤
 from native.Bool use ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
-
-abbrev pub Time : Type 0
-Time = Option ℕ
 
 -- 待ち始めてから `limit` 秒を**超えた**か。秒未満は切り捨てた時刻なので、「超えた」とすれば、`limit` 秒より短く打ち切ることはない。
 -- 時計が読めなかったときも、時間切れとして扱う。
@@ -23,7 +21,7 @@ both_same false it = cond it false true
 
 -- 待っているもの。`since` は、待つ長さを計り始めた時刻
 --   free  まだ何もしていない
---   ran   待っていない。最後に終わったのが読む処理か（`was_reading`）と、その計り始め
+--   ran   待っていない。最後に終わったのが読む処理か（`was_reading`）と、続く `Total` が引き継ぐ計り始め
 pub data Wait : Type 0 where
   free : Wait
   ran : (was_reading : Bool) (since : Time) → Wait
@@ -38,6 +36,10 @@ abbrev pub first : Wait → Order → (now : Time) → Time
 first free _ now = now
 first (ran was_reading since) order now = cond (is_total order && both_same was_reading (is_reading order)) since now
 first (waiting _ since) _ _ = since
+
+-- 処理が終わったあと、続く `Total` が引き継ぐ計り始め。**`Each` なら、終わった時刻から計り直す。**
+abbrev pub carried : Order → (since now : Time) → Time
+carried order since now = cond (is_total order) since now
 
 abbrev pub is_over : Wait → (now : Time) → Bool
 is_over (waiting order since) now = is_late (limit_of order) since now

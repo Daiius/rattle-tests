@@ -2,7 +2,7 @@
 -- `half` どうしは値が同じときしか両立しないので、2 つを突き合わせれば一致が分かる。
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
-from Rattle.driver.specs.History use Order, Talk, nothing, on_file, reading, writing
+from Rattle.driver.specs.History use Order, Talk, Time, nothing, on_file, reading, writing
 from Rattle.driver.specs.Files use Fetched, FileStep, Opened, Progress, closing, ended, failed, going, loading, opening
 from Rattle.driver.types use Each, Limit, Total
 from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
@@ -113,16 +113,26 @@ abbrev pub held_in : Model → Option Opened
 held_in (number _) = none
 held_in (pair file got) = some (record { file = number_of file; got = fetched_in got })
 
+abbrev pub time_model : Time → Model
+time_model none = number zero
+time_model (some it) = pair nil (number it)
+
+abbrev pub time_in : Model → Time
+time_in (number _) = none
+time_in (pair _ it) = some (number_of it)
+
 abbrev pub talk_model : Talk → Model
-talk_model it = pair (pair (order_model it.pending) (pair (bit_model it.stopped) (pair (bit_model it.late) (bit_model it.wrote)))) (pair (pair (bytes_model it.received) (bytes_model it.sent)) (pair (files_model it.files) (held_model it.held)))
+talk_model it = pair (pair (order_model it.pending) (pair (bit_model it.stopped) (pair (bit_model it.late) (bit_model it.wrote)))) (pair (pair (bytes_model it.received) (bytes_model it.sent)) (pair (pair (files_model it.files) (held_model it.held)) (pair (time_model it.opened) (time_model it.heard))))
 
 abbrev pub talk_in : Model → Talk
 talk_in m = record {
   pending = order_in (left_of (left_of m));
   received = bytes_in (left_of (left_of (right_of m)));
   sent = bytes_in (right_of (left_of (right_of m)));
-  files = files_in (left_of (right_of (right_of m)));
-  held = held_in (right_of (right_of (right_of m)));
+  files = files_in (left_of (left_of (right_of (right_of m))));
+  held = held_in (right_of (left_of (right_of (right_of m))));
+  opened = time_in (left_of (right_of (right_of (right_of m))));
+  heard = time_in (right_of (right_of (right_of (right_of m))));
   stopped = bit_in (left_of (right_of (left_of m)));
   late = bit_in (left_of (right_of (right_of (left_of m))));
   wrote = bit_in (right_of (right_of (right_of (left_of m))));

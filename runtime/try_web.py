@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""web server を起動して、外から確かめる（約 25 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/web/web"""
+"""web server を起動して、外から確かめる（約 35 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/web/web
+
+接続の長さの上限は 1 時間なので、ここでは試さない。仕様とコードの両方を短くした版を作れば、`--lifetime 秒` で試せる。"""
 import os, pathlib, socket, statistics, subprocess, sys, tempfile, threading, time
 
 PORT = 18084
@@ -138,18 +140,39 @@ def many():
     check(len(out) == 30 and all(out), "30 本同時に 50 回ずつ。応答は混ざらない")
 
 
-def speed(path, count):
+def counted():
+    it, got = connect(), []
+    for _ in range(1000):
+        got.append(ask(it, GET))
+    check(all(one.startswith(b"HTTP/1.1 200") and b"Connection: close" not in one for one in got[:999]), "999 個目までは、接続を続けると伝える")
+    check(got[999].startswith(b"HTTP/1.1 200") and b"Connection: close" in got[999] and until_closed(it) == b"", "1000 個目の応答で、閉じると伝えて閉じる")
+
+
+def aged(seconds):
     it = connect()
+    start, count = time.time(), 0
+    while b"Connection: close" not in (last := ask(it, GET)):
+        count += 1
+        time.sleep(0.2)
+    spent = time.time() - start
+    check(seconds <= spent < seconds + 2.5 and last.startswith(b"HTTP/1.1 200") and until_closed(it) == b"", f"{seconds} 秒の上限で、{spent:.1f} 秒後（{count + 1} 個目）の応答で閉じる")
+
+
+def speed(path, count):
     times = []
-    for _ in range(count):
+    for i in range(count):
+        # 1 本の接続で応答するのは 1000 個まで
+        if i % 900 == 0:
+            it = connect()
         start = time.perf_counter()
         get(it, path)
         times.append(time.perf_counter() - start)
     print(f"   {path.decode()} 1 往復: 中央値 {statistics.median(times) * 1e6:.1f} μs、99% は {sorted(times)[count * 99 // 100] * 1e6:.0f} μs 以下")
 
 
-def drip(it, text, out, name):
+def drip(it, text, out, name, wait=0):
     """1 秒に 1 byte ずつ送る。閉じられるまでの秒数と、届いたものを残す"""
+    time.sleep(wait)
     start, got = time.time(), b""
     it.settimeout(1)
     for byte in text:
@@ -170,7 +193,7 @@ def late():
     # 少しずつ送り続ける相手。1 回ごとに計り直していると、いつまでも切れない
     dripped, again = {}, connect()
     ask(again, GET)
-    slow = [threading.Thread(target=drip, args=(it, GET[:20], dripped, name)) for name, it in [("最初から", connect()), ("1 回応答したあと", again)]]
+    slow = [threading.Thread(target=drip, args=(it, GET[:20], dripped, name, wait)) for name, it, wait in [("最初から", connect(), 0), ("1 回応答したあと", again, 0), ("8 秒黙ってから", connect(), 8)]]
     [t.start() for t in slow]
     start = time.time()
     kinds = {"何も送らない": b"", "途中まで送る": GET[:20], "1 回応答したあと黙る": GET}
@@ -185,7 +208,7 @@ def late():
     check(got["途中まで送る"].startswith(b"HTTP/1.1 408"), "途中まで送って止まった接続には 408")
     [t.join() for t in slow]
     for name, (spent, got) in dripped.items():
-        check(9.5 < spent < 13.5 and got.startswith(b"HTTP/1.1 408"), f"{name}、1 秒に 1 byte ずつ送り続けても、{spent:.1f} 秒で切る: {got[:20]!r}")
+        check(9.5 < spent < 13.5 and got.startswith(b"HTTP/1.1 408"), f"{name}、1 秒に 1 byte ずつ送り続けても、送り始めてから {spent:.1f} 秒で切る: {got[:20]!r}")
     check(ask(connect(), GET).startswith(b"HTTP/1.1 200"), "そのあとも応答する")
 
 
@@ -195,7 +218,11 @@ def main():
     server = subprocess.Popen([pathlib.Path(sys.argv[1]).resolve()], cwd=top.name)
     try:
         time.sleep(0.3)
+        if sys.argv[2:3] == ["--lifetime"]:
+            aged(int(sys.argv[3]))
+            sys.exit(failed)
         basics()
+        counted()
         before = len(os.listdir(f"/proc/{server.pid}/fd"))
         served(files, server)
         many()

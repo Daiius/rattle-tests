@@ -2,9 +2,10 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use IsAlgebra, IsValid, MaySplit, composed, invalid
 from Rattle.driver.specs.History use Order, Talk, nothing, on_file, reading, writing
+from Rattle.driver.specs.Timing use Time
 from Rattle.driver.specs.Files use Fetched, FileStep, Opened, Progress, closing, ended, failed, going, loading, opening
 from Rattle.driver.specs.Sharing use
-    bit_in, bit_model, bytes_in, bytes_model, compose, composition, fetched_in, fetched_model, files_in, files_model, half, held_in, held_model, limit_in, limit_model, order_in, order_model, progress_in, progress_model, same, step_in, step_model, talk_in, talk_model, whole
+    bit_in, bit_model, bytes_in, bytes_model, compose, composition, fetched_in, fetched_model, files_in, files_model, half, held_in, held_model, limit_in, limit_model, order_in, order_model, progress_in, progress_model, same, step_in, step_model, talk_in, talk_model, time_in, time_model, whole
 from Rattle.driver.types use Each, Limit, Total
 from RattleOwnership.Model use Model, number, pair, right_of
 from native.Bool use eqb
@@ -147,6 +148,10 @@ order_back (on_file step) = ap on_file (step_back step)
 order_back (reading limit) = ap reading (limit_back limit)
 order_back (writing bytes limit) = λ i. writing (bytes_back bytes i) (limit_back limit i)
 
+time_back : (it : Time) → time_in (time_model it) ≡ it
+time_back none = refl
+time_back (some _) = refl
+
 bit_back : (it : Bool) → bit_in (bit_model it) ≡ it
 bit_back true = refl
 bit_back false = refl
@@ -161,4 +166,6 @@ talk_back it i = record {
   wrote = bit_back it.wrote i;
   files = files_back it.files i;
   held = held_back it.held i;
+  opened = time_back it.opened i;
+  heard = time_back it.heard i;
 }

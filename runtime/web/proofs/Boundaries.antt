@@ -184,9 +184,9 @@ serves_one last used response (cons request rest used1 files response1 sent it m
     transport (λ i. Serves (request ∷ (rest ++ [ last ])) (sym (append_assoc used1 files used) i) (sym (append_assoc response1 sent response) i))
       (cons request (rest ++ [ last ]) used1 (files ++ used) response1 (sent ++ response) it (serves_one last used response more is))
 
-pub listed : {received sent : List ℕ} {files : List Fetched} → Dialogue received sent files → Listed received sent files
+pub listed : {served : ℕ} {received sent : List ℕ} {files : List Fetched} → Dialogue served received sent files → Listed received sent files
 listed fresh = record { requests = []; are_whole = nil; received_is = refl; serves = nil }
-listed (replied _ _ _ input used response before is answers) =
+listed (replied _ _ _ _ input used response before is answers) =
     let it = listed before in
     let (are_whole, received) = and_one it.requests input it.are_whole is in
     record {
@@ -226,13 +226,15 @@ no_more shorter longer left left2 waiting it = go it.more it.are_whole it.contin
 -- **次を読むときには、それまでに送ったものは、届いた byte 列と、開いた file の中身だけで 1 つに決まっている。** 届き方（どこで途切れたか、何回に分かれたか）にはよらない。
 pub one_way : (talk talk2 : Talk) (limit limit2 : Limit) → WebRule talk (reading limit) → WebRule talk2 (reading limit2)
     → talk.received ≡ talk2.received → talk.files ≡ talk2.files → talk.sent ≡ talk2.sent
-one_way talk talk2 _ _ (_, past, input, received, before, waiting, _, _, _) (_, past2, input2, received2, before2, waiting2, _, _, _) same files =
-    let it = listed before in
-    let it2 = listed before2 in
-    let all = ap (◌++ input) it.received_is ∙ received ∙ same ∙ sym received2 ∙ ap (◌++ input2) (sym it2.received_is) in
+one_way talk talk2 _ _ may may2 same files =
+    let input = may.input in
+    let input2 = may2.input in
+    let it = listed may.before in
+    let it2 = listed may2.before in
+    let all = ap (◌++ input) it.received_is ∙ may.received ∙ same ∙ sym may2.received ∙ ap (◌++ input2) (sym it2.received_is) in
     let requests : it.requests ≡ it2.requests = elim (same_boundaries it.requests it2.requests input input2 it.are_whole it2.are_whole all) [
-      inl longer ↦ no_more it.requests it2.requests input input2 waiting longer
-      | inr shorter ↦ sym (no_more it2.requests it.requests input2 input waiting2 shorter) ] in
+      inl longer ↦ no_more it.requests it2.requests input input2 may.unready longer
+      | inr shorter ↦ sym (no_more it2.requests it.requests input2 input may2.unready shorter) ] in
     same_sent (subst (λ requests. Serves requests talk.files talk.sent) requests it.serves) it2.serves files
 
 -- ---- 例: 本文が、別のリクエストに見えるもの

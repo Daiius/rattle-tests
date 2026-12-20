@@ -5,7 +5,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from Prim.Native.String use String
 from Rattle.driver.specs use
-    Fetched, Holding, IsFor, Opened, Order, Outcome, Talk, Talks, Timed, Wait, begins, closing, expires, gives, handles, loading, moves, nothing, on_file, opening,
+    Fetched, Holding, IsFor, Opened, Order, Outcome, Talk, Talks, Time, Timed, Wait, begins, closing, expires, gives, handles, loading, moves, nothing, on_file, opening,
     outcome_of, reading, shelved, waits, writing
 from Rattle.files.specs use is_file_name, path_of
 from Rattle.std.specs.System.Io use Exchange, bytes_read
@@ -75,7 +75,7 @@ after_close : (file : ℕ) (it : Outcome) (files : List Fetched) (held : Option 
 after_close _ _ _ none never = absurd never
 after_close _ _ _ (some _) _ = refl
 
-pub balanced : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait
+pub balanced : {client : ℕ} {opened : Time} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client opened calls talk wait
     → total opens_one calls ≡ total closes_one calls + how_many talk.held
 balanced begins = refl
 balanced (waits calls _ _ order now call so_far _ _ is _ _) =
@@ -104,6 +104,6 @@ balanced (handles calls talk _ (closing file) now call so_far _ _ holding does) 
       opens_if call (ap (λ it. it.name) does), closes_if call (ap (λ it. it.name) does),
       after_close file (outcome_of call) talk.files talk.held holding)
 
-pub all_closed : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait → WebEnds talk
+pub all_closed : {client : ℕ} {opened : Time} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client opened calls talk wait → WebEnds talk
     → total opens_one calls ≡ total closes_one calls
 all_closed so_far (is_closed, _) = omega only (balanced so_far, ap how_many is_closed)

@@ -33,7 +33,7 @@ pub const SIZE: usize = 512;
 /// 待つ長さの上限（秒）。
 #[derive(Clone, Copy)]
 pub enum Limit {
-    /// 読み書き 1 回ごとに計り直す
+    /// 読み書き 1 回ごとに計り直す。終わったときから、続く `Total` を計り始める
     Each(u64),
     /// 読む処理が続く間（または、書く処理が続く間）の全体。少しずつ進んでも、計り直さない
     Total(u64),
@@ -75,14 +75,16 @@ pub struct Answer {
     pub is_failed: bool,
     /// 開いた file の file descriptor
     pub file: u32,
+    /// 読み書きが終わった時刻（秒）。file の処理では使わない
+    pub at: Option<u64>,
 }
 
 impl Answer {
     /// 接続の読み書きの返事
-    const fn of(bytes: [u8; SIZE], count: usize, is_late: bool) -> Answer
-        ensures { result ≡ record { bytes = bytes; count = count; is_late = is_late; is_failed = false; file = 0 } }
+    const fn of(bytes: [u8; SIZE], count: usize, is_late: bool, at: Option<u64>) -> Answer
+        ensures { result ≡ record { bytes = bytes; count = count; is_late = is_late; is_failed = false; file = 0; at = at } }
     {
-        Answer { bytes, count, is_late, is_failed: false, file: 0 }
+        Answer { bytes, count, is_late, is_failed: false, file: 0, at }
     }
 }
 
@@ -135,7 +137,7 @@ pub struct Driver<R: Rule> {
     held: Option<Errand>,
     /// それを計り始めた時刻。まだ待っていなければ `None`。時計が読めなかったら `Some(None)`
     since: Option<Option<u64>>,
-    /// 最後に終わったのが読む処理だったかと、その計り始めの時刻
+    /// 最後に終わったのが読む処理だったかと、続く `Total` が引き継ぐ計り始めの時刻
     last: Option<(bool, Option<u64>)>,
     ghost name: { done.name ≡ mailbox.first.done.name },
     ghost holds: { specs.Holds R-Rule.allows held (specs.talk_of done) },
@@ -147,13 +149,13 @@ impl<R: Rule> Model for Driver<R> {
     ghost Driver = { λ mailbox done held since last. record { id = (mailbox.first.told.name, mailbox.first.done.name); talk = specs.talk_of done; wait = specs.wait_in held since last } };
 }
 
-/// 新しい接続のための 1 組を作る。
-pub fn open<R: Rule>() -> (Stream<R>, Driver<R>)
+/// 時刻 `opened` に受け付けた、新しい接続のための 1 組を作る。
+pub fn open<R: Rule>(opened: Option<u64>) -> (Stream<R>, Driver<R>)
     ensures id { result.0.id ≡ result.1.id }
-    ensures talks { (result.0.talk ≡ specs.at_first) × (result.1.talk ≡ specs.at_first) }
+    ensures talks { (result.0.talk ≡ specs.at_first opened) × (result.1.talk ≡ specs.at_first opened) }
     ensures wait { result.1.wait ≡ specs.free }
 {
-    let ((told, own_told), (done, own_done)) = (pair(), pair());
+    let ((told, own_told), (done, own_done)) = (pair(opened), pair(opened));
     let mailbox = Arc::new(KeyedMutex::new(Mailbox { phase: Phase::Idle, told, done, of: PhantomData }));
     (Stream { mailbox: mailbox.clone(), told: own_told }, Driver { mailbox, done: own_done, held: None, since: None, last: None })
 }
@@ -250,7 +252,7 @@ impl<R: Rule> Driver<R> {
         self.held.is_some()
     }
 
-    /// 引き受けた頼みごとの返事を置く。`last` は、最後に終わった読み書きと、その計り始め。
+    /// 引き受けた頼みごとの返事を置く。`last` は、最後に終わった読み書きと、続く `Total` が引き継ぐ計り始め。
     fn post(&mut self, answer: Answer, last: Option<(bool, Option<u64>)>)
         requires fits { specs.Fits self.old.talk.pending answer }
         ensures { self.new ≡ record { id = self.old.id; talk = specs.answered answer self.old.talk; wait = specs.last_of last } }
@@ -287,15 +289,15 @@ impl<R: Rule> Driver<R> {
             Some(since) => since,
             None => begin(self.last, errand, now),
         };
-        let Some(answer) = perform(descriptor, errand) else {
+        let Some(answer) = perform(descriptor, errand, now) else {
             if is_late(errand.limit, since, now) {
-                self.post(Answer::of([0; SIZE], 0, true), Some((is_read(errand.kind), since)));
+                self.post(Answer::of([0; SIZE], 0, true, now), Some((is_read(errand.kind), carry(errand.limit, since, now))));
                 return true;
             }
             self.since = Some(since);
             return false;
         };
-        self.post(answer, Some((is_read(errand.kind), since)));
+        self.post(answer, Some((is_read(errand.kind), carry(errand.limit, since, now))));
         true
     }
 
@@ -346,7 +348,17 @@ fn begin(last: Option<(bool, Option<u64>)>, errand: Errand, now: Option<u64>) ->
     }
 }
 
-/// 計り始めてから `limit` を超えたか。時計が読めなかったときも `true`。
+/// 読み書きが終わったあと、続く `Total` が引き継ぐ計り始めの時刻。
+fn carry(limit: Limit, since: Option<u64>, now: Option<u64>) -> Option<u64>
+    ensures { result ≡ specs.carried (specs.reading limit) since now }
+{
+    match limit {
+        Limit::Each(_) => now,
+        Limit::Total(_) => since,
+    }
+}
+
+/// 計り始めてから `limit` を超えたか。
 fn is_late(limit: Limit, since: Option<u64>, now: Option<u64>) -> bool
     ensures { result ≡ specs.is_late (specs.seconds_of limit) since now }
 {
@@ -354,6 +366,13 @@ fn is_late(limit: Limit, since: Option<u64>, now: Option<u64>) -> bool
         Limit::Each(limit) => limit,
         Limit::Total(limit) => limit,
     };
+    is_past(limit, since, now)
+}
+
+/// `since` から `limit` 秒を超えたか。時計が読めなかったときも `true`。
+pub fn is_past(limit: u64, since: Option<u64>, now: Option<u64>) -> bool
+    ensures { result ≡ specs.is_late limit since now }
+{
     let Some(since) = since else {
         return true;
     };
@@ -479,25 +498,25 @@ impl<R: Rule> Stream<R> {
     }
 }
 
-/// 頼みごとの system call を 1 回だけ行う。今はできないなら `None`。ほかの失敗は、0 bytes 進んだと答える。
-fn perform(descriptor: u32, errand: Errand) -> Option<Answer>
+/// 頼みごとの system call を、時刻 `now` に 1 回だけ行う。今はできないなら `None`。ほかの失敗は、0 bytes 進んだと答える。
+fn perform(descriptor: u32, errand: Errand, now: Option<u64>) -> Option<Answer>
     requires { specs.IsSane errand }
     requires on_stream { specs.is_on_file errand.kind ≡ false }
     ensures fits { (answer : _) → result ≡ Some answer → specs.Fits (specs.order_of errand) answer }
     always io { specs.Own (λ now. (call : _) × (io.old ++ [ call ] ≡ now) × specs.IsFor descriptor (specs.order_of errand) call) io.log }
-    ensures io { specs.Performs descriptor errand result io.old io.new }
+    ensures io { specs.Performs descriptor errand now result io.old io.new }
 {
     if is_read(errand.kind) {
         let mut bytes = [0; SIZE];
         return match io::read(descriptor, &mut bytes) {
-            Ok(count) => Some(Answer::of(bytes, count, false)),
-            Err(error) => if error.0 == 11 { None } else { Some(Answer::of(bytes, 0, false)) },
+            Ok(count) => Some(Answer::of(bytes, count, false, now)),
+            Err(error) => if error.0 == 11 { None } else { Some(Answer::of(bytes, 0, false, now)) },
         };
     }
     let (wanted, _rest) = errand.bytes.split_at(errand.size);
     match io::write(descriptor, wanted) {
-        Ok(count) => Some(Answer::of(errand.bytes, count, false)),
-        Err(error) => if error.0 == 11 { None } else { Some(Answer::of(errand.bytes, 0, false)) },
+        Ok(count) => Some(Answer::of(errand.bytes, count, false, now)),
+        Err(error) => if error.0 == 11 { None } else { Some(Answer::of(errand.bytes, 0, false, now)) },
     }
 }
 
@@ -518,20 +537,20 @@ fn handle(errand: Errand) -> Answer
         Kind::Open => {
             let answer = linux::openat2(AT_FDCWD, errand.bytes.split_at(errand.size).0, &HOW, 24);
             if answer < 0 {
-                return Answer { bytes, count: 0, is_late: false, is_failed: true, file: 0 };
+                return Answer { bytes, count: 0, is_late: false, is_failed: true, file: 0, at: None };
             }
-            Answer { bytes, count: 0, is_late: false, is_failed: false, file: answer as u32 }
+            Answer { bytes, count: 0, is_late: false, is_failed: false, file: answer as u32, at: None }
         }
         Kind::Load => {
             let answer = io::read(errand.file, bytes.split_at_mut(errand.size).0);
             match answer {
-                Ok(count) => Answer { bytes, count, is_late: false, is_failed: false, file: 0 },
-                Err(_) => Answer { bytes, count: 0, is_late: false, is_failed: true, file: 0 },
+                Ok(count) => Answer { bytes, count, is_late: false, is_failed: false, file: 0, at: None },
+                Err(_) => Answer { bytes, count: 0, is_late: false, is_failed: true, file: 0, at: None },
             }
         }
         _ => {
             unsafe { linux::close(errand.file) };
-            Answer { bytes, count: 0, is_late: false, is_failed: false, file: 0 }
+            Answer { bytes, count: 0, is_late: false, is_failed: false, file: 0, at: None }
         }
     }
 }

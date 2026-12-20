@@ -100,16 +100,16 @@ enum Arrival<R: Rule, F: Future<Output = Stream<R>>> {
 }
 
 /// 接続を 1 本受け付け、進められるところまで進める。
-fn welcome<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop, S: Fn(Stream<R>) -> F>(
+fn welcome<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop, S: Fn(Stream<R>, Option<u64>) -> F>(
     listener: u32,
     epoll: u32,
     number: u8,
     now: Option<u64>,
     begin: &S,
 ) -> Arrival<R, F>
-    requires begins { (stream : _) → stream.talk ≡ specs.at_first → S-Fn.pre begin.now stream }
+    requires begins { (stream : _) (opened : _) → stream.talk ≡ specs.at_first opened → S-Fn.pre begin.now (stream, opened) }
     requires finishes {
-        (stream : _) (future : F) → S-Fn.post begin.now stream future
+        (stream : _) (opened : _) (future : F) → S-Fn.post begin.now (stream, opened) future
         → F-Future.reaches future future Poll.Pending
         × ((last : F) (ended : _) → F-Future.reaches future last (Poll.Ready ended) → specs.Finishes R-Rule.ends stream.id ended)
     }
@@ -125,8 +125,8 @@ fn welcome<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop, S: Fn(Stream<R>
         unsafe { linux::close(descriptor) };
         return Arrival::One(None, false);
     }
-    let (stream, driver) = open();
-    let mut slot = Some(Running { descriptor, driver, future: Box::pin(begin(stream)) });
+    let (stream, driver) = open(now);
+    let mut slot = Some(Running { descriptor, driver, future: Box::pin(begin(stream, now)) });
     let is_paused = turn(&mut slot, true, now);
     Arrival::One(slot, is_paused)
 }
@@ -216,11 +216,11 @@ fn is_any(paused: &[bool; SLOTS]) -> bool
     false
 }
 
-/// `address`（`sockaddr_in` の 16 byte）で待ち受け、接続ごとに `begin` で会話を始める。準備に失敗したときだけ戻る。
-pub fn serve<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop, S: Fn(Stream<R>) -> F>(address: [u8; 16], begin: &S)
-    requires begins { (stream : _) → stream.talk ≡ specs.at_first → S-Fn.pre begin.now stream }
+/// `address`（`sockaddr_in` の 16 byte）で待ち受け、接続ごとに `begin` で会話を始める。`begin` には、受け付けた時刻も渡す。準備に失敗したときだけ戻る。
+pub fn serve<R: Rule + Drop, F: Future<Output = Stream<R>> + Drop, S: Fn(Stream<R>, Option<u64>) -> F>(address: [u8; 16], begin: &S)
+    requires begins { (stream : _) (opened : _) → stream.talk ≡ specs.at_first opened → S-Fn.pre begin.now (stream, opened) }
     requires finishes {
-        (stream : _) (future : F) → S-Fn.post begin.now stream future
+        (stream : _) (opened : _) (future : F) → S-Fn.post begin.now (stream, opened) future
         → F-Future.reaches future future Poll.Pending
         × ((last : F) (ended : _) → F-Future.reaches future last (Poll.Ready ended) → specs.Finishes R-Rule.ends stream.id ended)
     }

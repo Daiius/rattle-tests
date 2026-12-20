@@ -10,11 +10,17 @@
 use answers::pages::REQUEST_TIMEOUT;
 use answers::{file_response, is_ready, persists, respond, wanted};
 use files::{LARGEST, PAGE, append};
-use driver::{Limit, Rule, SIZE, Stream};
+use driver::{Limit, Rule, SIZE, Stream, is_past};
 use server::serve;
 
-/// 待つ長さの上限。リクエスト 1 つの受信全体で 10 秒、応答 1 つの送信全体で 10 秒。少しずつ進んでも、計り直さない
+/// 次のリクエストの最初の bytes を待つ長さの上限
+const IDLE: Limit = Limit::Each(10);
+/// 最初の bytes が届いてからの受信全体で 10 秒、応答 1 つの送信全体で 10 秒。少しずつ進んでも、計り直さない
 const LIMIT: Limit = Limit::Total(10);
+/// 1 本の接続で応答するリクエストの数の上限
+const MOST_REQUESTS: usize = 1000;
+/// 接続を受け付けてからこの秒数を超えたら、次のリクエストを待たない
+const LIFETIME: u64 = 3600;
 /// リクエストの大きさの上限
 const MOST: usize = 4096;
 /// 受け取ったものを置く場所の大きさ
@@ -35,8 +41,8 @@ impl Rule for Web {
 /// リクエストを受け取った結果。
 #[derive(Clone, Copy)]
 enum Received {
-    /// 応答できるだけ届いた。その大きさ
-    Whole(usize),
+    /// 応答できるだけ届いた。その大きさと、届き終わった時刻
+    Whole(usize, Option<u64>),
     /// 途中まで届いて、時間切れになった
     Late,
     /// 相手が閉じたか、失敗したか、何も届かないまま時間切れになった
@@ -44,17 +50,19 @@ enum Received {
 }
 
 /// リクエストに応答することを、どちらかがやめるまで繰り返す。
-async fn converse(mut stream: Stream<Web>) -> Stream<Web>
-    requires { stream.talk ≡ specs.at_first }
+async fn converse(mut stream: Stream<Web>, opened: Option<u64>) -> Stream<Web>
+    requires { stream.talk ≡ specs.at_first opened }
     ensures { specs.Finishes specs.WebEnds stream.id result }
 {
+    // 応答し終えたリクエストの数
+    let mut served = 0;
     loop {
         let mut input = [0; ROOM];
         let mut stays = false;
         let is_sent = match receive(&mut stream, &mut input).await {
-            Received::Whole(size) => {
+            Received::Whole(size, heard) => {
                 let request = input.split_at(size).0;
-                stays = persists(request);
+                stays = may_stay(request, served, opened, heard);
                 let mut place = [0; 101];
                 match wanted(request, &mut place) {
                     Some((name, with_body)) => send_file(&mut stream, stays, request, name, with_body).await,
@@ -67,29 +75,41 @@ async fn converse(mut stream: Stream<Web>) -> Stream<Web>
         if !is_sent || !stays {
             return stream;
         }
+        served += 1;
     }
+}
+
+/// 応答したあとも接続を続けてよいか。client が続けてよいと言っていて、数と時間の上限にも達していないとき。
+fn may_stay(request: &[u8], served: usize, opened: Option<u64>, heard: Option<u64>) -> bool
+    requires { served < specs.most_requests }
+    ensures { result ≡ true → specs.MayStay request.now served opened heard }
+{
+    persists(request) && served + 1 < MOST_REQUESTS && !is_past(LIFETIME, opened, heard)
 }
 
 /// リクエスト 1 つを、応答できるだけ届くまで受け取り、`place` の先頭に置く。
 async fn receive(stream: &mut Stream<Web>, place: &mut [u8]) -> Received
     requires idle { stream.old.talk.pending ≡ specs.nothing }
-    requires before { specs.Dialogue stream.old.talk.received stream.old.talk.sent stream.old.talk.files }
+    requires ready { specs.MayStart stream.old.talk }
     requires closed { stream.old.talk.held ≡ specs.none }
     requires room { length place.old ≡ specs.room }
     ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.sent ≡ stream.old.talk.sent) }
     ensures files { (stream.new.talk.files ≡ stream.old.talk.files) × (stream.new.talk.held ≡ specs.none) }
+    ensures opened { stream.new.talk.opened ≡ stream.old.talk.opened }
     ensures came { specs.Came result stream.old.talk stream.new.talk place.new }
 {
     let mut size = 0;
+    let mut heard = None;
     while size < MOST && !is_ready(place.split_at(size).0) {
-        let answer = stream.read(LIMIT).await;
+        let answer = stream.read(if size == 0 { IDLE } else { LIMIT }).await;
         if answer.count == 0 {
             return if answer.is_late && size > 0 { Received::Late } else { Received::Gone };
         }
         keep(place, size, answer.bytes.split_at(answer.count).0);
         size += answer.count;
+        heard = answer.at;
     }
-    Received::Whole(size)
+    Received::Whole(size, heard)
 }
 
 /// file を読み、応答を組み立てて送る。読み終えて閉じてから、送り始める。
@@ -99,7 +119,8 @@ async fn send_file(stream: &mut Stream<Web>, stays: bool, request: &[u8], name: 
     requires stays { stays ≡ true → specs.persists request.now ≡ true }
     requires closed { stream.old.talk.held ≡ specs.none }
     ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.received ≡ stream.old.talk.received) }
-    ensures sent { specs.SentFile result stays stream.new.talk }
+    ensures steady { specs.Steady result stream.old.talk stream.new.talk }
+    ensures sent { (it : specs.Asks stream.old.talk name.now) → it.input ≡ request.now → it.with_body ≡ with_body → specs.SentFile result stays it.served stream.new.talk }
 {
     let mut contents = Box::new([0; LARGEST]);
     let found = fetch(stream, name, &mut *contents).await;
@@ -117,6 +138,7 @@ async fn fetch(stream: &mut Stream<Web>, name: &[u8], contents: &mut [u8]) -> Op
     requires room { length contents.old ≡ specs.largest }
     ensures room { length contents.new ≡ specs.largest }
     ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) }
+    ensures steady { specs.Steady true stream.old.talk stream.new.talk }
     ensures read { specs.Read name.now result contents.new stream.old.talk stream.new.talk }
 {
     let mut path = [0; 128];
@@ -149,6 +171,7 @@ async fn send(stream: &mut Stream<Web>, response: &[u8]) -> bool
     requires closed { stream.old.talk.held ≡ specs.none }
     ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.received ≡ stream.old.talk.received) }
     ensures files { (stream.new.talk.files ≡ stream.old.talk.files) × (stream.new.talk.held ≡ specs.none) }
+    ensures steady { specs.Steady result stream.old.talk stream.new.talk }
     ensures sent { specs.Sent result stream.old.talk stream.new.talk response.now }
 {
     let mut start = 0;
@@ -177,5 +200,5 @@ fn keep(place: &mut [u8], size: usize, arrived: &[u8])
 fn main()
     always io { specs.Own specs.WebServing io.log }
 {
-    serve(ADDRESS, &|stream: Stream<Web>| converse(stream));
+    serve(ADDRESS, &|stream: Stream<Web>, opened: Option<u64>| converse(stream, opened));
 }

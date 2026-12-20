@@ -12,7 +12,7 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- **いつ見ても、その接続で書いた bytes は、読んだ bytes の先頭部分である。** 順番も中身も同じで、抜けも重複もない。
-pub in_order : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client calls talk wait
+pub in_order : {client : ℕ} {opened : Time} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client opened calls talk wait
     → (rest : List ℕ) × (talk.sent ++ rest ≡ talk.received)
 in_order begins = ([], refl)
 in_order (waits _ _ _ _ _ _ so_far _ _ _ _ _) = in_order so_far
@@ -61,7 +61,7 @@ afresh (reading _) _ (is, _) {was_reading} {since} {now} = ap (λ limit. first (
 afresh (writing bytes _) _ (is, _, _) {was_reading} {since} {now} = ap (λ limit. first (ran was_reading since) (writing bytes limit) now) is
 
 -- 待っている接続は、`since` からずっと待っている
-pub since_when : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client calls talk wait → Began wait calls
+pub since_when : {client : ℕ} {opened : Time} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client opened calls talk wait → Began wait calls
 since_when begins = tt
 since_when (handles _ _ _ _ _ _ _ _ never _ _) = absurd never
 since_when (waits calls _ free _ now call _ _ _ _ blocked _) = (calls, [], call, refl, blocked, tt)
@@ -83,7 +83,7 @@ limit_is (on_file _) _ never = absurd never
 limit_is (reading _) _ (is, _) = ap seconds_of is
 limit_is (writing _ _) _ (is, _, _) = ap seconds_of is
 
-pub timed_out : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client calls talk wait
+pub timed_out : {client : ℕ} {opened : Time} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client opened calls talk wait
     → (IsWaiting wait → ⊥) → talk.late ≡ true → TimedOut calls
 timed_out begins _ never = absurd (cc only never)
 timed_out (waits _ _ _ _ _ _ _ _ _ _ _ _) never _ = absurd (never tt)

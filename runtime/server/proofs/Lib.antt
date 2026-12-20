@@ -112,8 +112,8 @@ impl-Running-R-F-advance-loop-used-preserved generics known =
     ((start, subst (λ it. generics.F-Future.reaches start it Poll.Pending) future_is (subst (generics.F-Future.reaches start _) known.in-Pending.is polled),
         subst (λ id. (last : _) (stream : _) → generics.F-Future.reaches start last (Poll.Ready stream) → Finishes generics.R-Rule.ends id stream) (sym (taken.0 ∙ same)) promises),
       (adds_up {a = known.args.self.driver} {b = known.loop-used.driver} {c = known.borrow-take.new} so_far more next
-        (λ calls so_far. transport (λ i. Talks generics.R-Rule.allows known.args.self.descriptor (calls ++ stamped known.args.now more) (sym taken.1 i)
-            (sym taken.2 i)) (how calls so_far)),
+        (λ opened calls so_far. transport (λ i. Talks generics.R-Rule.allows known.args.self.descriptor opened (calls ++ stamped known.args.now more) (sym taken.1 i)
+            (sym taken.2 i)) (how opened calls so_far)),
         (let few : length (so_far.0 ++ more) ≤ known.loop-used.used + 1 = omega only (longer so_far.0 more, used, once) in
           let next_used : known.loop-used.used + 1 ≡ (known.loop-used.used + 1) % address_space known.target = grind known in
           subst (length (so_far.0 ++ more) ≤◌) next_used few)))
@@ -307,7 +307,7 @@ pub welcome-invariant_of-slot {𝓁} :
     ⦃the-Stream-read : Stream-read-Hidden {𝓁}⦄ → ⦃the-Stream-kept_invariants : Stream-kept_invariants-Hidden {𝓁}⦄
     → ⦃the-Driver-read : Driver-read-Hidden {𝓁}⦄ → ⦃the-Driver-kept_invariants : Driver-kept_invariants-Hidden {𝓁}⦄ → needs.welcome-invariant_of-slot-goal {𝓁}
 welcome-invariant_of-slot generics known =
-    let (fresh, promises) = known.requires.plain.finishes known.open-stream.result.0 known.begin.result known.begin.ensures.value in
+    let (fresh, promises) = known.requires.plain.finishes known.open-stream.result.0 known.args.now known.begin.result known.begin.ensures.value in
     record { reaches = (known.begin.result, subst (λ it. generics.F-Future.reaches known.begin.result it Poll.Pending) (sym known.pin.ensures.value) fresh,
       subst (λ id. (last : _) (stream : _) → generics.F-Future.reaches known.begin.result last (Poll.Ready stream) → Finishes generics.R-Rule.ends id stream)
         known.open-stream.ensures.id promises) }
@@ -360,7 +360,7 @@ welcome-turn-is_paused-always generics known =
     let both = joins [ accept.call ] [ add.call ] accept.is_next add.is_next in
     let visit = subst (λ talk. Visit (rule_of generics.R-Rule.allows generics.R-Rule.ends) known.args.listener known.args.epoll known.args.number known.descriptor.result talk known.open-stream.result.1.wait (stamped known.args.now [ accept.call, add.call ]))
             (ap settled (sym known.open-stream.ensures.talks.1))
-            (subst (λ wait. Visit (rule_of generics.R-Rule.allows generics.R-Rule.ends) known.args.listener known.args.epoll known.args.number known.descriptor.result at_first wait (stamped known.args.now [ accept.call, add.call ]))
+            (subst (λ wait. Visit (rule_of generics.R-Rule.allows generics.R-Rule.ends) known.args.listener known.args.epoll known.args.number known.descriptor.result (at_first known.args.now) wait (stamped known.args.now [ accept.call, add.call ]))
               (sym known.open-stream.ensures.wait)
               (opened {at = known.args.now} accept.call add.call accept.is_call.0 is_client add.is_call.0 (sym added.0 ∙ known.if-epoll_ctl_add-ne0.is))) in
     own_steps λ _ (more, next, how). ([ accept.call, add.call ] ++ more, joins [ accept.call, add.call ] more both next,
@@ -376,7 +376,7 @@ welcome-returns generics known =
     let both = joins [ accept.call ] [ add.call ] accept.is_next add.is_next in
     let visit = subst (λ talk. Visit (rule_of generics.R-Rule.allows generics.R-Rule.ends) known.args.listener known.args.epoll known.args.number known.descriptor.result talk known.open-stream.result.1.wait (stamped known.args.now [ accept.call, add.call ]))
             (ap settled (sym known.open-stream.ensures.talks.1))
-            (subst (λ wait. Visit (rule_of generics.R-Rule.allows generics.R-Rule.ends) known.args.listener known.args.epoll known.args.number known.descriptor.result at_first wait (stamped known.args.now [ accept.call, add.call ]))
+            (subst (λ wait. Visit (rule_of generics.R-Rule.allows generics.R-Rule.ends) known.args.listener known.args.epoll known.args.number known.descriptor.result (at_first known.args.now) wait (stamped known.args.now [ accept.call, add.call ]))
               (sym known.open-stream.ensures.wait)
               (opened {at = known.args.now} accept.call add.call accept.is_call.0 is_client add.is_call.0 (sym added.0 ∙ known.if-epoll_ctl_add-ne0.is))) in
     let (more, next, how) = known.turn-is_paused.ensures.io in

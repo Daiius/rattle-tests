@@ -72,9 +72,11 @@ after nothing _ talk = talk
 after (on_file step) it talk = settled (filed step (told_by it) talk)
 after (reading _) it talk = record {
   pending = nothing; received = talk.received ++ take it.count it.bytes; sent = talk.sent; stopped = eqb it.count 0; late = it.is_late; wrote = false; files = talk.files; held = talk.held;
+  opened = talk.opened; heard = it.at;
 }
 after (writing bytes _) it talk = record {
   pending = nothing; received = talk.received; sent = talk.sent ++ take it.count bytes; stopped = eqb it.count 0; late = it.is_late; wrote = true; files = talk.files; held = talk.held;
+  opened = talk.opened; heard = talk.heard;
 }
 
 abbrev pub answered : Answer → Talk → Talk

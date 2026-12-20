@@ -12,7 +12,7 @@ from Rattle.driver.specs.History use Allows, Order, Talk, filed, is_reading, lim
 from Rattle.driver.crate.proofs.Records use goes_on, handles_on, is_done, is_expired, is_handled, is_waiting, nothing_done, take_whole
 from Rattle.driver.specs.Calls use Blocked, Continues, Gave, Keeps
 from Rattle.driver.specs.Passing use End, Fits, Holds, IsApt, OnFile, OnlyStream, Seat, after, asking, is_on_file, last_of, order_as, order_of, reads_stream, settled, wait_in
-from Rattle.driver.specs.Timing use IsWaiting, Time, Wait, first, is_late, is_over, ran, waiting
+from Rattle.driver.specs.Timing use IsWaiting, Time, Wait, carried, first, is_late, is_over, ran, waiting
 from Rattle.driver.types use Answer, Close, Each, Errand, Kind, Limit, Load, Open, Read, Total, Write
 from Rattle.driver.specs.Files use
     AT_FDCWD, CanDo, Does, Fetched, Opened, Outcome, Shelf, Suits, closing, gives, how, loading, more_of, opening, outcome_of, shelved, worked
@@ -194,6 +194,19 @@ first_is {last = last} {errand = errand} now same is chosen why = elim why [
   | inr (was, it) ↦ it ∙ sym (ap (λ w. first w (order_of errand) now) (same ∙ (λ i. wait_in (is i) (was i) last)))
 ]
 
+carried_is : (errand : Errand) {since now : Time} → is_on_file errand.kind ≡ false
+    → carried (reading errand.limit) since now ≡ carried (order_of errand) since now
+carried_is errand {since} {now} = go errand.kind errand.limit
+  where
+    go : (kind : Kind) (limit : Limit) → is_on_file kind ≡ false
+        → carried (reading limit) since now ≡ carried (order_as kind (record errand { limit = limit })) since now
+    go Read _ _ = refl
+    go Write (Each _) _ = refl
+    go Write (Total _) _ = refl
+    go Open _ never = absurd (cc only never)
+    go Load _ never = absurd (cc only never)
+    go Close _ never = absurd (cc only never)
+
 kind_is : (errand : Errand) → is_on_file errand.kind ≡ false → reads_stream errand.kind ≡ is_reading (order_of errand)
 kind_is errand = go errand.kind
   where
@@ -356,7 +369,7 @@ impl-Driver-R-work-returns-then-is_late generics known =
     let (keeps, allowed, pending, apt) = accepted {allows = generics.R-Rule.allows} {since = known.fields_of-self.since} {last = known.fields_of-self.last} known.invariant_of-self.holds
             (ap (λ (it : Seat). it.talk) same) (ap (λ (it : Seat). it.wait) same) known.in-Some.is in
     let (call, next, is, gave) = known.perform-answer.ensures.io in
-    let blocked = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) it call) known.in-None-perform.is gave in
+    let blocked = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) known.args.now it call) known.in-None-perform.is gave in
     let stream = sym known.is_on_file.ensures.value ∙ known.if-is_on_file.is in
     let since = first_is {last = known.fields_of-self.last} known.args.now (ap (λ (it : Seat). it.wait) same) known.in-Some.is known.match-since.since (elim known.match-since.branch [
           | inl way ↦ inl (way.in-Some-since.field-0, way.in-Some-since.is, way.since-is)
@@ -364,12 +377,13 @@ impl-Driver-R-work-returns-then-is_late generics known =
         ]) in
     let decided = sym known.is_late.ensures.value ∙ known.if-is_late.is in
     let decided_so = ap (λ it. is_late (seconds_of known.in-Some.field-0.limit) it known.args.now) (sym since) ∙ decided in
-    let answer : Answer = record { bytes = replicate 512 0; count = 0; is_late = true; is_failed = false; file = 0 } in
+    let answer : Answer = record { bytes = replicate 512 0; count = 0; is_late = true; is_failed = false; file = 0; at = known.args.now } in
     let after_it = known.post-then-is_late.ensures.value ∙ (λ i. record { id = known.args.self.old.id; talk = after known.args.self.old.talk.pending (known.of.ensures.value i) known.args.self.old.talk;
-              wait = ran ((known.is_read.ensures.value ∙ kind_is known.in-Some.field-0 stream) i) (since i) }) in
+              wait = ran ((known.is_read.ensures.value ∙ kind_is known.in-Some.field-0 stream) i)
+                ((known.carry.ensures.value ∙ ap (λ it. carried (reading known.in-Some.field-0.limit) it known.args.now) since ∙ carried_is known.in-Some.field-0 stream) i) }) in
     record { plain = tt; io = ([ call ], next, ap (λ (it : Seat). it.id) after_it,
       subst (λ (it : Seat). Continues generics.R-Rule.allows known.args.descriptor known.args.now known.args.self.old it [ call ]) (sym after_it)
-        (is_expired {at = known.args.now} {old = known.args.self.old} keeps allowed is {id = known.args.self.old.id} answer refl refl pending blocked
+        (is_expired {at = known.args.now} {old = known.args.self.old} keeps allowed is {id = known.args.self.old.id} answer refl refl refl pending blocked
           (limit_is known.in-Some.field-0 stream ∙ decided_so)),
       (λ _. (ap (λ (it : Seat). it.talk.pending) after_it ∙ settles answer pending, λ is. subst (λ (it : Seat). IsWaiting it.wait) after_it is)), (λ is. absurd (cc only is)), omega) }
 
@@ -381,7 +395,7 @@ impl-Driver-R-work-returns-else-perform generics known =
     let (keeps, allowed, pending, apt) = accepted {allows = generics.R-Rule.allows} {since = known.fields_of-self.since} {last = known.fields_of-self.last} known.invariant_of-self.holds
             (ap (λ (it : Seat). it.talk) same) (ap (λ (it : Seat). it.wait) same) known.in-Some.is in
     let (call, next, is, gave) = known.perform-answer.ensures.io in
-    let blocked = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) it call) known.in-None-perform.is gave in
+    let blocked = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) known.args.now it call) known.in-None-perform.is gave in
     let stream = sym known.is_on_file.ensures.value ∙ known.if-is_on_file.is in
     let since = first_is {last = known.fields_of-self.last} known.args.now (ap (λ (it : Seat). it.wait) same) known.in-Some.is known.match-since.since (elim known.match-since.branch [
           | inl way ↦ inl (way.in-Some-since.field-0, way.in-Some-since.is, way.since-is)
@@ -407,14 +421,15 @@ impl-Driver-R-work-returns generics known =
             (ap (λ (it : Seat). it.talk) same) (ap (λ (it : Seat). it.wait) same) known.in-Some.is in
     let (call, next, is, gave) = known.perform-answer.ensures.io in
     let answer = known.in-Some-perform.field-0 in
-    let done = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) it call) known.in-Some-perform.is gave in
+    let done = subst (λ (it : Option Answer). Gave (order_of known.in-Some.field-0) known.args.now it call) known.in-Some-perform.is gave in
     let stream = sym known.is_on_file.ensures.value ∙ known.if-is_on_file.is in
     let since = first_is {last = known.fields_of-self.last} known.args.now (ap (λ (it : Seat). it.wait) same) known.in-Some.is known.match-since.since (elim known.match-since.branch [
           | inl way ↦ inl (way.in-Some-since.field-0, way.in-Some-since.is, way.since-is)
           | inr way ↦ inr (way.in-None-since.is, way.since-is ∙ way.begin-since.ensures.value)
         ]) in
     let after_it = known.post-2.ensures.value ∙ (λ i. record { id = known.args.self.old.id; talk = after known.args.self.old.talk.pending answer known.args.self.old.talk;
-              wait = ran ((known.is_read-2.ensures.value ∙ kind_is known.in-Some.field-0 stream) i) (since i) }) in
+              wait = ran ((known.is_read-2.ensures.value ∙ kind_is known.in-Some.field-0 stream) i)
+                ((known.carry-2.ensures.value ∙ ap (λ it. carried (reading known.in-Some.field-0.limit) it known.args.now) since ∙ carried_is known.in-Some.field-0 stream) i) }) in
     record { plain = tt; io = ([ call ], next, ap (λ (it : Seat). it.id) after_it,
       subst (λ (it : Seat). Continues generics.R-Rule.allows known.args.descriptor known.args.now known.args.self.old it [ call ]) (sym after_it)
         (is_done {at = known.args.now} {old = known.args.self.old} keeps allowed is {id = known.args.self.old.id} answer pending done),

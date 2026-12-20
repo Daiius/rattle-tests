@@ -9,8 +9,8 @@ from RattleOwnership.Model use right_of
 
 abbrev pub share-pair {𝓁} : given.share-pair-given {𝓁}
 share-pair = record {
-  new-ghosts = record { part = whole (talk_model at_first) };
-  split-ghosts = record { parts = λ _. (half (talk_model at_first), half (talk_model at_first)) };
+  new-ghosts = λ args. record { part = whole (talk_model (at_first args.opened)) };
+  split-ghosts = λ args. record { parts = λ _. (half (talk_model (at_first args.opened)), half (talk_model (at_first args.opened))) };
 }
 
 abbrev pub share-change {𝓁} : (ghosts : _) → given.share-change-given {𝓁} ghosts

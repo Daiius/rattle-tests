@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, is_reading, filed, limit_of, nothing, on_file, reading, writing
 from Rattle.driver.specs.Files use Does, FileStep, Suits, outcome_of
 from Rattle.driver.specs.Passing use OnFile, Seat, after, order_of, settled
-from Rattle.driver.specs.Timing use Time, Timed, Wait, IsWaiting, first, free, is_late, ran, stamped, waiting
+from Rattle.driver.specs.Timing use Time, Timed, Wait, IsWaiting, carried, first, free, is_late, ran, stamped, waiting
 from Rattle.driver.types use Answer, Errand
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
 pub from Rattle.std.specs.System.Io use Own
@@ -11,7 +11,7 @@ from RattleGenerated.Prelude use None, Option, Some, ⊤
 from RattleIntegers.Integer use negsuc
 from native.Bool use eqb
 from native.List use length, take
-from std.Bool use Bool, false, not, true
+from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -30,16 +30,16 @@ IsFor descriptor (writing bytes _) call =
 abbrev pub Blocked : Exchange → Type 0
 Blocked call = call.result ≡ negsuc 10
 
--- その system call が終わったあとの履歴
-abbrev pub grown : Order → Exchange → Talk → Talk
-grown nothing _ talk = talk
-grown (on_file step) call talk = filed step (outcome_of call) talk
-grown (reading _) call talk = record talk { received = talk.received ++ bytes_read call; stopped = eqb (count_of call) 0; late = false; wrote = false }
-grown (writing bytes _) call talk = record talk { sent = talk.sent ++ take (count_of call) bytes; stopped = eqb (count_of call) 0; late = false; wrote = true }
+-- 時刻 `now` に、その system call が終わったあとの履歴
+abbrev pub grown : Order → (now : Time) → Exchange → Talk → Talk
+grown nothing _ _ talk = talk
+grown (on_file step) _ call talk = filed step (outcome_of call) talk
+grown (reading _) now call talk = record talk { received = talk.received ++ bytes_read call; stopped = eqb (count_of call) 0; late = false; wrote = false; heard = now }
+grown (writing bytes _) _ call talk = record talk { sent = talk.sent ++ take (count_of call) bytes; stopped = eqb (count_of call) 0; late = false; wrote = true }
 
 -- 時間切れで打ち切ったあとの履歴。bytes は増えない
-abbrev pub given_up : Order → Talk → Talk
-given_up order talk = record talk { stopped = true; late = true; wrote = not (is_reading order) }
+abbrev pub given_up : Order → (now : Time) → Talk → Talk
+given_up order now talk = record talk { stopped = true; late = true; wrote = not (is_reading order); heard = cond (is_reading order) now talk.heard }
 
 -- 待っている間は、同じ処理をやり直す
 abbrev pub Keeps : Wait → Order → Type 0
@@ -47,56 +47,56 @@ Keeps (waiting before _) order = before ≡ order
 Keeps _ _ = ⊤
 
 -- **`calls` は、この接続で行った system call の全部と、その時刻。どの 1 回も、そのときの履歴で、規則が許した処理である。**
--- `talk` は、その結果の履歴（受け取った bytes と、送った bytes）。`wait` は、いま待っているもの。
-pub data Talks (allows : Allows) (descriptor : ℕ) : (calls : List Timed) → (talk : Talk) → (wait : Wait) → Type 0 where
-  begins : Talks allows descriptor [] at_first free
+-- `opened` は、接続を受け付けた時刻。`talk` は、その結果の履歴（受け取った bytes と、送った bytes）。`wait` は、いま待っているもの。
+pub data Talks (allows : Allows) (descriptor : ℕ) (opened : Time) : (calls : List Timed) → (talk : Talk) → (wait : Wait) → Type 0 where
+  begins : Talks allows descriptor opened [] (at_first opened) free
   -- 今はできなかった。**まだ時間切れではないので**、待つ。履歴は変わらない
   waits : (calls : List Timed) (talk : Talk) (wait : Wait) (order : Order) (now : Time) (call : Exchange)
-      → Talks allows descriptor calls talk wait
+      → Talks allows descriptor opened calls talk wait
       → Keeps wait order → allows talk order → IsFor descriptor order call → Blocked call
       → is_late (limit_of order) (first wait order now) now ≡ false
-      → Talks allows descriptor (calls ++ [ (now, call) ]) talk (waiting order (first wait order now))
+      → Talks allows descriptor opened (calls ++ [ (now, call) ]) talk (waiting order (first wait order now))
   -- 今もできなかった。**計り始めてから `limit` 秒を超えたので**、打ち切る
   expires : (calls : List Timed) (talk : Talk) (wait : Wait) (order : Order) (now : Time) (call : Exchange)
-      → Talks allows descriptor calls talk wait
+      → Talks allows descriptor opened calls talk wait
       → Keeps wait order → allows talk order → IsFor descriptor order call → Blocked call
       → is_late (limit_of order) (first wait order now) now ≡ true
-      → Talks allows descriptor (calls ++ [ (now, call) ]) (given_up order talk) (ran (is_reading order) (first wait order now))
+      → Talks allows descriptor opened (calls ++ [ (now, call) ]) (given_up order now talk) (ran (is_reading order) (carried order (first wait order now) now))
   moves : (calls : List Timed) (talk : Talk) (wait : Wait) (order : Order) (now : Time) (call : Exchange)
-      → Talks allows descriptor calls talk wait
+      → Talks allows descriptor opened calls talk wait
       → Keeps wait order → allows talk order → IsFor descriptor order call → (Blocked call → ⊥)
-      → Talks allows descriptor (calls ++ [ (now, call) ]) (grown order call talk) (ran (is_reading order) (first wait order now))
+      → Talks allows descriptor opened (calls ++ [ (now, call) ]) (grown order now call talk) (ran (is_reading order) (carried order (first wait order now) now))
   -- file の処理。待たずに終わるので、時間は計らない
   handles : (calls : List Timed) (talk : Talk) (wait : Wait) (step : FileStep) (now : Time) (call : Exchange)
-      → Talks allows descriptor calls talk wait
+      → Talks allows descriptor opened calls talk wait
       → (IsWaiting wait → ⊥) → allows talk (on_file step) → Suits talk.held step → Does step call
-      → Talks allows descriptor (calls ++ [ (now, call) ]) (filed step (outcome_of call) talk) wait
+      → Talks allows descriptor opened (calls ++ [ (now, call) ]) (filed step (outcome_of call) talk) wait
 
 -- 時刻 `at` に行った `more` は、それまでの記録がどんなものでも、その続きとして正しい
 abbrev pub Continues : Allows → (descriptor : ℕ) (at : Time) (old new : Seat) (more : List Exchange) → Type 0
 Continues allows descriptor at old new more =
-    (calls : List Timed) → Talks allows descriptor calls (settled old.talk) old.wait
-    → Talks allows descriptor (calls ++ stamped at more) (settled new.talk) new.wait
+    (opened : Time) (calls : List Timed) → Talks allows descriptor opened calls (settled old.talk) old.wait
+    → Talks allows descriptor opened (calls ++ stamped at more) (settled new.talk) new.wait
 
 -- 途中のどこでも、ここまでは正しい
 abbrev pub Continuing : Allows → (descriptor : ℕ) (at : Time) (old : Seat) (before now : List Exchange) → Type 0
 Continuing allows descriptor at old before now =
     (more : List Exchange) × (before ++ more ≡ now)
-    × ((calls : List Timed) → Talks allows descriptor calls (settled old.talk) old.wait
-      → (talk : Talk) × (wait : Wait) × Talks allows descriptor (calls ++ stamped at more) talk wait)
+    × ((opened : Time) (calls : List Timed) → Talks allows descriptor opened calls (settled old.talk) old.wait
+      → (talk : Talk) × (wait : Wait) × Talks allows descriptor opened (calls ++ stamped at more) talk wait)
 
 -- 最後の system call が EAGAIN だった
 abbrev pub EndsBlocked : List Exchange → Type 0
 EndsBlocked calls = (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Blocked last
 
 -- 返事と、その system call の結果が合っている。返事がないのは EAGAIN のとき
-abbrev pub Gave : Order → Option Answer → Exchange → Type 0
-Gave _ None call = Blocked call
-Gave order (Some it) call = (Blocked call → ⊥) × ((talk : Talk) → after order it talk ≡ settled (grown order call talk))
+abbrev pub Gave : Order → (now : Time) → Option Answer → Exchange → Type 0
+Gave _ _ None call = Blocked call
+Gave order now (Some it) call = (Blocked call → ⊥) × ((talk : Talk) → after order it talk ≡ settled (grown order now call talk))
 
-abbrev pub Performs : (descriptor : ℕ) → Errand → Option Answer → (before now : List Exchange) → Type 0
-Performs descriptor errand answer before now =
-    (call : Exchange) × (before ++ [ call ] ≡ now) × IsFor descriptor (order_of errand) call × Gave (order_of errand) answer call
+abbrev pub Performs : (descriptor : ℕ) → Errand → (at : Time) → Option Answer → (before now : List Exchange) → Type 0
+Performs descriptor errand at answer before now =
+    (call : Exchange) × (before ++ [ call ] ≡ now) × IsFor descriptor (order_of errand) call × Gave (order_of errand) at answer call
 
 -- file の処理の返事と、その system call の結果が合っている
 abbrev pub Handled : Errand → Answer → (before now : List Exchange) → Type 0

@@ -1,15 +1,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 use Rattle.web.crate.given as given
-from Prim.Native.Nat use zero, ◌≤◌
+from Prim.Native.Nat use zero, ◌<◌, ◌≤◌
 from Rattle.driver.contracts use impl-Stream-R-2-close_file-future-Hidden, impl-Stream-R-2-load-future-Hidden, impl-Stream-R-2-open_file-future-Hidden, impl-Stream-R-2-read-future-Hidden, impl-Stream-R-2-write-future-Hidden
 from Rattle.driver.specs use going, nothing
 from Rattle.files.specs use largest, path_of
 from Rattle.web.contracts use receive-future-Hidden, send-future-Hidden, send_file-future-Hidden
-from Rattle.web.specs.Talking use Dialogue
-from Rattle.web.specs.Steps use room
+from Rattle.web.specs.Talking use Dialogue, IsYoung, most_requests
+from Rattle.web.specs.Steps use Steady, room
 from native.List use length, take
-from std.Bool use true
+from std.Bool use false, true
 from std.List use ◌++◌
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -19,8 +19,9 @@ abbrev pub converse {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → given.converse-given {𝓁, _}
 converse = record {
   loop-stream = λ now.
-      (now.stream.talk.pending ≡ nothing) × (now.stream.id ≡ now.args.stream.id) × Dialogue now.stream.talk.received now.stream.talk.sent now.stream.talk.files
-      × (now.stream.talk.held ≡ none);
+      (now.stream.talk.pending ≡ nothing) × (now.stream.id ≡ now.args.stream.id) × Dialogue now.served now.stream.talk.received now.stream.talk.sent now.stream.talk.files
+      × (now.stream.talk.held ≡ none) × (now.stream.talk.opened ≡ now.args.opened) × (now.stream.talk.stopped ≡ false)
+      × (now.served < most_requests) × IsYoung now.served now.stream.talk;
 }
 
 -- 新しく届いたものは、`place` の先頭 `size` bytes
@@ -32,7 +33,10 @@ receive = record {
       × (now.stream.old.talk.received ≡ now.args.stream.old.talk.received ++ take now.size now.place.old)
       × (now.size ≤ room) × (length now.place.old ≡ room)
       × (now.stream.old.talk.wrote ≡ true → now.size ≡ zero)
-      × (now.stream.old.talk.files ≡ now.args.stream.old.talk.files) × (now.stream.old.talk.held ≡ none);
+      × (now.stream.old.talk.files ≡ now.args.stream.old.talk.files) × (now.stream.old.talk.held ≡ none)
+      × (now.stream.old.talk.opened ≡ now.args.stream.old.talk.opened) × (now.stream.old.talk.stopped ≡ false)
+      × (now.size ≡ zero → now.stream.old.talk.heard ≡ now.args.stream.old.talk.heard)
+      × (zero < now.size → now.stream.old.talk.heard ≡ now.heard);
 }
 
 -- 応答の先頭 `start` bytes を送った
@@ -44,7 +48,8 @@ send = record {
       × (now.stream.old.talk.sent ≡ now.args.stream.old.talk.sent ++ take now.start now.response.now)
       × (now.start ≤ length now.response.now)
       × (now.start ≡ zero → now.stream.old.talk.late ≡ now.args.stream.old.talk.late)
-      × (now.stream.old.talk.files ≡ now.args.stream.old.talk.files) × (now.stream.old.talk.held ≡ none);
+      × (now.stream.old.talk.files ≡ now.args.stream.old.talk.files) × (now.stream.old.talk.held ≡ none)
+      × Steady true now.args.stream.old.talk now.stream.old.talk;
 }
 
 -- 開いた file の先頭 `count` bytes を読んだ
@@ -57,5 +62,6 @@ fetch = record {
       × (now.stream.old.talk.late ≡ now.args.stream.old.talk.late) × (now.stream.old.talk.files ≡ now.args.stream.old.talk.files)
       × (now.stream.old.talk.held ≡ some (record {
           file = now.opened.file; got = record { path = path_of now.args.name.now; contents = take now.count now.contents.old; progress = going } }))
-      × (now.count ≤ largest) × (length now.contents.old ≡ largest);
+      × (now.count ≤ largest) × (length now.contents.old ≡ largest)
+      × Steady true now.args.stream.old.talk now.stream.old.talk;
 }

@@ -25,8 +25,8 @@ impl Rule for Echo {
 }
 
 /// 受け取ったものを返し続ける。相手が閉じるか、書けなくなるか、`LIMIT` 秒を超えて待たされたら終わる。
-async fn echo(mut stream: Stream<Echo>) -> Stream<Echo>
-    requires { stream.talk ≡ specs.at_first }
+async fn echo(mut stream: Stream<Echo>, opened: Option<u64>) -> Stream<Echo>
+    requires { stream.talk ≡ specs.at_first opened }
     ensures { specs.Finishes specs.EchoEnds stream.id result }
 {
     loop {
@@ -50,5 +50,5 @@ async fn echo(mut stream: Stream<Echo>) -> Stream<Echo>
 fn main()
     always io { specs.Own specs.EchoServing io.log }
 {
-    serve(ADDRESS, &|stream: Stream<Echo>| echo(stream));
+    serve(ADDRESS, &|stream: Stream<Echo>, opened: Option<u64>| echo(stream, opened));
 }

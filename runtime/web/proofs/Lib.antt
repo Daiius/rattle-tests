@@ -12,7 +12,7 @@ use Rattle.web.crate.needs as needs
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
 from Rattle.driver.contracts use impl-Stream-R-2-close_file-future-Hidden, impl-Stream-R-2-load-future-Hidden, impl-Stream-R-2-open_file-future-Hidden, impl-Stream-R-2-read-future-Hidden, impl-Stream-R-2-write-future-Hidden
-from Rattle.driver.specs use End, Fetched, Talk, after, closing, loading, nothing, on_file, opening
+from Rattle.driver.specs use End, Fetched, Talk, Time, after, closing, is_late, loading, nothing, on_file, opening
 from Rattle.files.specs use found_in, is_file_name, path_of, text
 from Rattle.std.specs.System.Linux use is_string
 from RattleGenerated.Prelude use None, Option, Some
@@ -20,8 +20,8 @@ from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.web.contracts use fetch-future-Hidden, receive-future-Hidden, send-future-Hidden, send_file-future-Hidden
 from Rattle.web.crate.proofs.Pieces use length_take_is, placed, split_length, take_all, take_more, take_take
 from Rattle.web.crate.proofs.Naming use is_a_path, is_allowed, short_name
-from Rattle.web.specs.Steps use Came, MayAnswer, Read, Sent, SentFile
-from Rattle.web.specs.Talking use Answers, Asks, Concluded, Dialogue, IsRead, Responds, WebEnds, fixed, found, fresh, from_file, may_be_late, replied, too_late, whole
+from Rattle.web.specs.Steps use Came, MayAnswer, Read, Sent, SentFile, Steady
+from Rattle.web.specs.Talking use Answers, Asks, Concluded, Dialogue, IsRead, IsYoung, Responds, WebEnds, fixed, found, fresh, from_file, lifetime, may_be_late, most_requests, read_limit, replied, time_limit, too_late, whole
 from Rattle.web.types use Gone, Late, Received, Whole
 from native.Bool use eqb
 from native.List use drop, length, take
@@ -35,74 +35,79 @@ from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
 -- そろったリクエストが指している file
 asks_for : {before after : Talk} {place name : List ℕ} {with_body : Bool} {result : Received} {size : ℕ}
-    → Dialogue before.received before.sent before.files → after.sent ≡ before.sent → after.files ≡ before.files
-    → Came result before after place → result ≡ Whole size → wanted (take size place) ≡ some (name, with_body)
-    → (it : Asks after name) × (it.input ≡ take size place) × (it.with_body ≡ with_body)
-asks_for {before} {after} {place} {with_body = with_body} {size = size} past sent files came is is_wanted =
-    let (_, received, ready) = subst (λ it. Came it before after place) is came in
+    {served : ℕ} {heard : Time} → Dialogue served before.received before.sent before.files → served < most_requests
+    → after.sent ≡ before.sent → after.files ≡ before.files
+    → Came result before after place → result ≡ Whole size heard → wanted (take size place) ≡ some (name, with_body)
+    → (it : Asks after name) × (it.input ≡ take size place) × (it.with_body ≡ with_body) × (it.served ≡ served)
+asks_for {before} {after} {place} {with_body = with_body} {size = size} {served = served} past few sent files came is is_wanted =
+    let (_, _, _, received, ready) = subst (λ it. Came it before after place) is came in
     (record {
         past = before.received; input = take size place; with_body = with_body; received = sym received; ready = ready; is_wanted = is_wanted;
-        before = transport (λ i. Dialogue before.received (sym sent i) (sym files i)) past;
-      }, refl, refl)
+        served = served; few = few;
+        before = transport (λ i. Dialogue served before.received (sym sent i) (sym files i)) past;
+      }, refl, refl, refl)
 
 -- file を使わない応答
 for_whole : {before after : Talk} {place : List ℕ} {result : Received} {size : ℕ}
-    → Dialogue before.received before.sent before.files → after.sent ≡ before.sent → after.files ≡ before.files
-    → Came result before after place → result ≡ Whole size → wanted (take size place) ≡ none
-    → (stays : Bool) (response : List ℕ) → stays ≡ persists (take size place) → response ≡ respond stays (take size place)
-    → (it : MayAnswer after response) × (it.stays ≡ stays)
-for_whole {before} {after} {place} {size = size} past sent files came is none_wanted stays response stays_is response_is =
-    let (_, received, ready) = subst (λ it. Came it before after place) is came in
+    {served : ℕ} {heard : Time} → Dialogue served before.received before.sent before.files → served < most_requests
+    → after.sent ≡ before.sent → after.files ≡ before.files
+    → Came result before after place → result ≡ Whole size heard → wanted (take size place) ≡ none
+    → (stays : Bool) (response : List ℕ) → (stays ≡ true → persists (take size place) ≡ true) → response ≡ respond stays (take size place)
+    → (it : MayAnswer after response) × (it.stays ≡ stays) × (it.served ≡ served)
+for_whole {before} {after} {place} {size = size} {served = served} past few sent files came is none_wanted stays response persisting response_is =
+    let (_, _, _, received, ready) = subst (λ it. Came it before after place) is came in
     (record {
         past = before.received; input = take size place; stays = stays; received = sym received;
         earlier = before.files; used = []; files = append-nil _ ∙ sym files;
-        before = subst (λ it. Dialogue before.received it before.files) (sym sent) past;
+        served = served; few = few;
+        before = subst (λ it. Dialogue served before.received it before.files) (sym sent) past;
         responds = subst (Responds stays after.late (take size place) []) (sym response_is)
-          (whole [] _ ready (λ yes. sym stays_is ∙ yes) (fixed none_wanted));
-      }, refl)
+          (whole [] _ ready persisting (fixed none_wanted));
+      }, refl, refl)
 
 -- 途中で時間切れになったとき
 for_late : {before after : Talk} {place : List ℕ} {result : Received} {response : List ℕ}
-    → Dialogue before.received before.sent before.files → after.sent ≡ before.sent → after.files ≡ before.files
-    → Came result before after place → result ≡ Late → response ≡ request_timeout → (it : MayAnswer after response) × (it.stays ≡ false)
-for_late {before} {after} {place} past sent files came is response_is =
+    {served : ℕ} → Dialogue served before.received before.sent before.files → served < most_requests → after.sent ≡ before.sent → after.files ≡ before.files
+    → Came result before after place → result ≡ Late → response ≡ request_timeout → (it : MayAnswer after response) × (it.stays ≡ false) × (it.served ≡ served)
+for_late {before} {after} {place} {served = served} past few sent files came is response_is =
     let (input, received, not_empty, unready, late) = subst (λ it. Came it before after place) is came in
     (record {
         past = before.received; input = input; stays = false; received = sym received;
         earlier = before.files; used = []; files = append-nil _ ∙ sym files;
-        before = subst (λ it. Dialogue before.received it before.files) (sym sent) past;
+        served = served; few = few;
+        before = subst (λ it. Dialogue served before.received it before.files) (sym sent) past;
         responds = subst (Responds false after.late input []) (sym response_is) (too_late refl late not_empty unready);
-      }, refl)
+      }, refl, refl)
 
 -- 送り終えたか、途中で進めなくなった
-answered : {result stays : Bool} {ready after : Talk} {response : List ℕ} → (it : MayAnswer ready response) × (it.stays ≡ stays)
+answered : {result stays : Bool} {served : ℕ} {ready after : Talk} {response : List ℕ} → (it : MayAnswer ready response) × (it.stays ≡ stays) × (it.served ≡ served)
     → after.received ≡ ready.received → (after.files ≡ ready.files) × (after.held ≡ none) → Sent result ready after response
-    → SentFile result stays after
-answered {ready = ready} {response = response} (it, same) received (files, closed) sent = record {
-  ready = ready; response = response; answer = it; same_stays = same; received = received; files = files; closed = closed; sent = sent;
+    → SentFile result stays served after
+answered {ready = ready} {response = response} (it, same, same_served) received (files, closed) sent = record {
+  ready = ready; response = response; answer = it; same_stays = same; same_served = same_served; received = received; files = files; closed = closed; sent = sent;
 }
 
 -- 応答を送り終えて続けるなら、やりとりが 1 つ済んだことになる
-goes_on : {after : Talk} {result stays : Bool} → SentFile result stays after → result ≡ true → stays ≡ true
-    → Dialogue after.received after.sent after.files
+goes_on : {after : Talk} {result stays : Bool} {served : ℕ} → SentFile result stays served after → result ≡ true → stays ≡ true
+    → Dialogue (suc served) after.received after.sent after.files
 goes_on {after} it finished goes =
     let sent = subst (λ result. Sent result it.ready after it.response) finished it.sent in
-    transport (λ i. Dialogue ((it.answer.received ∙ sym it.received) i) (sym sent i) ((it.answer.files ∙ sym it.files) i))
+    transport (λ i. Dialogue (suc (it.same_served i)) ((it.answer.received ∙ sym it.received) i) (sym sent i) ((it.answer.files ∙ sym it.files) i))
       (go it.answer.responds (it.same_stays ∙ goes))
   where
     go : {stays late : Bool} {response : List ℕ} {used : List Fetched} → Responds stays late it.answer.input used response → stays ≡ true
-        → Dialogue (it.answer.past ++ it.answer.input) (it.ready.sent ++ response) (it.answer.earlier ++ used)
+        → Dialogue (suc it.answer.served) (it.answer.past ++ it.answer.input) (it.ready.sent ++ response) (it.answer.earlier ++ used)
     go (whole used response _ persisting answers) is =
-        replied it.answer.past it.ready.sent it.answer.earlier it.answer.input used response it.answer.before (persisting is)
+        replied it.answer.served it.answer.past it.ready.sent it.answer.earlier it.answer.input used response it.answer.before (persisting is)
           (subst (λ stays. Answers stays it.answer.input used response) is answers)
     go (too_late never _ _ _) is = absurd (cc only (never, is))
 
 -- 終えてよい
-ends : {after : Talk} {result stays : Bool} → SentFile result stays after → (result ≡ false) ⊎ ((result ≡ true) × (stays ≡ false))
+ends : {after : Talk} {result stays : Bool} {served : ℕ} → SentFile result stays served after → (result ≡ false) ⊎ ((result ≡ true) × (stays ≡ false))
     → WebEnds (record after { pending = nothing })
 ends {after = after} it (inl is) = (it.closed, inl (subst (λ result. Sent result it.ready after it.response) is it.sent))
 ends {after = after} it (inr (finished, stops)) = (it.closed, inr record {
-  past = it.answer.past; input = it.answer.input; said = it.ready.sent; response = it.response; before = it.answer.before;
+  past = it.answer.past; input = it.answer.input; said = it.ready.sent; response = it.response; served = it.answer.served; few = it.answer.few; before = it.answer.before;
   earlier = it.answer.earlier; used = it.answer.used; files = it.answer.files ∙ sym it.files;
   received = it.answer.received ∙ sym it.received; sent = sym (subst (λ result. Sent result it.ready after it.response) finished it.sent);
   late = it.ready.late;
@@ -111,21 +116,21 @@ ends {after = after} it (inr (finished, stops)) = (it.closed, inr record {
 
 -- file を読み終えたら、その中身から作った応答を返してよい
 file_answer : {before ready : Talk} {name request buffer : List ℕ} {with_body : Bool} {result : Option ℕ} {response : List ℕ} (stays : Bool)
-    → (it : Asks before name) × (it.input ≡ request) × (it.with_body ≡ with_body) → (stays ≡ true → persists request ≡ true)
+    → (asks : (it : Asks before name) × (it.input ≡ request) × (it.with_body ≡ with_body)) → (stays ≡ true → persists request ≡ true)
     → Read name result buffer before ready → {contents : List ℕ} → found_in result contents ≡ found_in result buffer
     → response ≡ file_response stays request name with_body (found_in result contents)
-    → (it : MayAnswer ready response) × (it.stays ≡ stays)
+    → (it : MayAnswer ready response) × (it.stays ≡ stays) × (it.served ≡ asks.0.served)
 file_answer {before} {ready} {name} {request} {with_body = with_body} {response = response} stays (it, input, body) persisting
     (received, sent, late, got, files, closed, path, read, contents_are) same response_is =
     let response_so : response ≡ file_response stays it.input name it.with_body (found got) =
           response_is ∙ λ i. file_response stays (sym input i) name (sym body i) ((same ∙ contents_are) i) in
     (record {
-        past = it.past; input = it.input; stays = stays; earlier = before.files; used = [ got ];
-        before = subst (λ sent. Dialogue it.past sent before.files) (sym sent) it.before;
+        past = it.past; input = it.input; stays = stays; earlier = before.files; used = [ got ]; served = it.served; few = it.few;
+        before = subst (λ sent. Dialogue it.served it.past sent before.files) (sym sent) it.before;
         received = it.received ∙ sym received; files = files;
         responds = subst (Responds stays ready.late it.input [ got ]) (sym response_so)
           (whole _ _ it.ready (λ yes. ap persists input ∙ persisting yes) (from_file name it.with_body got it.is_wanted path read));
-      }, refl)
+      }, refl, refl)
 
 name_is_good : {talk : Talk} {name : List ℕ} → Asks talk name → is_file_name name ≡ true
 name_is_good {name = name} it = is_allowed it.input name it.with_body it.is_wanted
@@ -135,8 +140,8 @@ name_is_good {name = name} it = is_allowed it.input name it.with_body it.is_want
 pub converse-loop-stream-init {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-loop-stream-init-goal {𝓁}
 converse-loop-stream-init known =
-    (ap (λ (it : Talk). it.pending) known.requires, refl, subst (λ (it : Talk). Dialogue it.received it.sent it.files) (sym known.requires) fresh,
-      ap (λ (it : Talk). it.held) known.requires)
+    (ap (λ (it : Talk). it.pending) known.requires, refl, subst (λ (it : Talk). Dialogue zero it.received it.sent it.files) (sym known.requires) fresh,
+      ap (λ (it : Talk). it.held) known.requires, ap (λ (it : Talk). it.opened) known.requires, ap (λ (it : Talk). it.stopped) known.requires, omega, tt)
 
 pub converse-returns-in-Gone {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-returns-in-Gone-goal {𝓁}
@@ -152,15 +157,15 @@ converse-send_file-requires-clause-asks known =
     let request = known.split_at-request.ensures.front in
     let is_wanted = ap wanted (sym request) ∙ sym known.wanted.ensures.value
           ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) known.in-Some.is in
-    let (it, input, body) = asks_for {before = known.loop-stream.stream.talk} {after = known.borrow-receive.new.talk} {place = known.borrow-receive-2.new}
-          known.loop-stream.invariant.2 now.same.2 now.files.0 now.came known.in-Whole.is is_wanted in
+    let (it, input, body, _) = asks_for {before = known.loop-stream.stream.talk} {after = known.borrow-receive.new.talk} {place = known.borrow-receive-2.new}
+          known.loop-stream.invariant.2 known.loop-stream.invariant.6 now.same.2 now.files.0 now.came known.in-Whole.is is_wanted in
     (it, input ∙ sym request, body)
 
 pub converse-send-in-Late-requires-clause-allowed {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-send-in-Late-requires-clause-allowed-goal {𝓁}
 converse-send-in-Late-requires-clause-allowed known =
     let now = known.await-receive.ensures.lower in
-    (for_late {before = known.loop-stream.stream.talk} known.loop-stream.invariant.2 now.same.2 now.files.0 now.came known.in-Late.is refl).0
+    (for_late {before = known.loop-stream.stream.talk} known.loop-stream.invariant.2 known.loop-stream.invariant.6 now.same.2 now.files.0 now.came known.in-Late.is refl).0
 
 pub converse-send-requires-clause-allowed {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-send-requires-clause-allowed-goal {𝓁}
@@ -170,47 +175,63 @@ converse-send-requires-clause-allowed known =
     let none_wanted = ap wanted (sym request) ∙ sym known.wanted.ensures.value
           ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) known.in-None.is in
     (for_whole {before = known.loop-stream.stream.talk} {after = known.borrow-receive.new.talk} {place = known.borrow-receive-2.new}
-      known.loop-stream.invariant.2 now.same.2 now.files.0 now.came known.in-Whole.is none_wanted known.persists-stays.result known.respond.result.now
-      (known.persists-stays.ensures.value ∙ ap persists request) (known.respond.ensures.value ∙ ap (respond known.persists-stays.result) request)).0
+      known.loop-stream.invariant.2 known.loop-stream.invariant.6 now.same.2 now.files.0 now.came known.in-Whole.is none_wanted known.may_stay-stays.result known.respond.result.now
+      (λ yes. ap persists (sym request) ∙ (known.may_stay-stays.ensures.value yes).0) (known.respond.ensures.value ∙ ap (respond known.may_stay-stays.result) request)).0
 
--- 1 往復が済んだところ
-abbrev Done : (id : ℕ × ℕ) (stream : End) (stays is_sent : Bool) → Type 0
-Done id stream stays is_sent = (stream.id ≡ id) × (stream.talk.pending ≡ nothing) × SentFile is_sent stays stream.talk
+-- 1 往復が済んだところ。`ready` は、リクエストを受け取ったときの履歴。`stays` なら、次のリクエストを待ってよい
+abbrev Done : (id : ℕ × ℕ) (served : ℕ) (opened : Time) (ready : Talk) (stream : End) (stays is_sent : Bool) → Type 0
+Done id served opened ready stream stays is_sent =
+    (stream.id ≡ id) × (stream.talk.pending ≡ nothing) × SentFile is_sent stays served stream.talk × Steady is_sent ready stream.talk
+    × (stays ≡ true → (ready.stopped ≡ false) × (served + 1 < most_requests) × (is_late lifetime opened ready.heard ≡ false))
 
-moved_to : {id : ℕ × ℕ} {stream stream2 : End} {stays stays2 is_sent is_sent2 : Bool} → stream2 ≡ stream → stays2 ≡ stays → is_sent2 ≡ is_sent
-    → Done id stream stays is_sent → Done id stream2 stays2 is_sent2
-moved_to {id} one two three = transport (λ i. Done id (sym one i) (sym two i) (sym three i))
+moved_to : {id : ℕ × ℕ} {served : ℕ} {opened : Time} {ready : Talk} {stream stream2 : End} {stays stays2 is_sent is_sent2 : Bool}
+    → stream2 ≡ stream → stays2 ≡ stays → is_sent2 ≡ is_sent
+    → Done id served opened ready stream stays is_sent → Done id served opened ready stream2 stays2 is_sent2
+moved_to {id} {served} {opened} {ready} one two three = transport (λ i. Done id served opened ready (sym one i) (sym two i) (sym three i))
 
 pub converse-returns-then-not-stays {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-returns-then-not-stays-goal {𝓁}
 converse-returns-then-not-stays known =
     let now = known.await-receive.ensures.lower in
-    let (idle, same_id, past, _) = known.loop-stream.invariant in
-    let done : Done known.args.stream.id known.match.stream known.match.stays known.match.is_sent = elim known.match.branch [
+    let (idle, same_id, past, _, _, _, few, _) = known.loop-stream.invariant in
+    let ready = known.borrow-receive.new.talk in
+    let served = known.loop-stream.served in
+    let done : Done known.args.stream.id served known.args.opened ready known.match.stream known.match.stays known.match.is_sent = elim known.match.branch [
           | inl way ↦
               let request = way.split_at-request.ensures.front in
-              moved_to way.stream-is way.stays-is way.is_sent-is (elim way.match-wanted.branch [
+              let stays = way.may_stay-stays.result in
+              let (heard, goes, _, _, _) = subst (λ it. Came it known.loop-stream.stream.talk ready known.borrow-receive-2.new) way.in-Whole.is now.came in
+              let later : stays ≡ true → (ready.stopped ≡ false) × (served + 1 < most_requests) × (is_late lifetime known.args.opened ready.heard ≡ false) =
+                    λ yes. let (_, fewer, young) = way.may_stay-stays.ensures.value yes in (goes, fewer, ap (is_late lifetime known.args.opened) heard ∙ young) in
+              moved_to {ready = ready} way.stream-is way.stays-is way.is_sent-is (elim way.match-wanted.branch [
                 | inl one ↦
                     let then = one.await-is_sent.ensures.lower in
-                    moved_to one.stream-is refl one.is_sent-is (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, then.sent)
+                    let is_wanted = ap wanted (sym request) ∙ sym way.wanted.ensures.value
+                          ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) one.in-Some.is in
+                    let (it, input, body, same_served) = asks_for {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
+                          past few now.same.2 now.files.0 now.came way.in-Whole.is is_wanted in
+                    moved_to {ready = ready} one.stream-is refl one.is_sent-is
+                      (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1,
+                        subst (λ served. SentFile one.await-is_sent.result stays served one.borrow-send_file.new.talk) same_served (then.sent it (input ∙ sym request) body), then.steady, later)
                 | inr one ↦
                     let then = one.await-is_sent-in-None.ensures.lower in
                     let none_wanted = ap wanted (sym request) ∙ sym way.wanted.ensures.value
                           ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) one.in-None.is in
-                    let answer = for_whole {before = known.loop-stream.stream.talk} {after = known.borrow-receive.new.talk} {place = known.borrow-receive-2.new}
-                          past now.same.2 now.files.0 now.came way.in-Whole.is none_wanted way.persists-stays.result one.respond.result.now
-                          (way.persists-stays.ensures.value ∙ ap persists request) (one.respond.ensures.value ∙ ap (respond way.persists-stays.result) request) in
-                    moved_to one.stream-is refl one.is_sent-is
-                      (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = one.borrow-send.new.talk} answer then.same.2 then.files then.sent)
+                    let answer = for_whole {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
+                          past few now.same.2 now.files.0 now.came way.in-Whole.is none_wanted stays one.respond.result.now
+                          (λ yes. ap persists (sym request) ∙ (way.may_stay-stays.ensures.value yes).0) (one.respond.ensures.value ∙ ap (respond stays) request) in
+                    moved_to {ready = ready} one.stream-is refl one.is_sent-is
+                      (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = one.borrow-send.new.talk} answer then.same.2 then.files then.sent, then.steady, later)
               ])
           | inr way ↦
               let then = way.await-is_sent-in-Late.ensures.lower in
-              let answer = for_late {before = known.loop-stream.stream.talk} {after = known.borrow-receive.new.talk} {place = known.borrow-receive-2.new}
-                    past now.same.2 now.files.0 now.came way.in-Late.is refl in
-              moved_to way.stream-is way.stays-is way.is_sent-is
-                (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = way.borrow-send-in-Late.new.talk} answer then.same.2 then.files then.sent)
+              let answer = for_late {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
+                    past few now.same.2 now.files.0 now.came way.in-Late.is refl in
+              moved_to {ready = ready} way.stream-is way.stays-is way.is_sent-is
+                (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = way.borrow-send-in-Late.new.talk} answer then.same.2 then.files then.sent,
+                  then.steady, λ never. absurd (cc only never))
         ] in
-    let (id, rests, sent) = done in
+    let (id, rests, sent, _, _) = done in
     record { lower = (id, rests, ends sent (elim known.after-if-not-is_sent-2.branch [
       | inl way ↦ inl way.if-not-is_sent.is
       | inr way ↦ inr (way.if-not-is_sent.is, way.if-not-stays.is)
@@ -220,35 +241,58 @@ pub converse-loop-stream-preserved {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-loop-stream-preserved-goal {𝓁}
 converse-loop-stream-preserved known =
     let now = known.await-receive.ensures.lower in
-    let (idle, same_id, past, _) = known.loop-stream.invariant in
-    let done : Done known.args.stream.id known.match.stream known.match.stays known.match.is_sent = elim known.match.branch [
+    let (idle, same_id, past, _, _, _, few, _) = known.loop-stream.invariant in
+    let ready = known.borrow-receive.new.talk in
+    let served = known.loop-stream.served in
+    let done : Done known.args.stream.id served known.args.opened ready known.match.stream known.match.stays known.match.is_sent = elim known.match.branch [
           | inl way ↦
               let request = way.split_at-request.ensures.front in
-              moved_to way.stream-is way.stays-is way.is_sent-is (elim way.match-wanted.branch [
+              let stays = way.may_stay-stays.result in
+              let (heard, goes, _, _, _) = subst (λ it. Came it known.loop-stream.stream.talk ready known.borrow-receive-2.new) way.in-Whole.is now.came in
+              let later : stays ≡ true → (ready.stopped ≡ false) × (served + 1 < most_requests) × (is_late lifetime known.args.opened ready.heard ≡ false) =
+                    λ yes. let (_, fewer, young) = way.may_stay-stays.ensures.value yes in (goes, fewer, ap (is_late lifetime known.args.opened) heard ∙ young) in
+              moved_to {ready = ready} way.stream-is way.stays-is way.is_sent-is (elim way.match-wanted.branch [
                 | inl one ↦
                     let then = one.await-is_sent.ensures.lower in
-                    moved_to one.stream-is refl one.is_sent-is (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, then.sent)
+                    let is_wanted = ap wanted (sym request) ∙ sym way.wanted.ensures.value
+                          ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) one.in-Some.is in
+                    let (it, input, body, same_served) = asks_for {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
+                          past few now.same.2 now.files.0 now.came way.in-Whole.is is_wanted in
+                    moved_to {ready = ready} one.stream-is refl one.is_sent-is
+                      (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1,
+                        subst (λ served. SentFile one.await-is_sent.result stays served one.borrow-send_file.new.talk) same_served (then.sent it (input ∙ sym request) body), then.steady, later)
                 | inr one ↦
                     let then = one.await-is_sent-in-None.ensures.lower in
                     let none_wanted = ap wanted (sym request) ∙ sym way.wanted.ensures.value
                           ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) one.in-None.is in
-                    let answer = for_whole {before = known.loop-stream.stream.talk} {after = known.borrow-receive.new.talk} {place = known.borrow-receive-2.new}
-                          past now.same.2 now.files.0 now.came way.in-Whole.is none_wanted way.persists-stays.result one.respond.result.now
-                          (way.persists-stays.ensures.value ∙ ap persists request) (one.respond.ensures.value ∙ ap (respond way.persists-stays.result) request) in
-                    moved_to one.stream-is refl one.is_sent-is
-                      (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = one.borrow-send.new.talk} answer then.same.2 then.files then.sent)
+                    let answer = for_whole {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
+                          past few now.same.2 now.files.0 now.came way.in-Whole.is none_wanted stays one.respond.result.now
+                          (λ yes. ap persists (sym request) ∙ (way.may_stay-stays.ensures.value yes).0) (one.respond.ensures.value ∙ ap (respond stays) request) in
+                    moved_to {ready = ready} one.stream-is refl one.is_sent-is
+                      (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = one.borrow-send.new.talk} answer then.same.2 then.files then.sent, then.steady, later)
               ])
           | inr way ↦
               let then = way.await-is_sent-in-Late.ensures.lower in
-              let answer = for_late {before = known.loop-stream.stream.talk} {after = known.borrow-receive.new.talk} {place = known.borrow-receive-2.new}
-                    past now.same.2 now.files.0 now.came way.in-Late.is refl in
-              moved_to way.stream-is way.stays-is way.is_sent-is
-                (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = way.borrow-send-in-Late.new.talk} answer then.same.2 then.files then.sent)
+              let answer = for_late {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
+                    past few now.same.2 now.files.0 now.came way.in-Late.is refl in
+              moved_to {ready = ready} way.stream-is way.stays-is way.is_sent-is
+                (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = way.borrow-send-in-Late.new.talk} answer then.same.2 then.files then.sent,
+                  then.steady, λ never. absurd (cc only never))
         ] in
-    let (id, rests, sent) = done in
-    (rests, id, goes_on sent known.if-not-is_sent.is known.if-not-stays.is, sent.closed)
+    let (id, rests, sent, (same_opened, same_heard, goes), later) = done in
+    let stays = known.if-not-stays.is in
+    let (moving, fewer, young) = later stays in
+    let next : known.served.result ≡ suc known.loop-stream.served = omega only (known.served.is, fewer) in
+    (rests, id, subst (λ n. Dialogue n known.match.stream.talk.received known.match.stream.talk.sent known.match.stream.talk.files) (sym next)
+        (goes_on sent known.if-not-is_sent.is stays),
+      sent.closed, same_opened ∙ now.opened ∙ known.loop-stream.invariant.4, goes known.if-not-is_sent.is moving, omega only (next, fewer),
+      subst (λ n. IsYoung n known.match.stream.talk) (sym next)
+        ((λ i. is_late lifetime ((same_opened ∙ now.opened ∙ known.loop-stream.invariant.4) i) (same_heard i)) ∙ young))
 
 -- ---- send_file
+
+and_then : {goes : Bool} {a b c : Talk} → Steady true a b → Steady goes b c → Steady goes a c
+and_then (opened, heard, goes) (opened2, heard2, goes2) = (opened2 ∙ opened, heard2 ∙ heard, λ is still. goes2 is (goes refl still))
 
 pub send_file-send-requires-clause-allowed {𝓁} :
     ⦃the-fetch-future : fetch-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.send_file-send-requires-clause-allowed-goal {𝓁}
@@ -261,11 +305,13 @@ pub send_file-returns {𝓁} :
 send_file-returns known =
     let read = known.await-found.ensures.lower in
     let then = known.await-send.ensures.lower in
-    let answer = file_answer known.args.stays known.requires.asks known.requires.stays read.read
+    let answer = λ (asks : (it : Asks known.args.stream.old.talk known.args.name.now) × (it.input ≡ known.args.request.now) × (it.with_body ≡ known.args.with_body)).
+          file_answer {ready = known.borrow-fetch.new.talk} known.args.stays asks known.requires.stays read.read
           (ap (found_in known.await-found.result) (known.deref-contents.ensures.value ∙ known.deref_mut-contents.ensures.unnamed-2)) known.file_response-response.ensures.value in
     record { lower = record {
       same = (then.same.0 ∙ read.same.0, then.same.1, then.same.2 ∙ read.read.0);
-      sent = answered {after = known.args.stream.new.talk} answer then.same.2 then.files then.sent } }
+      steady = and_then {a = known.args.stream.old.talk} {b = known.borrow-fetch.new.talk} {c = known.args.stream.new.talk} read.steady then.steady;
+      sent = λ it input body. answered {after = known.args.stream.new.talk} (answer (it, input, body)) then.same.2 then.files then.sent } }
 
 -- ---- fetch
 
@@ -279,24 +325,51 @@ fetch-open_file-requires-clause-apt known =
 
 -- ---- receive
 
+not_zero : (count : ℕ) → (count ≡ 0 → ⊥) → eqb count 0 ≡ false
+not_zero count is = grind
+
+no_bytes : (input : List ℕ) → length input ≡ 0 → input ≡ []
+no_bytes [] _ = refl
+no_bytes (_ ∷ _) never = absurd (omega only never)
+
+some_bytes : (input : List ℕ) → 0 < length input → time_limit ≡ read_limit input
+some_bytes [] never = absurd (omega only never)
+some_bytes (_ ∷ _) _ = refl
+
+still_young : (served : ℕ) {before after : Talk} → after.opened ≡ before.opened → after.heard ≡ before.heard → IsYoung served before → IsYoung served after
+still_young zero _ _ _ = tt
+still_young (suc _) opened heard young = (λ i. is_late lifetime (opened i) (heard i)) ∙ young
+
 pub receive-loop-size-init {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-loop-size-init-goal {𝓁}
-receive-loop-size-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, known.requires.room, (λ _. refl), refl, known.requires.closed)
+receive-loop-size-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, known.requires.room, (λ _. refl), refl, known.requires.closed,
+    refl, known.requires.ready.4, (λ _. refl), (λ never. absurd (omega only never)))
 
 pub receive-read-requires-clause-allowed {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-read-requires-clause-allowed-goal {𝓁}
 receive-read-requires-clause-allowed known =
-    let (_, _, sent, received, few, all, anew, files, closed) = known.loop-size.invariant in
+    let (_, _, sent, received, few, all, anew, files, closed, opened, goes, heard, _) = known.loop-size.invariant in
     let input = take known.loop-size.size known.loop-size.place in
-    (refl, known.args.stream.old.talk.received, input, sym received, transport (λ i. Dialogue known.args.stream.old.talk.received (sym sent i) (sym files i)) known.requires.before,
-      ap is_ready (sym known.split_at.ensures.front) ∙ sym known.is_ready.ensures.value ∙ known.if-not-is_ready.is,
-      omega only (length_take_is known.loop-size.size known.loop-size.place (omega only (few, all)), known.if-size-lt4096.is),
-      (λ is. ap (λ n. take n known.loop-size.place) (anew is)), closed)
+    let long : length input ≡ known.loop-size.size = length_take_is known.loop-size.size known.loop-size.place (omega only (few, all)) in
+    let (served, done, fewer, young, _) = known.requires.ready in
+    record {
+      past = known.args.stream.old.talk.received; input = input; received = sym received; served = served; few = fewer;
+      before = transport (λ i. Dialogue served known.args.stream.old.talk.received (sym sent i) (sym files i)) done;
+      unready = ap is_ready (sym known.split_at.ensures.front) ∙ sym known.is_ready.ensures.value ∙ known.if-not-is_ready.is;
+      short = omega only (long, known.if-size-lt4096.is);
+      after_write = λ is. ap (λ n. take n known.loop-size.place) (anew is);
+      goes = goes; closed = closed;
+      limit_is = elim known.if-size-eq0.branch [
+        | inl way ↦ way.value-is ∙ ap read_limit (sym (no_bytes input (omega only (long, way.if-size-eq0.is))))
+        | inr way ↦ way.value-is ∙ some_bytes input (omega only (long, way.if-size-eq0.is))
+      ];
+      young = λ none. still_young served opened (heard (omega only (long, ap length none))) young;
+    }
 
 pub receive-returns-then-count-eq0 {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-returns-then-count-eq0-goal {𝓁}
 receive-returns-then-count-eq0 known =
-    let (_, same, sent, received, few, all, _, files, closed) = known.loop-size.invariant in
+    let (_, same, sent, received, few, all, _, files, closed, opened, _, _, _) = known.loop-size.invariant in
     let now = known.await-answer.ensures.lower in
     let stream = known.end-stream in
     let talk = ap (λ (it : _). it.talk) stream ∙ now.talk in
@@ -318,12 +391,13 @@ receive-returns-then-count-eq0 known =
     record { lower = record {
       same = (ap (λ (it : _). it.id) stream ∙ now.id ∙ same, ap (λ (it : Talk). it.pending) talk, ap (λ (it : Talk). it.sent) talk ∙ sent);
       files = (ap (λ (it : Talk). it.files) talk ∙ files, ap (λ (it : Talk). it.held) talk ∙ closed);
+      opened = ap (λ (it : Talk). it.opened) talk ∙ opened;
       came = came } }
 
 pub receive-loop-size-preserved {𝓁} :
     ⦃the-read-future : impl-Stream-R-2-read-future-Hidden {𝓁}⦄ → needs.receive-loop-size-preserved-goal {𝓁}
 receive-loop-size-preserved known =
-    let (_, same, sent, received, few, all, _, files, closed) = known.loop-size.invariant in
+    let (_, same, sent, received, few, all, _, files, closed, opened, _, _, _) = known.loop-size.invariant in
     let now = known.await-answer.ensures.lower in
     let size = known.loop-size.size in
     let count = known.await-answer.result.count in
@@ -339,13 +413,16 @@ receive-loop-size-preserved known =
         ∙ append_assoc known.args.stream.old.talk.received (take size known.loop-size.place) (take count bytes)
         ∙ ap (known.args.stream.old.talk.received ++◌) (sym after),
       omega only (known.size.is, known.if-size-lt4096.is, now.at_most), kept ∙ all, (λ is. absurd (cc only (sym (ap (λ (it : Talk). it.wrote) now.talk) ∙ is))),
-      ap (λ (it : Talk). it.files) now.talk ∙ files, ap (λ (it : Talk). it.held) now.talk ∙ closed)
+      ap (λ (it : Talk). it.files) now.talk ∙ files, ap (λ (it : Talk). it.held) now.talk ∙ closed,
+      ap (λ (it : Talk). it.opened) now.talk ∙ opened, ap (λ (it : Talk). it.stopped) now.talk ∙ not_zero count known.if-count-eq0.is,
+      (λ never. absurd (known.if-count-eq0.is (omega only (never, known.size.is, now.at_most, known.if-size-lt4096.is)))),
+      λ _. ap (λ (it : Talk). it.heard) now.talk)
 
 -- ---- send
 
 pub send-loop-start-init {𝓁} :
     ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-loop-start-init-goal {𝓁}
-send-loop-start-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, (λ _. refl), refl, known.requires.closed)
+send-loop-start-init known = (known.requires.idle, refl, refl, sym (append-nil _), omega, (λ _. refl), refl, known.requires.closed, (refl, refl, λ _ is. is))
 
 -- 書き始めたあとなら、直前の処理が時間切れだったかどうかは問わない
 still_responds : {stays early late : Bool} {input response : List ℕ} {used : List Fetched} (start : ℕ) → start ≤ length response → (start ≡ zero → late ≡ early)
@@ -361,7 +438,7 @@ still_responds {response = _ ∷ _} (suc _) _ _ it = begun it
 pub send-write-requires-clause-allowed {𝓁} :
     ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-write-requires-clause-allowed-goal {𝓁}
 send-write-requires-clause-allowed known =
-    let (_, _, received, sent, few, late, files, closed) = known.loop-start.invariant in
+    let (_, _, received, sent, few, late, files, closed, _) = known.loop-start.invariant in
     let answer = known.requires.allowed in
     let start = known.loop-start.start in
     let response = known.args.response.now in
@@ -370,7 +447,7 @@ send-write-requires-clause-allowed known =
     let parts : take start response ++ (known.split_at.result.0.now ++ drop size left) ≡ response =
           ap (take start response ++◌) (ap (◌++ drop size left) known.split_at.ensures.front ∙ take-drop size left ∙ known.split_at-left.ensures.rest) ∙ take-drop start response in
     (refl, record {
-      past = answer.past; input = answer.input; said = known.args.stream.old.talk.sent; part = take start response; rest = drop size left; stays = answer.stays;
+      served = answer.served; few = answer.few; past = answer.past; input = answer.input; said = known.args.stream.old.talk.sent; part = take start response; rest = drop size left; stays = answer.stays;
       earlier = answer.earlier; used = answer.used; files = answer.files ∙ sym files;
       before = answer.before; received = answer.received ∙ sym received; sent = sym sent;
       responds = subst (Responds answer.stays (may_be_late (take start response) known.loop-start.stream.talk.late) answer.input answer.used) (sym parts)
@@ -380,7 +457,7 @@ send-write-requires-clause-allowed known =
 pub send-loop-start-preserved {𝓁} :
     ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-loop-start-preserved-goal {𝓁}
 send-loop-start-preserved known =
-    let (_, same, received, sent, few, _, files, closed) = known.loop-start.invariant in
+    let (_, same, received, sent, few, _, files, closed, (opened, heard, _)) = known.loop-start.invariant in
     let now = known.await-count.ensures.lower in
     let start = known.loop-start.start in
     let count = known.await-count.result.count in
@@ -401,16 +478,19 @@ send-loop-start-preserved known =
           ∙ sym (take_more start count response) ∙ ap (λ n. take n response) (sym known.start.is)),
       omega only (known.start.is, few_count, fits, ap length rest, split_length start response, length_take_is start response few),
       (λ is. absurd (known.if-count-eq0.is (omega only (is, known.start.is)))),
-      ap (λ (it : Talk). it.files) now.talk ∙ files, ap (λ (it : Talk). it.held) now.talk ∙ closed)
+      ap (λ (it : Talk). it.files) now.talk ∙ files, ap (λ (it : Talk). it.held) now.talk ∙ closed,
+      (ap (λ (it : Talk). it.opened) now.talk ∙ opened, ap (λ (it : Talk). it.heard) now.talk ∙ heard,
+        λ _ _. ap (λ (it : Talk). it.stopped) now.talk ∙ not_zero count known.if-count-eq0.is))
 
 pub send-returns {𝓁} :
     ⦃the-write-future : impl-Stream-R-2-write-future-Hidden {𝓁}⦄ → needs.send-returns-goal {𝓁}
 send-returns known =
-    let (idle, same, received, sent, _, _, files, closed) = known.loop-start.invariant in
+    let (idle, same, received, sent, _, _, files, closed, steady) = known.loop-start.invariant in
     let stream = known.end-stream in
     record { lower = record {
       same = (ap (λ (it : _). it.id) stream ∙ same, ap (λ (it : _). it.talk.pending) stream ∙ idle, ap (λ (it : _). it.talk.received) stream ∙ received);
       files = (ap (λ (it : _). it.talk.files) stream ∙ files, ap (λ (it : _). it.talk.held) stream ∙ closed);
+      steady = subst (λ (it : End). Steady true known.args.stream.old.talk it.talk) (sym stream) steady;
       sent = ap (λ (it : _). it.talk.sent) stream ∙ sent ∙ ap (known.args.stream.old.talk.sent ++◌)
         (take_all known.loop-start.start known.args.response.now (omega only (known.loop-start-test.is, known.len.ensures.value))) } }
 

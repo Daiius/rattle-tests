@@ -75,7 +75,7 @@ pub record Visit (rule : Rules) (listener epoll number client : ℕ) (talk : Tal
   pub is_client : accept.result ≡ pos client
   pub adds : WatchesClient epoll number client adding
   pub is_added : Succeeded adding
-  pub follows : Talks rule.allows client talks talk wait
+  pub follows : Talks rule.allows client at talks talk wait
 
 -- 合間の slot。空いているか、開いている接続が待っているか。
 -- **最後の system call が EAGAIN だったので、今できることは残っていない。** いつから待っているかは `wait` にある。

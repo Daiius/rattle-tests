@@ -1,9 +1,9 @@
 -- 内部の関数の約束。
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.answers.specs use is_ready
-from Rattle.driver.specs use Fetched, Talk
+from Rattle.answers.specs use is_ready, persists
+from Rattle.driver.specs use Fetched, Talk, Time, is_late
 from Rattle.files.specs use found_in, path_of
-from Rattle.web.specs.Talking use Dialogue, IsRead, IsReady, Responds, found
+from Rattle.web.specs.Talking use Dialogue, IsRead, IsReady, IsYoung, Responds, found, lifetime, most_requests
 from Rattle.web.types use Gone, Late, Received, Whole
 from native.List use length, take
 from std.Bool use Bool, false, true
@@ -20,10 +20,24 @@ abbrev pub Keeps : (size : ℕ) (arrived before after : List ℕ) → Type 0
 Keeps size arrived before after =
     (length after ≡ length before) × (take (size + length arrived) after ≡ take size before ++ arrived)
 
+-- 次のリクエストを待ち始めてよい
+abbrev pub MayStart : Talk → Type 0
+MayStart talk =
+    (served : ℕ) × Dialogue served talk.received talk.sent talk.files × (served < most_requests) × IsYoung served talk × (talk.stopped ≡ false)
+
+-- 今のリクエストに応答したあとも、次のリクエストを待ってよい。`served` は、それまでに応答した数
+abbrev pub MayStay : (request : List ℕ) (served : ℕ) (opened heard : Time) → Type 0
+MayStay request served opened heard = (persists request ≡ true) × (served + 1 < most_requests) × (is_late lifetime opened heard ≡ false)
+
+-- 時刻は変わらず、`goes` なら、処理が進まなくなってもいない
+abbrev pub Steady : (goes : Bool) (before after : Talk) → Type 0
+Steady goes before after =
+    (after.opened ≡ before.opened) × (after.heard ≡ before.heard) × (goes ≡ true → before.stopped ≡ false → after.stopped ≡ false)
+
 -- 受信の結果。`place` の先頭が、新しく届いたもの。
 abbrev pub Came : Received → (before after : Talk) (place : List ℕ) → Type 0
-Came (Whole size) before after place =
-    (size ≤ room) × (after.received ≡ before.received ++ take size place) × IsReady (take size place)
+Came (Whole size heard) before after place =
+    (after.heard ≡ heard) × (after.stopped ≡ false) × (size ≤ room) × (after.received ≡ before.received ++ take size place) × IsReady (take size place)
 Came Late before after _ =
     (input : List ℕ) × (after.received ≡ before.received ++ input) × (input ≡ [] → ⊥) × (is_ready input ≡ false) × (after.late ≡ true)
 Came Gone _ after _ = after.stopped ≡ true
@@ -33,9 +47,11 @@ pub record MayAnswer (talk : Talk) (response : List ℕ) : Type 0 where
   pub past : List ℕ
   pub input : List ℕ
   pub stays : Bool
+  pub served : ℕ
+  pub few : served < most_requests
   pub earlier : List Fetched
   pub used : List Fetched
-  pub before : Dialogue past talk.sent earlier
+  pub before : Dialogue served past talk.sent earlier
   pub received : past ++ input ≡ talk.received
   pub files : earlier ++ used ≡ talk.files
   pub responds : Responds stays talk.late input used response
@@ -51,12 +67,13 @@ Read name result contents before after =
     × (got : Fetched) × (before.files ++ [ got ] ≡ after.files) × (after.held ≡ none)
     × (got.path ≡ path_of name) × IsRead got × (found_in result contents ≡ found got)
 
--- file の応答を送り終えたか、途中で進めなくなった。`ready` は、file を読み終えて、送り始めるときの履歴
-pub record SentFile (result stays : Bool) (after : Talk) : Type 0 where
+-- 応答を送り終えたか、途中で進めなくなった。`served` は、それまでに応答した数。`ready` は、file を読み終えて、送り始めるときの履歴
+pub record SentFile (result stays : Bool) (served : ℕ) (after : Talk) : Type 0 where
   pub ready : Talk
   pub response : List ℕ
   pub answer : MayAnswer ready response
   pub same_stays : answer.stays ≡ stays
+  pub same_served : answer.served ≡ served
   pub received : after.received ≡ ready.received
   pub files : after.files ≡ ready.files
   pub closed : after.held ≡ none

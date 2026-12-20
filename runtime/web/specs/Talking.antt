@@ -1,24 +1,49 @@
 -- 接続 1 本との会話。下から読むとよい。
 --   WebRule    いつ、何を読み書きしてよいか。いつ、どの file を開いてよいか
+--   MayRead    いつ読んでよいか。どれだけ待つか。いつまで接続を続けるか
 --   WebEnds    いつ会話を終えて閉じてよいか
 --   Responds   返してよい応答
 --   Dialogue   済んだやりとり
 --   Answers    リクエストに対する、file も含めた正しい応答
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
-from Rattle.driver.specs use Allows, Fetched, FileStep, Opened, Order, Progress, Talk, closing, failed, going, loading, nothing, on_file, opening, reading, writing
+from Rattle.driver.specs use Allows, Fetched, FileStep, Opened, Order, Progress, Talk, closing, failed, going, is_late, loading, nothing, on_file, opening, reading, writing
 from Rattle.files.specs use largest, path_of
-from Rattle.driver.types use Limit, Total
+from Rattle.driver.types use Each, Limit, Total
 from native.List use length
 from std.Bool use Bool, false, true
+from RattleGenerated.Prelude use ⊤
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
--- **リクエスト 1 つの受信全体と、応答 1 つの送信全体とに、それぞれ 10 秒まで。** 少しずつ進んでも、計り直さない。
+-- **最初の bytes が届いてからの受信全体と、応答 1 つの送信全体とに、それぞれ 10 秒まで。** 少しずつ進んでも、計り直さない。
 abbrev pub time_limit : Limit
 time_limit = Total 10
+
+-- **次のリクエストの最初の bytes を待つのは、それとは別に 10 秒まで。**
+abbrev pub idle_limit : Limit
+idle_limit = Each 10
+
+-- 今のリクエストが `input` まで届いているときに、続きを待つ長さ
+abbrev pub read_limit : (input : List ℕ) → Limit
+read_limit [] = idle_limit
+read_limit (_ ∷ _) = time_limit
+
+-- 1 本の接続で応答するリクエストの数の上限
+abbrev pub most_requests : ℕ
+most_requests = 1000
+
+-- 接続を受け付けてからこの秒数を超えたら、次のリクエストを待たない
+abbrev pub lifetime : ℕ
+lifetime = 3600
+
+-- 次のリクエストを待ってよいほど、接続が新しい。`served` は、応答し終えた数。
+-- 直前のリクエストが届き終わった時刻（`heard`）で決める。最初のリクエストは、いつでも待ってよい
+abbrev pub IsYoung : (served : ℕ) → Talk → Type 0
+IsYoung zero _ = ⊤
+IsYoung (suc _) talk = is_late lifetime talk.opened talk.heard ≡ false
 
 -- これだけ届けば応答してよい。4096 bytes 届いても終わらないヘッダーには、431 を返す
 abbrev pub IsReady : (input : List ℕ) → Type 0
@@ -44,13 +69,13 @@ pub data Answers (stays : Bool) (input : List ℕ) : (used : List Fetched) (resp
       → wanted input ≡ some (name, with_body) → got.path ≡ path_of name → IsRead got
       → Answers stays input [ got ] (file_response stays input name with_body (found got))
 
--- 済んだやりとり。**受け取ったのはリクエストの列で、送ったのは、それぞれへの応答を同じ順に並べたもの。** `files` は、そのために開いた file の全部。
+-- 済んだやりとり。**受け取ったのはリクエストの列で、送ったのは、それぞれへの応答を同じ順に並べたもの。** `files` は、そのために開いた file の全部。`served` は、応答した数。
 -- 続けられるのは、ちょうど 1 リクエスト分だけ届いていて、client も続けてよいと言っているとき（`persists`）だけ。
-pub data Dialogue : (received sent : List ℕ) (files : List Fetched) → Type 0 where
-  fresh : Dialogue [] [] []
-  replied : (received sent : List ℕ) (files : List Fetched) (input : List ℕ) (used : List Fetched) (response : List ℕ)
-      → Dialogue received sent files → persists input ≡ true → Answers true input used response
-      → Dialogue (received ++ input) (sent ++ response) (files ++ used)
+pub data Dialogue : (served : ℕ) (received sent : List ℕ) (files : List Fetched) → Type 0 where
+  fresh : Dialogue zero [] [] []
+  replied : (served : ℕ) (received sent : List ℕ) (files : List Fetched) (input : List ℕ) (used : List Fetched) (response : List ℕ)
+      → Dialogue served received sent files → persists input ≡ true → Answers true input used response
+      → Dialogue (suc served) (received ++ input) (sent ++ response) (files ++ used)
 
 -- `input` に返してよい応答。`stays` が false なら、応答の中で `Connection: close` と伝えている。
 pub data Responds (stays : Bool) (late : Bool) (input : List ℕ) : (used : List Fetched) (response : List ℕ) → Type 0 where
@@ -76,7 +101,9 @@ pub record Continuation (talk : Talk) (bytes : List ℕ) : Type 0 where
   -- 前のやりとりで開いた file と、今の応答のために開いた file
   pub earlier : List Fetched
   pub used : List Fetched
-  pub before : Dialogue past said earlier
+  pub served : ℕ
+  pub few : served < most_requests
+  pub before : Dialogue served past said earlier
   pub received : past ++ input ≡ talk.received
   pub sent : said ++ part ≡ talk.sent
   pub files : earlier ++ used ≡ talk.files
@@ -87,7 +114,9 @@ pub record Asks (talk : Talk) (name : List ℕ) : Type 0 where
   pub with_body : Bool
   pub past : List ℕ
   pub input : List ℕ
-  pub before : Dialogue past talk.sent talk.files
+  pub served : ℕ
+  pub few : served < most_requests
+  pub before : Dialogue served past talk.sent talk.files
   pub received : past ++ input ≡ talk.received
   pub ready : IsReady input
   pub is_wanted : wanted input ≡ some (name, with_body)
@@ -106,16 +135,30 @@ MayHandle talk (opening path) = (name : List ℕ) × Asks talk name × (path ≡
 MayHandle talk (loading _ size) = OfHeld talk.held λ it. (it.progress ≡ going) × (length it.contents + size ≤ largest)
 MayHandle talk (closing _) = OfHeld talk.held IsRead
 
--- **読んでよいのは、前の応答を全部送り終えていて、今のリクエストがまだそろっていないときだけ。**
--- 書いたあとに読むのは、新しいリクエストの始まりだけ。前のリクエストの続きを、時間を計り直して読むことはできない。
+-- **読んでよいのは、前の応答を全部送り終えていて、今のリクエスト（`input` まで届いた）がまだそろっていないときだけ。**
+pub record MayRead (talk : Talk) (limit : Limit) : Type 0 where
+  pub past : List ℕ
+  pub input : List ℕ
+  pub limit_is : limit ≡ read_limit input
+  pub received : past ++ input ≡ talk.received
+  pub served : ℕ
+  pub before : Dialogue served past talk.sent talk.files
+  pub unready : is_ready input ≡ false
+  pub short : length input < 4096
+  -- 書いたあとに読むのは、新しいリクエストの始まりだけ。前のリクエストの続きを、時間を計り直して読むことはできない
+  pub after_write : talk.wrote ≡ true → input ≡ []
+  -- 進まなくなったら（切断か失敗か時間切れ）、もう読まない
+  pub goes : talk.stopped ≡ false
+  pub closed : talk.held ≡ none
+  -- **応答した数が上限に達したら、もう読まない。新しいリクエストを待ち始めるのは、接続が新しいうちだけ**
+  pub few : served < most_requests
+  pub young : input ≡ [] → IsYoung served talk
+
 -- **書いてよいのは、そろったリクエストへの正しい応答の、まだ送っていない部分の先頭だけ。**
--- **どちらも、file を開いたままではできない。** だから、遅い相手を待つ間、file を開いたままにすることはない。
+-- **読むのも書くのも、file を開いたままではできない。** だから、遅い相手を待つ間、file を開いたままにすることはない。
 abbrev pub WebRule : Allows
 WebRule _ nothing = ⊥
-WebRule talk (reading limit) =
-    (limit ≡ time_limit) × (past input : List ℕ) × (past ++ input ≡ talk.received) × Dialogue past talk.sent talk.files
-    × (is_ready input ≡ false) × (length input < 4096)
-    × (talk.wrote ≡ true → input ≡ []) × (talk.held ≡ none)
+WebRule talk (reading limit) = MayRead talk limit
 WebRule talk (writing bytes limit) = (limit ≡ time_limit) × Continuation talk bytes × (talk.held ≡ none)
 WebRule talk (on_file step) = MayHandle talk step
 
@@ -127,7 +170,9 @@ pub record Concluded (talk : Talk) : Type 0 where
   pub response : List ℕ
   pub earlier : List Fetched
   pub used : List Fetched
-  pub before : Dialogue past said earlier
+  pub served : ℕ
+  pub few : served < most_requests
+  pub before : Dialogue served past said earlier
   pub received : past ++ input ≡ talk.received
   pub sent : said ++ response ≡ talk.sent
   pub files : earlier ++ used ≡ talk.files

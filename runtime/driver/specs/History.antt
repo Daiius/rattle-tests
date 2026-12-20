@@ -6,7 +6,11 @@ from std.Bool use Bool, false, true
 from std.List use List, []
 from std.Option use Option, none
 
--- 待つ長さの上限（秒）。`Each` は 1 回ごと。`Total` は、同じ向きの読み書きが続く間の全体
+-- 時刻。時計は秒単位で、読めなかったときは `none`
+abbrev pub Time : Type 0
+Time = Option ℕ
+
+-- 待つ長さの上限（秒）。`Each` は 1 回ごと。`Total` は、同じ向きの読み書きが続く間の全体（直前が `Each` なら、それが終わったときから）
 abbrev pub seconds_of : Limit → ℕ
 seconds_of (Each it) = it
 seconds_of (Total it) = it
@@ -46,9 +50,12 @@ pub record Talk : Type 0 where
   -- この接続のために片付けた file の全部と、今開いている file
   pub files : List Fetched
   pub held : Option Opened
+  -- 接続を受け付けた時刻と、最後の読む処理が終わった時刻（まだなければ、受け付けた時刻）
+  pub opened : Time
+  pub heard : Time
 
-abbrev pub at_first : Talk
-at_first = record { pending = nothing; received = []; sent = []; stopped = false; late = false; wrote = false; files = []; held = none }
+abbrev pub at_first : (opened : Time) → Talk
+at_first opened = record { pending = nothing; received = []; sent = []; stopped = false; late = false; wrote = false; files = []; held = none; opened = opened; heard = opened }
 
 -- file の処理が終わったあとの履歴。読み書きの履歴は変わらない
 abbrev pub filed : FileStep → Outcome → Talk → Talk

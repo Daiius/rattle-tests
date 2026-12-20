@@ -20,4 +20,4 @@ pub from Rattle.driver.specs.Passing use
     Collects, End, Fits, Gets, Holds, IsAllowed, IsApt, IsSane, Linked, OnFile, OnlyStream, Receives, Seat, after, answered, asking, is_on_file, last_of, order_of, reads_stream, settled, told_by, wait_in
 pub from Rattle.driver.specs.Calls use
     Blocked, Continues, Continuing, EndsBlocked, Gave, Handled, IsFor, Own, Performs, Talks, Works, begins, expires, given_up, grown, handles, moves, waits
-pub from Rattle.driver.specs.Timing use IsWaiting, Time, Timed, Wait, first, free, is_late, is_over, ran, stamped, waiting
+pub from Rattle.driver.specs.Timing use IsWaiting, Time, Timed, Wait, carried, first, free, is_late, is_over, ran, stamped, waiting
