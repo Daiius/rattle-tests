@@ -4,6 +4,7 @@ rattle_binary(
     name = "web",
     deps = [
         "//httpd/answers",
+        "//httpd/files",
         "//httpd/request",
         "//runtime/driver",
         "//runtime/server",

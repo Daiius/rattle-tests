@@ -1,15 +1,18 @@
 -- 接続 1 本との会話。下から読むとよい。
---   WebRule    いつ、何を読み書きしてよいか
+--   WebRule    いつ、何を読み書きしてよいか。いつ、どの file を開いてよいか
 --   WebEnds    いつ会話を終えて閉じてよいか
 --   Responds   返してよい応答
 --   Dialogue   済んだやりとり
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from Rattle.answers.specs use is_ready, persists, request_timeout, respond
-from Rattle.driver.specs use Allows, Order, Talk, nothing, reading, writing
+--   Answers    リクエストに対する、file も含めた正しい応答
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
+from Rattle.driver.specs use Allows, Fetched, FileStep, Opened, Order, Progress, Talk, closing, failed, going, loading, nothing, on_file, opening, reading, writing
+from Rattle.files.specs use largest, path_of
 from Rattle.driver.types use Limit, Total
 from native.List use length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -21,18 +24,40 @@ time_limit = Total 10
 abbrev pub IsReady : (input : List ℕ) → Type 0
 IsReady input = (is_ready input ≡ true) ⊎ (4096 ≤ length input)
 
--- 済んだやりとり。**受け取ったのはリクエストの列で、送ったのは、それぞれへの応答を同じ順に並べたもの。**
+-- 読んだ結果。開けなかったか、途中で読めなくなったら none
+abbrev pub found_by : Progress → (contents : List ℕ) → Option (List ℕ)
+found_by failed _ = none
+found_by _ contents = some contents
+
+abbrev pub found : Fetched → Option (List ℕ)
+found it = found_by it.progress it.contents
+
+-- 読むのをやめてよい。**終わりまで読んだか、失敗したか、配信できる大きさを超えたとき。** 途中までの中身を全体として返すことはない
+abbrev pub IsRead : Fetched → Type 0
+IsRead it = it.progress ≡ going → largest ≤ length it.contents
+
+-- `input` への正しい応答。`used` は、そのために開いた file（なければ []）。
+-- file を返すのは `wanted` が名前を言っているときだけで、中身は、この接続のために実際に読んだもの
+pub data Answers (stays : Bool) (input : List ℕ) : (used : List Fetched) (response : List ℕ) → Type 0 where
+  fixed : wanted input ≡ none → Answers stays input [] (respond stays input)
+  from_file : (name : List ℕ) (with_body : Bool) (got : Fetched)
+      → wanted input ≡ some (name, with_body) → got.path ≡ path_of name → IsRead got
+      → Answers stays input [ got ] (file_response stays input name with_body (found got))
+
+-- 済んだやりとり。**受け取ったのはリクエストの列で、送ったのは、それぞれへの応答を同じ順に並べたもの。** `files` は、そのために開いた file の全部。
 -- 続けられるのは、ちょうど 1 リクエスト分だけ届いていて、client も続けてよいと言っているとき（`persists`）だけ。
-pub data Dialogue : (received sent : List ℕ) → Type 0 where
-  fresh : Dialogue [] []
-  replied : (received sent input : List ℕ) → Dialogue received sent → persists input ≡ true
-      → Dialogue (received ++ input) (sent ++ respond true input)
+pub data Dialogue : (received sent : List ℕ) (files : List Fetched) → Type 0 where
+  fresh : Dialogue [] [] []
+  replied : (received sent : List ℕ) (files : List Fetched) (input : List ℕ) (used : List Fetched) (response : List ℕ)
+      → Dialogue received sent files → persists input ≡ true → Answers true input used response
+      → Dialogue (received ++ input) (sent ++ response) (files ++ used)
 
 -- `input` に返してよい応答。`stays` が false なら、応答の中で `Connection: close` と伝えている。
-pub data Responds (stays : Bool) (late : Bool) (input : List ℕ) : (response : List ℕ) → Type 0 where
-  whole : IsReady input → (stays ≡ true → persists input ≡ true) → Responds stays late input (respond stays input)
+pub data Responds (stays : Bool) (late : Bool) (input : List ℕ) : (used : List Fetched) (response : List ℕ) → Type 0 where
+  whole : (used : List Fetched) (response : List ℕ) → IsReady input → (stays ≡ true → persists input ≡ true) → Answers stays input used response
+      → Responds stays late input used response
   -- 408。リクエストの途中で時間切れになったときだけ。何も届いていなければ、黙って閉じる
-  too_late : stays ≡ false → late ≡ true → (input ≡ [] → ⊥) → is_ready input ≡ false → Responds stays late input request_timeout
+  too_late : stays ≡ false → late ≡ true → (input ≡ [] → ⊥) → is_ready input ≡ false → Responds stays late input [] request_timeout
 
 -- 書き始めてしまえば、残りを書くときには、直前の処理が時間切れだったかどうかは問わない
 abbrev pub may_be_late : (part : List ℕ) (late : Bool) → Bool
@@ -48,21 +73,51 @@ pub record Continuation (talk : Talk) (bytes : List ℕ) : Type 0 where
   pub part : List ℕ
   pub rest : List ℕ
   pub stays : Bool
-  pub before : Dialogue past said
+  -- 前のやりとりで開いた file と、今の応答のために開いた file
+  pub earlier : List Fetched
+  pub used : List Fetched
+  pub before : Dialogue past said earlier
   pub received : past ++ input ≡ talk.received
   pub sent : said ++ part ≡ talk.sent
-  pub responds : Responds stays (may_be_late part talk.late) input (part ++ (bytes ++ rest))
+  pub files : earlier ++ used ≡ talk.files
+  pub responds : Responds stays (may_be_late part talk.late) input used (part ++ (bytes ++ rest))
+
+-- そろったリクエストが 1 つあり、まだ何も応答していない。それが指している file の名前は `name`
+pub record Asks (talk : Talk) (name : List ℕ) : Type 0 where
+  pub with_body : Bool
+  pub past : List ℕ
+  pub input : List ℕ
+  pub before : Dialogue past talk.sent talk.files
+  pub received : past ++ input ≡ talk.received
+  pub ready : IsReady input
+  pub is_wanted : wanted input ≡ some (name, with_body)
+
+-- 開いている file について、`P` が成り立つ
+abbrev pub OfHeld : Option Opened → (P : Fetched → Type 0) → Type 0
+OfHeld none _ = ⊥
+OfHeld (some it) P = P it.got
+
+-- file の処理でしてよいこと。開いている file かどうかは、`driver` の `Suits` が別に確かめる
+--   開く   **そろったリクエストが `wanted` で指している名前だけ。** `public/` の外は指せない（`httpd/files/specs/Names.antt`）
+--   読む   まだ続きがあるときだけ。合わせて `largest` bytes まで
+--   閉じる 読み終えたとき
+abbrev pub MayHandle : Talk → FileStep → Type 0
+MayHandle talk (opening path) = (name : List ℕ) × Asks talk name × (path ≡ path_of name)
+MayHandle talk (loading _ size) = OfHeld talk.held λ it. (it.progress ≡ going) × (length it.contents + size ≤ largest)
+MayHandle talk (closing _) = OfHeld talk.held IsRead
 
 -- **読んでよいのは、前の応答を全部送り終えていて、今のリクエストがまだそろっていないときだけ。**
 -- 書いたあとに読むのは、新しいリクエストの始まりだけ。前のリクエストの続きを、時間を計り直して読むことはできない。
 -- **書いてよいのは、そろったリクエストへの正しい応答の、まだ送っていない部分の先頭だけ。**
+-- **どちらも、file を開いたままではできない。** だから、遅い相手を待つ間、file を開いたままにすることはない。
 abbrev pub WebRule : Allows
 WebRule _ nothing = ⊥
 WebRule talk (reading limit) =
-    (limit ≡ time_limit) × (past input : List ℕ) × (past ++ input ≡ talk.received) × Dialogue past talk.sent
+    (limit ≡ time_limit) × (past input : List ℕ) × (past ++ input ≡ talk.received) × Dialogue past talk.sent talk.files
     × (is_ready input ≡ false) × (length input < 4096)
-    × (talk.wrote ≡ true → input ≡ [])
-WebRule talk (writing bytes limit) = (limit ≡ time_limit) × Continuation talk bytes
+    × (talk.wrote ≡ true → input ≡ []) × (talk.held ≡ none)
+WebRule talk (writing bytes limit) = (limit ≡ time_limit) × Continuation talk bytes × (talk.held ≡ none)
+WebRule talk (on_file step) = MayHandle talk step
 
 -- `Connection: close` と伝えた応答を、最後まで送った
 pub record Concluded (talk : Talk) : Type 0 where
@@ -70,12 +125,15 @@ pub record Concluded (talk : Talk) : Type 0 where
   pub input : List ℕ
   pub said : List ℕ
   pub response : List ℕ
-  pub before : Dialogue past said
+  pub earlier : List Fetched
+  pub used : List Fetched
+  pub before : Dialogue past said earlier
   pub received : past ++ input ≡ talk.received
   pub sent : said ++ response ≡ talk.sent
+  pub files : earlier ++ used ≡ talk.files
   pub late : Bool
-  pub responds : Responds false late input response
+  pub responds : Responds false late input used response
 
--- **終えてよいのは、最後の処理が 1 byte も進まなかったとき（切断か失敗か時間切れ）か、閉じると伝えた応答を送り終えたときだけ。**
+-- **終えてよいのは、最後の処理が 1 byte も進まなかったとき（切断か失敗か時間切れ）か、閉じると伝えた応答を送り終えたときだけ。どちらでも、file は閉じてある。**
 abbrev pub WebEnds : Talk → Type 0
-WebEnds talk = (talk.stopped ≡ true) ⊎ Concluded talk
+WebEnds talk = (talk.held ≡ none) × ((talk.stopped ≡ true) ⊎ Concluded talk)

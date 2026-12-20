@@ -1,7 +1,7 @@
 -- `Talks EchoRule` から言えること。`Serving` の `Visit` は、どの接続の記録も `EchoRule` に従うと約束しているので、これはどの接続にも当てはまる。
 from Prim.Native.Nat use ℕ
 from Rattle.driver.specs use
-    Blocked, IsFor, IsWaiting, Order, Talk, Talks, Time, Timed, Wait, begins, expires, first, free, is_late, limit_of, moves, nothing, ran, reading, seconds_of, waiting, waits, writing
+    Blocked, IsFor, IsWaiting, Order, Talk, Talks, Time, Timed, Wait, begins, expires, first, free, handles, is_late, limit_of, moves, nothing, on_file, ran, reading, seconds_of, waiting, waits, writing
 from Rattle.echo.specs.Talking use EchoRule, time_limit
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
@@ -18,6 +18,8 @@ in_order begins = ([], refl)
 in_order (waits _ _ _ _ _ _ so_far _ _ _ _ _) = in_order so_far
 in_order (expires _ _ _ _ _ _ so_far _ _ _ _ _) = in_order so_far
 in_order (moves _ _ _ nothing _ _ _ _ never _ _) = absurd never
+in_order (moves _ _ _ (on_file _) _ _ _ _ never _ _) = absurd never
+in_order (handles _ _ _ _ _ _ _ _ never _ _) = absurd never
 in_order (moves _ talk _ (reading _) _ call _ _ (_, is_all) _ _) = (bytes_read call, ap (◌++ bytes_read call) is_all)
 in_order (moves _ talk _ (writing bytes _) _ call _ _ (_, rest, left) _ _) =
     (drop (count_of call) bytes ++ rest,
@@ -54,12 +56,14 @@ still_blocked {since = since} now call (before, after, begun, is, one, all) bloc
 -- 1 回ごとに計り直す
 afresh : (order : Order) (talk : Talk) → EchoRule talk order → {was_reading : Bool} {since now : Time} → first (ran was_reading since) order now ≡ now
 afresh nothing _ never = absurd never
+afresh (on_file _) _ never = absurd never
 afresh (reading _) _ (is, _) {was_reading} {since} {now} = ap (λ limit. first (ran was_reading since) (reading limit) now) is
 afresh (writing bytes _) _ (is, _, _) {was_reading} {since} {now} = ap (λ limit. first (ran was_reading since) (writing bytes limit) now) is
 
 -- 待っている接続は、`since` からずっと待っている
 pub since_when : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks EchoRule client calls talk wait → Began wait calls
 since_when begins = tt
+since_when (handles _ _ _ _ _ _ _ _ never _ _) = absurd never
 since_when (waits calls _ free _ now call _ _ _ _ blocked _) = (calls, [], call, refl, blocked, tt)
 since_when (waits calls talk (ran _ _) order now call _ _ allowed _ blocked _) =
     subst (λ since. BlockedSince since (calls ++ [ (now, call) ])) (sym (afresh order talk allowed)) (calls, [], call, refl, blocked, tt)
@@ -75,6 +79,7 @@ TimedOut calls =
 
 limit_is : (order : Order) (talk : Talk) → EchoRule talk order → limit_of order ≡ seconds_of time_limit
 limit_is nothing _ never = absurd never
+limit_is (on_file _) _ never = absurd never
 limit_is (reading _) _ (is, _) = ap seconds_of is
 limit_is (writing _ _) _ (is, _, _) = ap seconds_of is
 
@@ -83,6 +88,8 @@ pub timed_out : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} 
 timed_out begins _ never = absurd (cc only never)
 timed_out (waits _ _ _ _ _ _ _ _ _ _ _ _) never _ = absurd (never tt)
 timed_out (moves _ _ _ nothing _ _ _ _ never _ _) _ _ = absurd never
+timed_out (moves _ _ _ (on_file _) _ _ _ _ never _ _) _ _ = absurd never
+timed_out (handles _ _ _ _ _ _ _ _ never _ _) _ _ = absurd never
 timed_out (moves _ _ _ (reading _) _ _ _ _ _ _ _) _ never = absurd (cc only never)
 timed_out (moves _ _ _ (writing _ _) _ _ _ _ _ _ _) _ never = absurd (cc only never)
 timed_out (expires calls talk free order now call _ _ allowed _ blocked late) _ _ =

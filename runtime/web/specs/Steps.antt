@@ -1,12 +1,14 @@
 -- 内部の関数の約束。
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.answers.specs use is_ready
-from Rattle.driver.specs use Talk
-from Rattle.web.specs.Talking use Dialogue, IsReady, Responds
+from Rattle.driver.specs use Fetched, Talk
+from Rattle.files.specs use found_in, path_of
+from Rattle.web.specs.Talking use Dialogue, IsRead, IsReady, Responds, found
 from Rattle.web.types use Gone, Late, Received, Whole
 from native.List use length, take
 from std.Bool use Bool, false, true
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none
 from std.Path use ◌≡◌
 
 -- 受け取ったものを置く場所の大きさ。4095 bytes 届いたあとに、もう 1 回読める
@@ -31,10 +33,31 @@ pub record MayAnswer (talk : Talk) (response : List ℕ) : Type 0 where
   pub past : List ℕ
   pub input : List ℕ
   pub stays : Bool
-  pub before : Dialogue past talk.sent
+  pub earlier : List Fetched
+  pub used : List Fetched
+  pub before : Dialogue past talk.sent earlier
   pub received : past ++ input ≡ talk.received
-  pub responds : Responds stays talk.late input response
+  pub files : earlier ++ used ≡ talk.files
+  pub responds : Responds stays talk.late input used response
 
 abbrev pub Sent : Bool → (before after : Talk) (response : List ℕ) → Type 0
 Sent true before after response = after.sent ≡ before.sent ++ response
 Sent false _ after _ = after.stopped ≡ true
+
+-- file を 1 つ開いて閉じたあと。読み書きの履歴は変わらない
+abbrev pub Read : (name : List ℕ) (result : Option ℕ) (contents : List ℕ) (before after : Talk) → Type 0
+Read name result contents before after =
+    (after.received ≡ before.received) × (after.sent ≡ before.sent) × (after.late ≡ before.late)
+    × (got : Fetched) × (before.files ++ [ got ] ≡ after.files) × (after.held ≡ none)
+    × (got.path ≡ path_of name) × IsRead got × (found_in result contents ≡ found got)
+
+-- file の応答を送り終えたか、途中で進めなくなった。`ready` は、file を読み終えて、送り始めるときの履歴
+pub record SentFile (result stays : Bool) (after : Talk) : Type 0 where
+  pub ready : Talk
+  pub response : List ℕ
+  pub answer : MayAnswer ready response
+  pub same_stays : answer.stays ≡ stays
+  pub received : after.received ≡ ready.received
+  pub files : after.files ≡ ready.files
+  pub closed : after.held ≡ none
+  pub sent : Sent result ready after response

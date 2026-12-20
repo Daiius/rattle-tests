@@ -1,4 +1,4 @@
-//! 127.0.0.1:18084 で待ち受け、HTTP のリクエストに、決まったページを返す server。keep-alive に対応する。
+//! 127.0.0.1:18084 で待ち受け、HTTP のリクエストに、決まったページか `public/` の中の file を返す server。keep-alive に対応する。
 //!
 //! 接続 1 本との会話は、上から順に読める `async fn converse` に書いてある。どのリクエストに何を返すかは `httpd/answers` が決め、
 //! 複数の接続を並行に進めるのは `server` の `serve` の仕事である。
@@ -8,7 +8,8 @@
 #![targets("x86_64-linux")]
 
 use answers::pages::REQUEST_TIMEOUT;
-use answers::{is_ready, persists, respond};
+use answers::{file_response, is_ready, persists, respond, wanted};
+use files::{LARGEST, PAGE, append};
 use driver::{Limit, Rule, SIZE, Stream};
 use server::serve;
 
@@ -50,16 +51,19 @@ async fn converse(mut stream: Stream<Web>) -> Stream<Web>
     loop {
         let mut input = [0; ROOM];
         let mut stays = false;
-        let response: &'static [u8] = match receive(&mut stream, &mut input).await {
+        let is_sent = match receive(&mut stream, &mut input).await {
             Received::Whole(size) => {
                 let request = input.split_at(size).0;
                 stays = persists(request);
-                respond(stays, request)
+                let mut place = [0; 101];
+                match wanted(request, &mut place) {
+                    Some((name, with_body)) => send_file(&mut stream, stays, request, name, with_body).await,
+                    None => send(&mut stream, respond(stays, request)).await,
+                }
             }
-            Received::Late => &REQUEST_TIMEOUT,
+            Received::Late => send(&mut stream, &REQUEST_TIMEOUT).await,
             Received::Gone => return stream,
         };
-        let is_sent = send(&mut stream, response).await;
         if !is_sent || !stays {
             return stream;
         }
@@ -69,9 +73,11 @@ async fn converse(mut stream: Stream<Web>) -> Stream<Web>
 /// リクエスト 1 つを、応答できるだけ届くまで受け取り、`place` の先頭に置く。
 async fn receive(stream: &mut Stream<Web>, place: &mut [u8]) -> Received
     requires idle { stream.old.talk.pending ≡ specs.nothing }
-    requires before { specs.Dialogue stream.old.talk.received stream.old.talk.sent }
+    requires before { specs.Dialogue stream.old.talk.received stream.old.talk.sent stream.old.talk.files }
+    requires closed { stream.old.talk.held ≡ specs.none }
     requires room { length place.old ≡ specs.room }
     ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.sent ≡ stream.old.talk.sent) }
+    ensures files { (stream.new.talk.files ≡ stream.old.talk.files) × (stream.new.talk.held ≡ specs.none) }
     ensures came { specs.Came result stream.old.talk stream.new.talk place.new }
 {
     let mut size = 0;
@@ -86,17 +92,70 @@ async fn receive(stream: &mut Stream<Web>, place: &mut [u8]) -> Received
     Received::Whole(size)
 }
 
+/// file を読み、応答を組み立てて送る。読み終えて閉じてから、送り始める。
+async fn send_file(stream: &mut Stream<Web>, stays: bool, request: &[u8], name: &[u8], with_body: bool) -> bool
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires asks { (it : specs.Asks stream.old.talk name.now) × (it.input ≡ request.now) × (it.with_body ≡ with_body) }
+    requires stays { stays ≡ true → specs.persists request.now ≡ true }
+    requires closed { stream.old.talk.held ≡ specs.none }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.received ≡ stream.old.talk.received) }
+    ensures sent { specs.SentFile result stays stream.new.talk }
+{
+    let mut contents = Box::new([0; LARGEST]);
+    let found = fetch(stream, name, &mut *contents).await;
+    let mut page = Box::new([0; PAGE]);
+    let response = file_response(stays, &mut *page, request, name, &*contents, found, with_body);
+    send(stream, response).await
+}
+
+/// `public/` の中の file を開き、512 bytes ずつ読み、閉じる。開けないか、読めなければ `None`。
+/// 1 回ずつ実行器に頼むので、大きい file でも、途中でほかの接続に順番が回る。
+async fn fetch(stream: &mut Stream<Web>, name: &[u8], contents: &mut [u8]) -> Option<usize>
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires asks { specs.Asks stream.old.talk name.now }
+    requires closed { stream.old.talk.held ≡ specs.none }
+    requires room { length contents.old ≡ specs.largest }
+    ensures room { length contents.new ≡ specs.largest }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) }
+    ensures read { specs.Read name.now result contents.new stream.old.talk stream.new.talk }
+{
+    let mut path = [0; 128];
+    let size = append(&mut path, 0, b"public/");
+    let size = append(&mut path, size, name);
+    let size = append(&mut path, size, &[0]);
+    let opened = stream.open_file(path.split_at(size).0).await;
+    if opened.is_failed {
+        return None;
+    }
+    let mut count = 0;
+    while count < LARGEST {
+        let free = LARGEST - count;
+        let answer = stream.load(opened.file, if free < SIZE { free } else { SIZE }).await;
+        if answer.is_failed || answer.count == 0 {
+            stream.close_file(opened.file).await;
+            return if answer.is_failed { None } else { Some(count) };
+        }
+        keep(contents, count, answer.bytes.split_at(answer.count).0);
+        count += answer.count;
+    }
+    stream.close_file(opened.file).await;
+    Some(count)
+}
+
 /// 応答を最後まで送る。途中で進めなくなったら `false`。
 async fn send(stream: &mut Stream<Web>, response: &[u8]) -> bool
     requires idle { stream.old.talk.pending ≡ specs.nothing }
     requires allowed { specs.MayAnswer stream.old.talk response.now }
-    requires short { length response.now ≤ specs.chunk }
+    requires closed { stream.old.talk.held ≡ specs.none }
     ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.received ≡ stream.old.talk.received) }
+    ensures files { (stream.new.talk.files ≡ stream.old.talk.files) × (stream.new.talk.held ≡ specs.none) }
     ensures sent { specs.Sent result stream.old.talk stream.new.talk response.now }
 {
     let mut start = 0;
     while start < response.len() {
-        let count = stream.write(response.split_at(start).1, LIMIT).await.count;
+        let left = response.split_at(start).1;
+        let size = if left.len() < SIZE { left.len() } else { SIZE };
+        let count = stream.write(left.split_at(size).0, LIMIT).await.count;
         if count == 0 {
             return false;
         }

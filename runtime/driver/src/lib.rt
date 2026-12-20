@@ -15,6 +15,7 @@ use std::cell::HasKey;
 use std::future::Future;
 use std::io;
 use std::marker::{Model, PhantomData};
+use std::os::linux;
 use std::sync::{Arc, KeyedMutex};
 use std::task::{Context, Poll};
 
@@ -38,10 +39,26 @@ pub enum Limit {
     Total(u64),
 }
 
-/// 頼みごと。`is_read` なら読む。そうでなければ `bytes` の先頭 `size` bytes を書く。待つのは `limit` まで。
+/// 頼みごとの種類。
+#[derive(Clone, Copy)]
+pub enum Kind {
+    /// 接続から読む
+    Read,
+    /// 接続へ、`bytes` の先頭 `size` bytes を書く
+    Write,
+    /// `bytes` の先頭 `size` bytes が表す path の file を開く
+    Open,
+    /// 開いた `file` から、`size` bytes まで読む
+    Load,
+    /// 開いた `file` を閉じる
+    Close,
+}
+
+/// 頼みごと。接続の読み書きを待つのは `limit` まで。file の処理は待たない。
 #[derive(Clone, Copy)]
 pub struct Errand {
-    pub is_read: bool,
+    pub kind: Kind,
+    pub file: u32,
     pub bytes: [u8; SIZE],
     pub size: usize,
     pub limit: Limit,
@@ -54,6 +71,19 @@ pub struct Answer {
     pub count: usize,
     /// 時間切れで打ち切った
     pub is_late: bool,
+    /// file の処理が失敗した
+    pub is_failed: bool,
+    /// 開いた file の file descriptor
+    pub file: u32,
+}
+
+impl Answer {
+    /// 接続の読み書きの返事
+    const fn of(bytes: [u8; SIZE], count: usize, is_late: bool) -> Answer
+        ensures { result ≡ record { bytes = bytes; count = count; is_late = is_late; is_failed = false; file = 0 } }
+    {
+        Answer { bytes, count, is_late, is_failed: false, file: 0 }
+    }
 }
 
 /// 頼みごとの進み具合。
@@ -109,6 +139,7 @@ pub struct Driver<R: Rule> {
     last: Option<(bool, Option<u64>)>,
     ghost name: { done.name ≡ mailbox.first.done.name },
     ghost holds: { specs.Holds R-Rule.allows held (specs.talk_of done) },
+    ghost waits: { specs.OnlyStream held since },
 }
 
 impl<R: Rule> Model for Driver<R> {
@@ -219,10 +250,10 @@ impl<R: Rule> Driver<R> {
         self.held.is_some()
     }
 
-    /// 引き受けた頼みごとの返事を置く。
-    fn post(&mut self, answer: Answer, is_read: bool, since: Option<u64>)
+    /// 引き受けた頼みごとの返事を置く。`last` は、最後に終わった読み書きと、その計り始め。
+    fn post(&mut self, answer: Answer, last: Option<(bool, Option<u64>)>)
         requires fits { specs.Fits self.old.talk.pending answer }
-        ensures { self.new ≡ record { id = self.old.id; talk = specs.answered answer self.old.talk; wait = specs.ran is_read since } }
+        ensures { self.new ≡ record { id = self.old.id; talk = specs.answered answer self.old.talk; wait = specs.last_of last } }
     {
         let (mailbox, done) = (&*self.mailbox, &mut self.done);
         mailbox.with(move |state|
@@ -236,7 +267,7 @@ impl<R: Rule> Driver<R> {
         });
         self.held = None;
         self.since = None;
-        self.last = Some((is_read, since));
+        self.last = last;
     }
 
     /// 引き受けたものがあれば、その system call を 1 回行う。今はできない（EAGAIN）なら `false` を返し、引き受けたままにする。
@@ -248,19 +279,23 @@ impl<R: Rule> Driver<R> {
         let Some(errand) = self.held else {
             return true;
         };
+        if is_on_file(errand.kind) {
+            self.post(handle(errand), self.last);
+            return true;
+        }
         let since = match self.since {
             Some(since) => since,
             None => begin(self.last, errand, now),
         };
         let Some(answer) = perform(descriptor, errand) else {
             if is_late(errand.limit, since, now) {
-                self.post(Answer { bytes: [0; SIZE], count: 0, is_late: true }, errand.is_read, since);
+                self.post(Answer::of([0; SIZE], 0, true), Some((is_read(errand.kind), since)));
                 return true;
             }
             self.since = Some(since);
             return false;
         };
-        self.post(answer, errand.is_read, since);
+        self.post(answer, Some((is_read(errand.kind), since)));
         true
     }
 
@@ -278,8 +313,28 @@ impl<R: Rule> Driver<R> {
     }
 }
 
+fn is_on_file(kind: Kind) -> bool
+    ensures { result ≡ specs.is_on_file kind }
+{
+    match kind {
+        Kind::Read => false,
+        Kind::Write => false,
+        _ => true,
+    }
+}
+
+fn is_read(kind: Kind) -> bool
+    ensures { result ≡ specs.reads_stream kind }
+{
+    match kind {
+        Kind::Read => true,
+        _ => false,
+    }
+}
+
 /// まだ待っていない頼みごとの、計り始めの時刻。`Total` なら、直前に終わった同じ向きの処理から引き継ぐ。
 fn begin(last: Option<(bool, Option<u64>)>, errand: Errand, now: Option<u64>) -> Option<u64>
+    requires { specs.is_on_file errand.kind ≡ false }
     ensures { result ≡ specs.first (specs.last_of last) (specs.order_of errand) now }
 {
     let Some((was_read, since)) = last else {
@@ -287,7 +342,7 @@ fn begin(last: Option<(bool, Option<u64>)>, errand: Errand, now: Option<u64>) ->
     };
     match errand.limit {
         Limit::Each(_) => now,
-        Limit::Total(_) => if was_read == errand.is_read { since } else { now },
+        Limit::Total(_) => if was_read == is_read(errand.kind) { since } else { now },
     }
 }
 
@@ -337,7 +392,7 @@ impl<R: Rule> Stream<R> {
         ensures id { self.new.id ≡ self.old.id }
         ensures talk { self.new.talk ≡ specs.after (specs.reading limit) result self.old.talk }
     {
-        self.ask(Errand { is_read: true, bytes: [0; SIZE], size: 0, limit });
+        self.ask(Errand { kind: Kind::Read, file: 0, bytes: [0; SIZE], size: 0, limit });
         loop {
             if let Some(answer) = self.collect() {
                 return answer;
@@ -358,7 +413,7 @@ impl<R: Rule> Stream<R> {
         let mut copied = [0; SIZE];
         let (front, _rest) = copied.split_at_mut(bytes.len());
         front.copy_from_slice(bytes);
-        self.ask(Errand { is_read: false, bytes: copied, size: bytes.len(), limit });
+        self.ask(Errand { kind: Kind::Write, file: 0, bytes: copied, size: bytes.len(), limit });
         loop {
             if let Some(answer) = self.collect() {
                 return answer;
@@ -366,26 +421,118 @@ impl<R: Rule> Stream<R> {
             Pause { is_over: false }.await;
         }
     }
+
+    /// file の処理を頼み、返事を待つ。
+    async fn file(&mut self, errand: Errand) -> Answer
+        requires idle { self.old.talk.pending ≡ specs.nothing }
+        requires allowed { specs.IsAllowed R-Rule.allows self.old.talk errand }
+        ensures at_most { specs.Fits (specs.order_of errand) result }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures talk { self.new.talk ≡ specs.after (specs.order_of errand) result self.old.talk }
+    {
+        self.ask(errand);
+        loop {
+            if let Some(answer) = self.collect() {
+                return answer;
+            }
+            Pause { is_over: false }.await;
+        }
+    }
+
+    /// file を開く。`path` は NUL で終わる。開けなければ `is_failed`。開けたら、`file` を `close` に渡して閉じる。
+    pub async fn open_file(&mut self, path: &[u8]) -> Answer
+        requires idle { self.old.talk.pending ≡ specs.nothing }
+        requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.opening path.now)) }
+        requires apt { specs.Suits self.old.talk.held (specs.opening path.now) }
+        requires size { length path.now ≤ specs.chunk }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures talk { self.new.talk ≡ specs.after (specs.on_file (specs.opening path.now)) result self.old.talk }
+    {
+        let mut copied = [0; SIZE];
+        let (front, _rest) = copied.split_at_mut(path.len());
+        front.copy_from_slice(path);
+        self.file(Errand { kind: Kind::Open, file: 0, bytes: copied, size: path.len(), limit: Limit::Each(0) }).await
+    }
+
+    /// 開いた file の続きを、`size` bytes まで読む。`count` が 0 なら、file の終わりか、失敗（`is_failed`）。
+    pub async fn load(&mut self, file: u32, size: usize) -> Answer
+        requires idle { self.old.talk.pending ≡ specs.nothing }
+        requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.loading file size)) }
+        requires apt { specs.Suits self.old.talk.held (specs.loading file size) }
+        requires size { size ≤ specs.chunk }
+        ensures at_most { result.count ≤ size }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures talk { self.new.talk ≡ specs.after (specs.on_file (specs.loading file size)) result self.old.talk }
+    {
+        self.file(Errand { kind: Kind::Load, file, bytes: [0; SIZE], size, limit: Limit::Each(0) }).await
+    }
+
+    /// 開いた file を閉じる。
+    pub async fn close_file(&mut self, file: u32) -> Answer
+        requires idle { self.old.talk.pending ≡ specs.nothing }
+        requires allowed { R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.closing file)) }
+        requires apt { specs.Suits self.old.talk.held (specs.closing file) }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures talk { self.new.talk ≡ specs.after (specs.on_file (specs.closing file)) result self.old.talk }
+    {
+        self.file(Errand { kind: Kind::Close, file, bytes: [0; SIZE], size: 0, limit: Limit::Each(0) }).await
+    }
 }
 
 /// 頼みごとの system call を 1 回だけ行う。今はできないなら `None`。ほかの失敗は、0 bytes 進んだと答える。
 fn perform(descriptor: u32, errand: Errand) -> Option<Answer>
     requires { specs.IsSane errand }
+    requires on_stream { specs.is_on_file errand.kind ≡ false }
     ensures fits { (answer : _) → result ≡ Some answer → specs.Fits (specs.order_of errand) answer }
     always io { specs.Own (λ now. (call : _) × (io.old ++ [ call ] ≡ now) × specs.IsFor descriptor (specs.order_of errand) call) io.log }
     ensures io { specs.Performs descriptor errand result io.old io.new }
 {
-    if errand.is_read {
+    if is_read(errand.kind) {
         let mut bytes = [0; SIZE];
         return match io::read(descriptor, &mut bytes) {
-            Ok(count) => Some(Answer { bytes, count, is_late: false }),
-            Err(error) => if error.0 == 11 { None } else { Some(Answer { bytes, count: 0, is_late: false }) },
+            Ok(count) => Some(Answer::of(bytes, count, false)),
+            Err(error) => if error.0 == 11 { None } else { Some(Answer::of(bytes, 0, false)) },
         };
     }
     let (wanted, _rest) = errand.bytes.split_at(errand.size);
     match io::write(descriptor, wanted) {
-        Ok(count) => Some(Answer { bytes: errand.bytes, count, is_late: false }),
-        Err(error) => if error.0 == 11 { None } else { Some(Answer { bytes: errand.bytes, count: 0, is_late: false }) },
+        Ok(count) => Some(Answer::of(errand.bytes, count, false)),
+        Err(error) => if error.0 == 11 { None } else { Some(Answer::of(errand.bytes, 0, false)) },
+    }
+}
+
+const AT_FDCWD: u32 = 0xffffff9c;
+/// 読み取り専用で開き、symlink をたどらず、作業フォルダーの外へ出ない
+const HOW: [u8; 24] = [0, 0x09, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0];
+
+/// file の処理を 1 回行う。待たずに終わるものとして扱い、EAGAIN も失敗とみなす。
+fn handle(errand: Errand) -> Answer
+    requires able { specs.OnFile (specs.order_of errand) specs.CanDo }
+    requires sane { errand.size ≤ specs.chunk }
+    ensures fits { specs.Fits (specs.order_of errand) result }
+    always io { specs.Own (λ now. (call : _) × (io.old ++ [ call ] ≡ now) × specs.OnFile (specs.order_of errand) (λ step. specs.Does step call)) io.log }
+    ensures io { specs.Handled errand result io.old io.new }
+{
+    let mut bytes = [0; SIZE];
+    match errand.kind {
+        Kind::Open => {
+            let answer = linux::openat2(AT_FDCWD, errand.bytes.split_at(errand.size).0, &HOW, 24);
+            if answer < 0 {
+                return Answer { bytes, count: 0, is_late: false, is_failed: true, file: 0 };
+            }
+            Answer { bytes, count: 0, is_late: false, is_failed: false, file: answer as u32 }
+        }
+        Kind::Load => {
+            let answer = io::read(errand.file, bytes.split_at_mut(errand.size).0);
+            match answer {
+                Ok(count) => Answer { bytes, count, is_late: false, is_failed: false, file: 0 },
+                Err(_) => Answer { bytes, count: 0, is_late: false, is_failed: true, file: 0 },
+            }
+        }
+        _ => {
+            unsafe { linux::close(errand.file) };
+            Answer { bytes, count: 0, is_late: false, is_failed: false, file: 0 }
+        }
     }
 }
 

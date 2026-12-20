@@ -1,7 +1,8 @@
 -- 接続 1 本で行った system call と、履歴の関係。**まず `Talks` を読む。**
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, is_reading, limit_of, nothing, reading, writing
-from Rattle.driver.specs.Passing use Seat, after, order_of, settled
+from Rattle.driver.specs.History use Allows, Order, Talk, at_first, chunk, is_reading, filed, limit_of, nothing, on_file, reading, writing
+from Rattle.driver.specs.Files use Does, FileStep, Suits, outcome_of
+from Rattle.driver.specs.Passing use OnFile, Seat, after, order_of, settled
 from Rattle.driver.specs.Timing use Time, Timed, Wait, IsWaiting, first, free, is_late, ran, stamped, waiting
 from Rattle.driver.types use Answer, Errand
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
@@ -17,6 +18,7 @@ from std.Path use ◌≡◌
 -- 頼まれた処理を行う system call
 abbrev pub IsFor : (descriptor : ℕ) → Order → Exchange → Type 0
 IsFor _ nothing _ = ⊥
+IsFor _ (on_file _) _ = ⊥
 IsFor descriptor (reading _) call =
     (call.request.name ≡ "read") × (call.request.arguments ≡ [ descriptor, chunk ])
     × (count_of call ≤ chunk) × (length (bytes_read call) ≡ count_of call)
@@ -31,6 +33,7 @@ Blocked call = call.result ≡ negsuc 10
 -- その system call が終わったあとの履歴
 abbrev pub grown : Order → Exchange → Talk → Talk
 grown nothing _ talk = talk
+grown (on_file step) call talk = filed step (outcome_of call) talk
 grown (reading _) call talk = record talk { received = talk.received ++ bytes_read call; stopped = eqb (count_of call) 0; late = false; wrote = false }
 grown (writing bytes _) call talk = record talk { sent = talk.sent ++ take (count_of call) bytes; stopped = eqb (count_of call) 0; late = false; wrote = true }
 
@@ -63,6 +66,11 @@ pub data Talks (allows : Allows) (descriptor : ℕ) : (calls : List Timed) → (
       → Talks allows descriptor calls talk wait
       → Keeps wait order → allows talk order → IsFor descriptor order call → (Blocked call → ⊥)
       → Talks allows descriptor (calls ++ [ (now, call) ]) (grown order call talk) (ran (is_reading order) (first wait order now))
+  -- file の処理。待たずに終わるので、時間は計らない
+  handles : (calls : List Timed) (talk : Talk) (wait : Wait) (step : FileStep) (now : Time) (call : Exchange)
+      → Talks allows descriptor calls talk wait
+      → (IsWaiting wait → ⊥) → allows talk (on_file step) → Suits talk.held step → Does step call
+      → Talks allows descriptor (calls ++ [ (now, call) ]) (filed step (outcome_of call) talk) wait
 
 -- 時刻 `at` に行った `more` は、それまでの記録がどんなものでも、その続きとして正しい
 abbrev pub Continues : Allows → (descriptor : ℕ) (at : Time) (old new : Seat) (more : List Exchange) → Type 0
@@ -89,6 +97,12 @@ Gave order (Some it) call = (Blocked call → ⊥) × ((talk : Talk) → after o
 abbrev pub Performs : (descriptor : ℕ) → Errand → Option Answer → (before now : List Exchange) → Type 0
 Performs descriptor errand answer before now =
     (call : Exchange) × (before ++ [ call ] ≡ now) × IsFor descriptor (order_of errand) call × Gave (order_of errand) answer call
+
+-- file の処理の返事と、その system call の結果が合っている
+abbrev pub Handled : Errand → Answer → (before now : List Exchange) → Type 0
+Handled errand answer before now =
+    (call : Exchange) × (before ++ [ call ] ≡ now)
+    × OnFile (order_of errand) (λ step. Does step call × ((talk : Talk) → after (on_file step) answer talk ≡ settled (filed step (outcome_of call) talk)))
 
 -- `moved` が false なら、EAGAIN だったので待つ。system call は、あっても 1 回
 abbrev pub Works : Allows → (descriptor : ℕ) (at : Time) (moved : Bool) (old new : Seat) (before now : List Exchange) → Type 0

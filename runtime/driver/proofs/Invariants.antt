@@ -41,3 +41,8 @@ impl-Stream-R-2-write _ = record {
   loop-self = λ now.
       now.self.old ≡ record now.args.self.old { talk = asking (writing now.args.bytes.now now.args.limit) now.args.self.old.talk };
 }
+
+abbrev pub impl-Stream-R-2-file {𝓁} : (generics : _) → given.impl-Stream-R-2-file-given {𝓁, _} generics
+impl-Stream-R-2-file _ = record {
+  loop-self = λ now. now.self.old ≡ record now.args.self.old { talk = asking (order_of now.args.errand) now.args.self.old.talk };
+}

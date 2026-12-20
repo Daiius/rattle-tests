@@ -1,9 +1,10 @@
 -- 頼みごとの受け渡し。mailbox の状態と、両側の履歴の関係。
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from Rattle.driver.specs.History use Allows, Order, Talk, chunk, nothing, reading, writing
+from Rattle.driver.specs.History use Allows, Order, Talk, chunk, filed, nothing, on_file, reading, writing
+from Rattle.driver.specs.Files use FileStep, Opened, Outcome, Suits, closing, loading, opening, refused, worked
 from Rattle.driver.specs.Timing use Time, Wait, free, ran, waiting
-from Rattle.driver.types use Answer, Asked, Done, Errand, Idle, Phase, Taken
-from RattleGenerated.Prelude use None, Option, Some
+from Rattle.driver.types use Answer, Asked, Close, Done, Errand, Idle, Kind, Load, Open, Phase, Read, Taken, Write
+from RattleGenerated.Prelude use None, Option, Some, ⊤
 from native.Bool use eqb
 from native.List use length, take
 from std.Bool use Bool, cond, false, true
@@ -21,11 +22,33 @@ pub record Seat : Type 0 where
   pub talk : Talk
   pub wait : Wait
 
+abbrev pub reads_stream : Kind → Bool
+reads_stream Read = true
+reads_stream _ = false
+
+-- file の処理か
+abbrev pub is_on_file : Kind → Bool
+is_on_file Read = false
+is_on_file Write = false
+is_on_file _ = true
+
+abbrev pub order_as : Kind → Errand → Order
+order_as Read it = reading it.limit
+order_as Write it = writing (take it.size it.bytes) it.limit
+order_as Open it = on_file (opening (take it.size it.bytes))
+order_as Load it = on_file (loading it.file it.size)
+order_as Close it = on_file (closing it.file)
+
 abbrev pub order_of : Errand → Order
-order_of it = cond it.is_read (reading it.limit) (writing (take it.size it.bytes) it.limit)
+order_of it = order_as it.kind it
 
 abbrev pub IsSane : Errand → Type 0
-IsSane it = (it.size ≤ chunk) × (it.is_read ≡ false → 0 < it.size)
+IsSane it = (it.size ≤ chunk) × (it.kind ≡ Write → 0 < it.size)
+
+-- file の処理なら、今の状態でしてよいもの
+abbrev pub IsApt : Option Opened → Order → Type 0
+IsApt held (on_file step) = Suits held step
+IsApt _ _ = ⊤
 
 abbrev pub asking : Order → Talk → Talk
 asking order talk = record talk { pending = order }
@@ -34,14 +57,24 @@ asking order talk = record talk { pending = order }
 abbrev pub settled : Talk → Talk
 settled = asking nothing
 
+-- file の処理で、`P` が成り立つ
+abbrev pub OnFile : Order → (P : FileStep → Type 0) → Type 0
+OnFile (on_file step) P = P step
+OnFile _ _ = ⊥
+
+-- 返事が言っている結果
+abbrev pub told_by : Answer → Outcome
+told_by it = cond it.is_failed refused (worked it.file (take it.count it.bytes))
+
 -- 頼んでいた処理が `count` bytes 進んだあとの履歴
 abbrev pub after : Order → Answer → Talk → Talk
 after nothing _ talk = talk
+after (on_file step) it talk = settled (filed step (told_by it) talk)
 after (reading _) it talk = record {
-  pending = nothing; received = talk.received ++ take it.count it.bytes; sent = talk.sent; stopped = eqb it.count 0; late = it.is_late; wrote = false;
+  pending = nothing; received = talk.received ++ take it.count it.bytes; sent = talk.sent; stopped = eqb it.count 0; late = it.is_late; wrote = false; files = talk.files; held = talk.held;
 }
 after (writing bytes _) it talk = record {
-  pending = nothing; received = talk.received; sent = talk.sent ++ take it.count bytes; stopped = eqb it.count 0; late = it.is_late; wrote = true;
+  pending = nothing; received = talk.received; sent = talk.sent ++ take it.count bytes; stopped = eqb it.count 0; late = it.is_late; wrote = true; files = talk.files; held = talk.held;
 }
 
 abbrev pub answered : Answer → Talk → Talk
@@ -50,12 +83,14 @@ answered it talk = after talk.pending it talk
 -- 返事が、頼んだ大きさを超えていない
 abbrev pub Fits : Order → Answer → Type 0
 Fits nothing _ = ⊥
+Fits (on_file (loading _ size)) it = it.count ≤ size
+Fits (on_file _) _ = ⊤
 Fits (reading _) it = it.count ≤ chunk
 Fits (writing bytes _) it = it.count ≤ length bytes
 
 -- 頼みごとは、規則が許したもの
 abbrev pub IsAllowed : Allows → Talk → Errand → Type 0
-IsAllowed allows talk it = IsSane it × allows (settled talk) (order_of it)
+IsAllowed allows talk it = IsSane it × allows (settled talk) (order_of it) × IsApt talk.held (order_of it)
 
 -- **両側の履歴のずれは、mailbox にある分だけ。**
 abbrev pub Linked : Allows → Phase → (told done : Talk) → Type 0
@@ -84,6 +119,11 @@ last_of None = free
 abbrev pub wait_in : (held : Option Errand) (since : Option Time) (last : Option (Bool × Time)) → Wait
 wait_in (Some it) (Some since) _ = waiting (order_of it) since
 wait_in _ _ last = last_of last
+
+-- 待っているのは、接続の読み書きだけ
+abbrev pub OnlyStream : (held : Option Errand) (since : Option Time) → Type 0
+OnlyStream (Some it) (Some _) = is_on_file it.kind ≡ false
+OnlyStream _ _ = ⊤
 
 -- 実行器が引き受けているもの
 abbrev pub Holds : Allows → Option Errand → Talk → Type 0

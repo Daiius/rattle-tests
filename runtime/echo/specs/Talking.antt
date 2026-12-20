@@ -1,6 +1,6 @@
 -- 接続 1 本との会話。**まず `EchoRule` を読む。**
 from Prim.Native.Nat use ℕ
-from Rattle.driver.specs use Allows, Talk, nothing, reading, writing
+from Rattle.driver.specs use Allows, Talk, nothing, on_file, reading, writing
 from Rattle.driver.types use Each, Limit
 from std.Bool use true
 from std.List use List, ◌++◌
@@ -13,6 +13,8 @@ time_limit = Each 10
 
 abbrev pub EchoRule : Allows
 EchoRule _ nothing = ⊥
+-- file には触らない
+EchoRule _ (on_file _) = ⊥
 EchoRule talk (reading limit) = (limit ≡ time_limit) × (talk.sent ≡ talk.received)
 EchoRule talk (writing bytes limit) = (limit ≡ time_limit) × (rest : List ℕ) × (talk.sent ++ (bytes ++ rest) ≡ talk.received)
 

@@ -1,16 +1,16 @@
 -- **リクエストの境目は、届いた byte 列だけで決まる。** 仕様の読み方によって、違う場所で区切られることはない（request smuggling の入り込む余地がない）。
 --   same_boundaries  区切り方が 2 つあれば、一方は、他方を途中で止めたものである。境目の位置は食い違わない
---   same_next        次のリクエストに返すものは、その後ろに何が届いていても同じ
+--   same_next        次のリクエストに返すものは、その後ろに何が届いていても同じ（file の名前も。`same_answers`）
 --   nothing_left     次を読むのは、そろったリクエストに全部応答し終えたときだけ
---   one_way          次を読むときまでに送ったものは、届いた byte 列だけで 1 つに決まる
+--   one_way          次を読むときまでに送ったものは、届いた byte 列と、そのとき file から読めた中身だけで 1 つに決まる
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.answers.specs use answer, blank_line, has_end, is_enough, is_exact, is_ready, limit, persists, too_large, respond
-from Rattle.driver.specs use Talk, reading
+from Rattle.answers.specs use answer, blank_line, has_end, is_enough, is_exact, is_ready, limit, persists, too_large, respond, file_response, wanted, wanted_by
+from Rattle.driver.specs use Fetched, Talk, reading
 from Rattle.driver.types use Limit
 from Rattle.request.specs use line, new_line, parse, stays_open
 from Rattle.request.specs.Lemmas.Meaning use longer
 from Rattle.request.specs.Lemmas.Tools use both, equal, front_is, inside
-from Rattle.web.specs.Talking use Dialogue, WebRule, fresh, replied
+from Rattle.web.specs.Talking use Answers, Dialogue, WebRule, fixed, found, fresh, from_file, replied
 from Rattle.core.specs.Sequences.Search use starts_with
 from native.Bool use eqb, leb, ltb
 from native.List use drop, drop_left, length, length-append, take, take_left
@@ -18,7 +18,7 @@ from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
 -- ---- 区切ったもの
 
@@ -27,10 +27,11 @@ abbrev pub joined : List (List ℕ) → List ℕ
 joined [] = []
 joined (request ∷ rest) = request ++ joined rest
 
--- それぞれへの応答を、順につないだもの
-abbrev pub replies : List (List ℕ) → List ℕ
-replies [] = []
-replies (request ∷ rest) = respond true request ++ replies rest
+-- それぞれへの応答を、順につないだもの。`files` は、そのために開いた file の全部
+pub data Serves : (requests : List (List ℕ)) (files : List Fetched) (sent : List ℕ) → Type 0 where
+  nil : Serves [] [] []
+  cons : (request : List ℕ) (rest : List (List ℕ)) (used files : List Fetched) (response sent : List ℕ)
+      → Answers true request used response → Serves rest files sent → Serves (request ∷ rest) (used ++ files) (response ++ sent)
 
 -- どれも、ちょうど 1 リクエスト分である
 pub data Whole : List (List ℕ) → Type 0 where
@@ -127,6 +128,25 @@ same_next stays request more is =
     ∙ ap (λ a. cond (has_end request) (answer stays a) too_large)
         (longer request more it.method it.target (length request) it.is_parsed ∙ sym it.is_parsed)
 
+-- 探す file も同じ
+pub same_wanted : (request more : List ℕ) → persists request ≡ true → wanted (request ++ more) ≡ wanted request
+same_wanted request more is =
+    let it = reads request is in
+    ap (λ a. cond a (wanted_by (parse (request ++ more))) none) (ended_longer request more it.is_ended ∙ sym it.is_ended)
+    ∙ ap (λ a. cond (has_end request) (wanted_by a) none)
+        (longer request more it.method it.target (length request) it.is_parsed ∙ sym it.is_parsed)
+
+pub same_answers : (stays : Bool) (request more : List ℕ) {used : List Fetched} {response : List ℕ} → persists request ≡ true
+    → Answers stays (request ++ more) used response → Answers stays request used response
+same_answers stays request more is (fixed no_file) =
+    subst (Answers stays request []) (sym (same_next stays request more is)) (fixed (sym (same_wanted request more is) ∙ no_file))
+same_answers stays request more is (from_file name with_body got is_wanted path read) =
+    subst (Answers stays request [ got ]) (same_file (found got)) (from_file name with_body got (sym (same_wanted request more is) ∙ is_wanted) path read)
+  where
+    same_file : (found : Option (List ℕ)) → file_response stays request name with_body found ≡ file_response stays (request ++ more) name with_body found
+    same_file none = sym (same_next stays request more is)
+    same_file (some _) = refl
+
 -- そろったリクエストが残っているのに、まだ途中とみなすことはない
 pub nothing_left : (request more : List ℕ) → persists request ≡ true → is_ready (request ++ more) ≡ false → ⊥
 nothing_left request more is waiting =
@@ -143,31 +163,57 @@ nothing_left request more is waiting =
 -- ---- 会話の記録に当てはめる
 
 -- 済んだやりとりを、リクエストの列にほどく
-pub record Listed (received sent : List ℕ) : Type 0 where
+pub record Listed (received sent : List ℕ) (files : List Fetched) : Type 0 where
   pub requests : List (List ℕ)
   pub are_whole : Whole requests
   pub received_is : joined requests ≡ received
-  pub sent_is : replies requests ≡ sent
+  pub serves : Serves requests files sent
 
 and_one : (requests : List (List ℕ)) (last : List ℕ) → Whole requests → persists last ≡ true
     → Whole (requests ++ [ last ]) × (joined (requests ++ [ last ]) ≡ joined requests ++ last)
-      × (replies (requests ++ [ last ]) ≡ replies requests ++ respond true last)
-and_one [] last nil is = (cons last [] is nil, append-nil last, append-nil (respond true last))
+and_one [] last nil is = (cons last [] is nil, append-nil last)
 and_one (first ∷ rest) last (cons _ _ is_first it) is =
-    let (are_whole, received, sent) = and_one rest last it is in
-    (cons first (rest ++ [ last ]) is_first are_whole,
-      ap (first ++◌) received ∙ sym (append_assoc first (joined rest) last),
-      ap (respond true first ++◌) sent ∙ sym (append_assoc (respond true first) (replies rest) (respond true last)))
+    let (are_whole, received) = and_one rest last it is in
+    (cons first (rest ++ [ last ]) is_first are_whole, ap (first ++◌) received ∙ sym (append_assoc first (joined rest) last))
 
-pub listed : {received sent : List ℕ} → Dialogue received sent → Listed received sent
-listed fresh = record { requests = []; are_whole = nil; received_is = refl; sent_is = refl }
-listed (replied _ _ input before is) =
+serves_one : {requests : List (List ℕ)} {files : List Fetched} {sent : List ℕ} (last : List ℕ) (used : List Fetched) (response : List ℕ)
+    → Serves requests files sent → Answers true last used response → Serves (requests ++ [ last ]) (files ++ used) (sent ++ response)
+serves_one last used response nil it =
+    transport (λ i. Serves [ last ] (append-nil used i) (append-nil response i)) (cons last [] used [] response [] it nil)
+serves_one last used response (cons request rest used1 files response1 sent it more) is =
+    transport (λ i. Serves (request ∷ (rest ++ [ last ])) (sym (append_assoc used1 files used) i) (sym (append_assoc response1 sent response) i))
+      (cons request (rest ++ [ last ]) used1 (files ++ used) response1 (sent ++ response) it (serves_one last used response more is))
+
+pub listed : {received sent : List ℕ} {files : List Fetched} → Dialogue received sent files → Listed received sent files
+listed fresh = record { requests = []; are_whole = nil; received_is = refl; serves = nil }
+listed (replied _ _ _ input used response before is answers) =
     let it = listed before in
-    let (are_whole, received, sent) = and_one it.requests input it.are_whole is in
+    let (are_whole, received) = and_one it.requests input it.are_whole is in
     record {
       requests = it.requests ++ [ input ]; are_whole = are_whole;
-      received_is = received ∙ ap (◌++ input) it.received_is; sent_is = sent ∙ ap (◌++ respond true input) it.sent_is;
+      received_is = received ∙ ap (◌++ input) it.received_is; serves = serves_one input used response it.serves answers;
     }
+
+-- 同じリクエストに、同じ file の中身なら、応答も同じ
+one_answer : {request : List ℕ} {used used2 rest rest2 : List Fetched} {response response2 : List ℕ}
+    → Answers true request used response → Answers true request used2 response2 → used ++ rest ≡ used2 ++ rest2
+    → (rest ≡ rest2) × (response ≡ response2)
+one_answer (fixed _) (fixed _) same = (same, refl)
+one_answer (fixed no_file) (from_file _ _ _ is _ _) _ = absurd (cc only (no_file, is))
+one_answer (from_file _ _ _ is _ _) (fixed no_file) _ = absurd (cc only (no_file, is))
+one_answer {request = request} (from_file name body got is _ _) (from_file name2 body2 got2 is2 _ _) same =
+    let names = ap (λ (it : Option (List ℕ × Bool)). elim it [ some (name, _) ↦ name | none ↦ [] ]) (sym is ∙ is2) in
+    let bodies = ap (λ (it : Option (List ℕ × Bool)). elim it [ some (_, body) ↦ body | none ↦ false ]) (sym is ∙ is2) in
+    let gots = ap (λ (it : List Fetched). elim it [ first ∷ _ ↦ first | [] ↦ got ]) same in
+    (ap (λ (it : List Fetched). elim it [ _ ∷ rest ↦ rest | [] ↦ [] ]) same,
+      λ i. file_response true request (names i) (bodies i) (found (gots i)))
+
+same_sent : {requests : List (List ℕ)} {files files2 : List Fetched} {sent sent2 : List ℕ}
+    → Serves requests files sent → Serves requests files2 sent2 → files ≡ files2 → sent ≡ sent2
+same_sent nil nil _ = refl
+same_sent (cons _ _ _ _ _ _ it more) (cons _ _ _ _ _ _ it2 more2) same =
+    let (rest, first) = one_answer it it2 same in
+    (λ i. first i ++ same_sent more more2 rest i)
 
 no_more : (shorter longer : List (List ℕ)) (left left2 : List ℕ) → is_ready left ≡ false → Extends shorter longer left left2 → shorter ≡ longer
 no_more shorter longer left left2 waiting it = go it.more it.are_whole it.continues it.takes
@@ -177,17 +223,17 @@ no_more shorter longer left left2 waiting it = go it.more it.are_whole it.contin
     go (request ∷ rest) (cons _ _ is _) _ takes =
         absurd (nothing_left request (joined rest ++ left2) is (ap is_ready (sym (takes ∙ append_assoc request (joined rest) left2)) ∙ waiting))
 
--- **次を読むときには、それまでに送ったものは、届いた byte 列だけで 1 つに決まっている。** 届き方（どこで途切れたか、何回に分かれたか）にはよらない。
+-- **次を読むときには、それまでに送ったものは、届いた byte 列と、開いた file の中身だけで 1 つに決まっている。** 届き方（どこで途切れたか、何回に分かれたか）にはよらない。
 pub one_way : (talk talk2 : Talk) (limit limit2 : Limit) → WebRule talk (reading limit) → WebRule talk2 (reading limit2)
-    → talk.received ≡ talk2.received → talk.sent ≡ talk2.sent
-one_way talk talk2 _ _ (_, past, input, received, before, waiting, _, _) (_, past2, input2, received2, before2, waiting2, _, _) same =
+    → talk.received ≡ talk2.received → talk.files ≡ talk2.files → talk.sent ≡ talk2.sent
+one_way talk talk2 _ _ (_, past, input, received, before, waiting, _, _, _) (_, past2, input2, received2, before2, waiting2, _, _, _) same files =
     let it = listed before in
     let it2 = listed before2 in
     let all = ap (◌++ input) it.received_is ∙ received ∙ same ∙ sym received2 ∙ ap (◌++ input2) (sym it2.received_is) in
     let requests : it.requests ≡ it2.requests = elim (same_boundaries it.requests it2.requests input input2 it.are_whole it2.are_whole all) [
       inl longer ↦ no_more it.requests it2.requests input input2 waiting longer
       | inr shorter ↦ sym (no_more it2.requests it.requests input2 input waiting2 shorter) ] in
-    sym it.sent_is ∙ ap replies requests ∙ it2.sent_is
+    same_sent (subst (λ requests. Serves requests talk.files talk.sent) requests it.serves) it2.serves files
 
 -- ---- 例: 本文が、別のリクエストに見えるもの
 

@@ -1,0 +1,109 @@
+-- `Talks WebRule` から言える、file についてのこと。どの接続の記録にも当てはまる。
+--   only_public    開く path は、どれも `public/` に、配信してよい名前を続けたもの
+--   balanced       成功した openat2 の数は、close の数と、今開いている file の数（0 か 1）の和に等しい
+--   all_closed     会話が終わったときには、開いた file をすべて、ちょうど 1 回ずつ閉じてある
+from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.String use String
+from Rattle.driver.specs use
+    Fetched, Holding, IsFor, Opened, Order, Outcome, Talk, Talks, Timed, Wait, begins, closing, expires, gives, handles, loading, moves, nothing, on_file, opening,
+    outcome_of, reading, shelved, waits, writing
+from Rattle.files.specs use is_file_name, path_of
+from Rattle.std.specs.System.Io use Exchange, bytes_read
+from Rattle.web.crate.proofs.Naming use is_allowed
+from Rattle.web.specs.Talking use WebEnds, WebRule
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub only_public : (talk : Talk) (path : List ℕ) → WebRule talk (on_file (opening path))
+    → (name : List ℕ) × (path ≡ path_of name) × (is_file_name name ≡ true)
+only_public _ _ (name, asks, is_path) = (name, is_path, is_allowed asks.input name asks.with_body asks.is_wanted)
+
+-- ---- 開いた数と、閉じた数
+
+abbrev pub succeeded : ℤ → ℕ
+succeeded (pos _) = 1
+succeeded (negsuc _) = 0
+
+abbrev pub opens_one : Exchange → ℕ
+opens_one call = cond (is_named "openat2" call.request.name) (succeeded call.result) 0
+
+abbrev pub closes_one : Exchange → ℕ
+closes_one call = cond (is_named "close" call.request.name) 1 0
+
+abbrev pub total : (Exchange → ℕ) → List Timed → ℕ
+total _ [] = 0
+total of ((_, call) ∷ rest) = of call + total of rest
+
+abbrev pub how_many : Option Opened → ℕ
+how_many none = 0
+how_many (some _) = 1
+
+and_one : (of : Exchange → ℕ) (calls : List Timed) (now : _) (call : Exchange) → total of (calls ++ [ (now, call) ]) ≡ total of calls + of call
+and_one of [] now call = omega
+and_one of ((_, first) ∷ rest) now call = let more = and_one of rest now call in omega
+
+-- 名前で決まる
+opens_if : (call : Exchange) {name : String} → call.request.name ≡ name → opens_one call ≡ cond (is_named "openat2" name) (succeeded call.result) 0
+opens_if call is = ap (λ name. cond (is_named "openat2" name) (succeeded call.result) 0) is
+
+closes_if : (call : Exchange) {name : String} → call.request.name ≡ name → closes_one call ≡ cond (is_named "close" name) 1 0
+closes_if call is = ap (λ name. cond (is_named "close" name) 1 0) is
+
+-- 接続の読み書きは、どちらでもない
+neither : {client : ℕ} (order : Order) (call : Exchange) → IsFor client order call → (opens_one call ≡ 0) × (closes_one call ≡ 0)
+neither nothing _ never = absurd never
+neither (on_file _) _ never = absurd never
+neither (reading _) call (name, _, _, _) = (opens_if call name, closes_if call name)
+neither (writing _ _) call (name, _, _, _) = (opens_if call name, closes_if call name)
+
+after_open : (path : List ℕ) (result : ℤ) (bytes : List ℕ) (files : List Fetched) (held : Option Opened) → held ≡ none
+    → how_many (shelved (opening path) (gives result bytes) (files, held)).1 ≡ succeeded result
+after_open _ (pos _) _ _ _ _ = refl
+after_open _ (negsuc _) _ _ _ free = ap how_many free
+
+after_load : (file size : ℕ) (it : Outcome) (files : List Fetched) (held : Option Opened)
+    → how_many (shelved (loading file size) it (files, held)).1 ≡ how_many held
+after_load _ _ _ _ none = refl
+after_load _ _ _ _ (some _) = refl
+
+after_close : (file : ℕ) (it : Outcome) (files : List Fetched) (held : Option Opened) → Holding held file
+    → how_many (shelved (closing file) it (files, held)).1 + 1 ≡ how_many held
+after_close _ _ _ none never = absurd never
+after_close _ _ _ (some _) _ = refl
+
+pub balanced : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait
+    → total opens_one calls ≡ total closes_one calls + how_many talk.held
+balanced begins = refl
+balanced (waits calls _ _ order now call so_far _ _ is _ _) =
+    let (opens, closes) = neither order call is in
+    omega only (balanced so_far, and_one opens_one calls now call, and_one closes_one calls now call, opens, closes)
+balanced (expires calls _ _ order now call so_far _ _ is _ _) =
+    let (opens, closes) = neither order call is in
+    omega only (balanced so_far, and_one opens_one calls now call, and_one closes_one calls now call, opens, closes)
+balanced (moves _ _ _ nothing _ _ _ _ _ never _) = absurd never
+balanced (moves _ _ _ (on_file _) _ _ _ _ _ never _) = absurd never
+balanced (moves calls _ _ (reading limit) now call so_far _ _ is _) =
+    let (opens, closes) = neither (reading limit) call is in
+    omega only (balanced so_far, and_one opens_one calls now call, and_one closes_one calls now call, opens, closes)
+balanced (moves calls _ _ (writing bytes limit) now call so_far _ _ is _) =
+    let (opens, closes) = neither (writing bytes limit) call is in
+    omega only (balanced so_far, and_one opens_one calls now call, and_one closes_one calls now call, opens, closes)
+balanced (handles calls talk _ (opening path) now call so_far _ _ (free, _) does) =
+    omega only (balanced so_far, and_one opens_one calls now call, and_one closes_one calls now call,
+      opens_if call (ap (λ it. it.name) does), closes_if call (ap (λ it. it.name) does),
+      after_open path call.result (bytes_read call) talk.files talk.held free, ap how_many free)
+balanced (handles calls talk _ (loading file size) now call so_far _ _ _ (name, _, _, _)) =
+    omega only (balanced so_far, and_one opens_one calls now call, and_one closes_one calls now call, opens_if call name, closes_if call name,
+      after_load file size (outcome_of call) talk.files talk.held)
+balanced (handles calls talk _ (closing file) now call so_far _ _ holding does) =
+    omega only (balanced so_far, and_one opens_one calls now call, and_one closes_one calls now call,
+      opens_if call (ap (λ it. it.name) does), closes_if call (ap (λ it. it.name) does),
+      after_close file (outcome_of call) talk.files talk.held holding)
+
+pub all_closed : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait → WebEnds talk
+    → total opens_one calls ≡ total closes_one calls
+all_closed so_far (is_closed, _) = omega only (balanced so_far, ap how_many is_closed)

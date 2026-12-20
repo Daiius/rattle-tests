@@ -1,43 +1,71 @@
 -- `Talks WebRule` から言えること。`WebServing` の `Visit` は、どの接続の記録も `WebRule` に従うと約束しているので、これはどの接続にも当てはまる。
 from Prim.Native.Nat use ℕ
-from Rattle.driver.specs use Talk, Talks, Timed, Wait, begins, expires, moves, nothing, reading, waits, writing
+from Rattle.driver.specs use
+    Fetched, FileStep, Opened, Outcome, Talk, Talks, Timed, Wait, begins, closing, expires, handles, loading, moves, nothing, on_file, opening, outcome_of, reading, refused, shelved, waits, worked, writing
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.System.Io use bytes_read, count_of
 from Rattle.web.specs.Talking use Dialogue, Responds, WebRule, fresh
 from native.List use drop, take
 from std.Bool use Bool
-from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- **いつ見ても、その接続で書いた bytes は、届いたリクエストへの応答を順に並べたもの（`said`）と、今のリクエストへの正しい応答の先頭部分（`part`）である。**
 -- 応答が混ざること、順番が入れ替わること、頼まれていないものを送ることはない。
+-- file の応答の中身（`used`）は、この接続のために開いた file（`talk.files`）から読んだものである。
 pub record Faithful (talk : Talk) : Type 0 where
   pub past : List ℕ
   pub input : List ℕ
   pub said : List ℕ
   pub part : List ℕ
-  pub before : Dialogue past said
+  pub earlier : List Fetched
+  pub used : List Fetched
+  pub later : List Fetched
+  pub before : Dialogue past said earlier
   pub received : past ++ input ≡ talk.received
   pub sent : said ++ part ≡ talk.sent
+  pub files : (earlier ++ used) ++ later ≡ talk.files
   pub is_response :
-      (part ≡ []) ⊎ ((stays late : Bool) × (response : List ℕ) × Responds stays late input response × (rest : List ℕ) × (part ++ rest ≡ response))
+      (part ≡ []) ⊎ ((stays late : Bool) × (response : List ℕ) × Responds stays late input used response × (rest : List ℕ) × (part ++ rest ≡ response))
+
+-- file の処理は、片付けた file の列に足すだけである
+only_adds : (step : FileStep) (it : Outcome) (files : List Fetched) (held : Option Opened)
+    → (added : List Fetched) × (files ++ added ≡ (shelved step it (files, held)).0)
+only_adds (opening _) refused _ _ = (_, refl)
+only_adds (opening _) (worked _ _) files _ = ([], append-nil files)
+only_adds (loading _ _) _ files none = ([], append-nil files)
+only_adds (loading _ _) _ files (some _) = ([], append-nil files)
+only_adds (closing _) _ files none = ([], append-nil files)
+only_adds (closing _) _ _ (some _) = (_, refl)
 
 pub in_turn : {client : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} → Talks WebRule client calls talk wait → Faithful talk
-in_turn begins = record { past = []; input = []; said = []; part = []; before = fresh; received = refl; sent = refl; is_response = inl refl }
+in_turn begins = record { past = []; input = []; said = []; part = []; earlier = []; used = []; later = []; before = fresh; received = refl; sent = refl; files = refl; is_response = inl refl }
 in_turn (waits _ _ _ _ _ _ so_far _ _ _ _ _) = in_turn so_far
 in_turn (expires _ talk _ _ _ _ so_far _ _ _ _ _) =
     let it = in_turn so_far in
-    record { past = it.past; input = it.input; said = it.said; part = it.part; before = it.before; received = it.received; sent = it.sent; is_response = it.is_response }
+    record { past = it.past; input = it.input; said = it.said; part = it.part; earlier = it.earlier; used = it.used; later = it.later; before = it.before; received = it.received; sent = it.sent; files = it.files; is_response = it.is_response }
 in_turn (moves _ _ _ nothing _ _ _ _ never _ _) = absurd never
-in_turn (moves _ talk _ (reading _) _ call _ _ (_, past, input, received, before, _, _, _) _ _) = record {
-  past = past; input = input ++ bytes_read call; said = talk.sent; part = []; before = before;
+in_turn (moves _ _ _ (on_file _) _ _ _ _ _ never _) = absurd never
+in_turn (handles _ talk _ step _ call so_far _ _ _ _) =
+    let it = in_turn so_far in
+    let (added, adds) = only_adds step (outcome_of call) talk.files talk.held in
+    record {
+      past = it.past; input = it.input; said = it.said; part = it.part; earlier = it.earlier; used = it.used; later = it.later ++ added;
+      before = it.before; received = it.received; sent = it.sent; is_response = it.is_response;
+      files = sym (append_assoc (it.earlier ++ it.used) it.later added) ∙ ap (◌++ added) it.files ∙ adds;
+    }
+in_turn (moves _ talk _ (reading _) _ call _ _ (_, past, input, received, before, _, _, _, _) _ _) = record {
+  past = past; input = input ++ bytes_read call; said = talk.sent; part = []; earlier = talk.files; used = []; later = []; before = before;
+  files = append-nil _ ∙ append-nil _;
   received = sym (append_assoc past input (bytes_read call)) ∙ ap (◌++ bytes_read call) received; sent = append-nil _; is_response = inl refl;
 }
-in_turn (moves _ talk _ (writing bytes _) _ call _ _ (_, it) _ _) =
+in_turn (moves _ talk _ (writing bytes _) _ call _ _ (_, it, _) _ _) =
     let count = count_of call in
     record {
-      past = it.past; input = it.input; said = it.said; part = it.part ++ take count bytes; before = it.before; received = it.received;
+      past = it.past; input = it.input; said = it.said; part = it.part ++ take count bytes; earlier = it.earlier; used = it.used; later = []; before = it.before;
+      files = append-nil _ ∙ it.files; received = it.received;
       sent = sym (append_assoc it.said it.part (take count bytes)) ∙ ap (◌++ take count bytes) it.sent;
       is_response = inr (it.stays, _, _, it.responds, drop count bytes ++ it.rest,
         append_assoc it.part (take count bytes) (drop count bytes ++ it.rest)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""web server を起動して、外から確かめる（約 20 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/web/web"""
-import pathlib, socket, statistics, subprocess, sys, threading, time
+"""web server を起動して、外から確かめる（約 25 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/web/web"""
+import os, pathlib, socket, statistics, subprocess, sys, tempfile, threading, time
 
 PORT = 18084
 failed = False
@@ -75,6 +75,54 @@ def basics():
         check(got.startswith(want) and b"Connection: close" in got and got.count(b"HTTP/1.1") == 1, f"{want.decode()} を 1 つ返して閉じる{'（RST）' if got.endswith(b'(RST)') else ''}: {text[:24]!r}…")
 
 
+def get(it, path, method=b"GET"):
+    return ask(it, method + b" " + path + b" HTTP/1.1\r\nHost: x\r\n\r\n")
+
+
+def make_files(top):
+    """配信する file を用意する。`public/` の外にも 1 つ置く"""
+    (top / "secret.txt").write_bytes(b"secret")
+    public = top / "public"
+    public.mkdir()
+    files = {"hello.html": b"<p>hello</p>", "empty.txt": b"", "512.bin": os.urandom(512), "\u65e5\u672c.txt": b"utf-8", "big.bin": os.urandom(65535)}
+    for name, text in files.items():
+        (public / name).write_bytes(text)
+    (public / "toobig.bin").write_bytes(bytes(65536))
+    (public / ".env").write_bytes(b"hidden")
+    (public / "link.txt").symlink_to("../secret.txt")
+    (public / "folder").mkdir()
+    (public / "closed.txt").write_bytes(b"closed")
+    (public / "closed.txt").chmod(0)
+    os.mkfifo(public / "pipe")
+    return {name.encode(): text for name, text in files.items()}
+
+
+def served(files, server):
+    it = connect()
+    for name, text in files.items():
+        path = b"/" + b"".join(b"%%%02X" % b if b > 127 else bytes([b]) for b in name)
+        got = get(it, path)
+        check(got.startswith(b"HTTP/1.1 200") and got.split(b"\r\n\r\n", 1)[1] == text, f"/{name.decode()}: {len(text)} bytes がそのまま届く")
+    it.sendall(b"HEAD /hello.html HTTP/1.1\r\nHost: x\r\n\r\n" + b"")
+    head = b""
+    while not head.endswith(b"\r\n\r\n"):
+        head += it.recv(1)
+    check(b"Content-Length: 12" in head and get(it, b"/health").endswith(b"ok\n"), "HEAD は本文なし。同じ接続で次の応答も正しい")
+    for path in [b"/none.txt", b"/.env", b"/../secret.txt", b"/%2e%2e/secret.txt", b"/%2e%2e%2fsecret.txt", b"/link.txt", b"/closed.txt", b"/folder", b"/a%00b"]:
+        check(b"secret" not in (got := get(connect(), path)) and got.split(b" ")[1] in (b"404", b"400"), f"{path.decode()}: {got.split(b' ')[1].decode()}")
+    check(get(it, b"/toobig.bin").startswith(b"HTTP/1.1 500"), "65536 bytes 以上の file は 500")
+    print("   /pipe（書き手のいない FIFO）:", get(it, b"/pipe").split(b"\r\n")[0].decode())
+    # 受け取らない相手がいても、file は開いたままにならない
+    stuck = [connect() for _ in range(20)]
+    for one in stuck:
+        one.sendall(b"GET /big.bin HTTP/1.1\r\nHost: x\r\n\r\n" * 1)
+    time.sleep(0.3)
+    opened = [os.readlink(f) for f in pathlib.Path(f"/proc/{server.pid}/fd").iterdir()]
+    check(not any("public" in f for f in opened), "応答を送っている間、file は開いていない")
+    [one.close() for one in stuck]
+    time.sleep(0.2)
+
+
 def many():
     out = []
 
@@ -83,21 +131,21 @@ def many():
         out.append(all(ask(it, b"GET " + path + b" HTTP/1.1\r\nHost: x\r\n\r\n").startswith(want) for _ in range(50)))
         it.close()
 
-    kinds = [(b"/", b"HTTP/1.1 200"), (b"/none", b"HTTP/1.1 404")]
-    threads = [threading.Thread(target=one, args=kinds[i % 2]) for i in range(30)]
+    kinds = [(b"/", b"HTTP/1.1 200"), (b"/none", b"HTTP/1.1 404"), (b"/big.bin", b"HTTP/1.1 200")]
+    threads = [threading.Thread(target=one, args=kinds[i % 3]) for i in range(30)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     check(len(out) == 30 and all(out), "30 本同時に 50 回ずつ。応答は混ざらない")
 
 
-def speed():
+def speed(path, count):
     it = connect()
     times = []
-    for _ in range(5000):
+    for _ in range(count):
         start = time.perf_counter()
-        ask(it, GET)
+        get(it, path)
         times.append(time.perf_counter() - start)
-    print(f"   1 往復: 中央値 {statistics.median(times) * 1e6:.1f} μs、99% は {sorted(times)[4950] * 1e6:.0f} μs 以下")
+    print(f"   {path.decode()} 1 往復: 中央値 {statistics.median(times) * 1e6:.1f} μs、99% は {sorted(times)[count * 99 // 100] * 1e6:.0f} μs 以下")
 
 
 def drip(it, text, out, name):
@@ -142,12 +190,20 @@ def late():
 
 
 def main():
-    server = subprocess.Popen([sys.argv[1]])
+    top = tempfile.TemporaryDirectory()
+    files = make_files(pathlib.Path(top.name))
+    server = subprocess.Popen([pathlib.Path(sys.argv[1]).resolve()], cwd=top.name)
     try:
         time.sleep(0.3)
         basics()
+        before = len(os.listdir(f"/proc/{server.pid}/fd"))
+        served(files, server)
         many()
-        speed()
+        time.sleep(0.2)
+        check(len(os.listdir(f"/proc/{server.pid}/fd")) <= before, "file descriptor は増えていない")
+        speed(b"/", 5000)
+        speed(b"/hello.html", 5000)
+        speed(b"/big.bin", 1000)
         late()
         check(server.poll() is None, "server は動いたまま")
         ticks = pathlib.Path(f"/proc/{server.pid}/status").read_text()

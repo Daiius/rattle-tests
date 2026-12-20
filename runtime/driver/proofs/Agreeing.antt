@@ -1,14 +1,16 @@
 -- `Sharing` の algebra が規則を守ることと、履歴が ghost state から元どおり読み出せること。
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use IsAlgebra, IsValid, MaySplit, composed, invalid
-from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
+from Rattle.driver.specs.History use Order, Talk, nothing, on_file, reading, writing
+from Rattle.driver.specs.Files use Fetched, FileStep, Opened, Progress, closing, ended, failed, going, loading, opening
 from Rattle.driver.specs.Sharing use
-    bit_in, bit_model, bytes_in, bytes_model, compose, composition, half, limit_in, limit_model, order_in, order_model, same, talk_in, talk_model, whole
+    bit_in, bit_model, bytes_in, bytes_model, compose, composition, fetched_in, fetched_model, files_in, files_model, half, held_in, held_model, limit_in, limit_model, order_in, order_model, progress_in, progress_model, same, step_in, step_model, talk_in, talk_model, whole
 from Rattle.driver.types use Each, Limit, Total
 from RattleOwnership.Model use Model, number, pair, right_of
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -118,8 +120,30 @@ limit_back : (it : Limit) → limit_in (limit_model it) ≡ it
 limit_back (Each _) = refl
 limit_back (Total _) = refl
 
+step_back : (it : FileStep) → step_in (step_model it) ≡ it
+step_back (opening path) = ap opening (bytes_back path)
+step_back (loading _ _) = refl
+step_back (closing _) = refl
+
+progress_back : (it : Progress) → progress_in (progress_model it) ≡ it
+progress_back going = refl
+progress_back ended = refl
+progress_back failed = refl
+
+fetched_back : (it : Fetched) → fetched_in (fetched_model it) ≡ it
+fetched_back it i = record { path = bytes_back it.path i; contents = bytes_back it.contents i; progress = progress_back it.progress i }
+
+files_back : (it : List Fetched) → files_in (files_model it) ≡ it
+files_back [] = refl
+files_back (it ∷ rest) = λ i. fetched_back it i ∷ files_back rest i
+
+held_back : (it : Option Opened) → held_in (held_model it) ≡ it
+held_back none = refl
+held_back (some it) = λ i. some (record { file = it.file; got = fetched_back it.got i })
+
 order_back : (it : Order) → order_in (order_model it) ≡ it
 order_back nothing = refl
+order_back (on_file step) = ap on_file (step_back step)
 order_back (reading limit) = ap reading (limit_back limit)
 order_back (writing bytes limit) = λ i. writing (bytes_back bytes i) (limit_back limit i)
 
@@ -135,4 +159,6 @@ talk_back it i = record {
   stopped = bit_back it.stopped i;
   late = bit_back it.late i;
   wrote = bit_back it.wrote i;
+  files = files_back it.files i;
+  held = held_back it.held i;
 }

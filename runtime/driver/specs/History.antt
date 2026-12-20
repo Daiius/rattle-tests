@@ -1,8 +1,10 @@
 -- 接続 1 本の履歴。
 from Prim.Native.Nat use ℕ
+from Rattle.driver.specs.Files use Fetched, FileStep, Opened, Outcome, shelved
 from Rattle.driver.types use Each, Limit, Total
 from std.Bool use Bool, false, true
 from std.List use List, []
+from std.Option use Option, none
 
 -- 待つ長さの上限（秒）。`Each` は 1 回ごと。`Total` は、同じ向きの読み書きが続く間の全体
 abbrev pub seconds_of : Limit → ℕ
@@ -14,9 +16,12 @@ pub data Order : Type 0 where
   nothing : Order
   reading : (limit : Limit) → Order
   writing : (bytes : List ℕ) (limit : Limit) → Order
+  -- file の処理。待つことはない
+  on_file : FileStep → Order
 
 abbrev pub limit_of : Order → ℕ
 limit_of nothing = 0
+limit_of (on_file _) = 0
 limit_of (reading limit) = seconds_of limit
 limit_of (writing _ limit) = seconds_of limit
 
@@ -38,9 +43,16 @@ pub record Talk : Type 0 where
   pub stopped : Bool
   pub late : Bool
   pub wrote : Bool
+  -- この接続のために片付けた file の全部と、今開いている file
+  pub files : List Fetched
+  pub held : Option Opened
 
 abbrev pub at_first : Talk
-at_first = record { pending = nothing; received = []; sent = []; stopped = false; late = false; wrote = false }
+at_first = record { pending = nothing; received = []; sent = []; stopped = false; late = false; wrote = false; files = []; held = none }
+
+-- file の処理が終わったあとの履歴。読み書きの履歴は変わらない
+abbrev pub filed : FileStep → Outcome → Talk → Talk
+filed step it talk = let (files, held) = shelved step it (talk.files, talk.held) in record talk { files = files; held = held }
 
 -- 1 回に読み書きする大きさの上限
 abbrev pub chunk : ℕ

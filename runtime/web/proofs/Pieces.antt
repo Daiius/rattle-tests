@@ -40,3 +40,9 @@ placed size arrived before rest after few same is =
     (same, ap (take (size + length arrived)) (is ∙ sym (append_assoc (take size before) arrived rest))
       ∙ take_front_is (size + length arrived) (take size before ++ arrived) rest
         (length_joined (take size before) arrived ∙ ap (◌+ length arrived) (length_take_is size before few)))
+
+pub take_take : (n m : ℕ) (a : List ℕ) → n ≤ m → take n (take m a) ≡ take n a
+take_take zero _ _ _ = refl
+take_take (suc _) zero _ few = absurd (omega only few)
+take_take (suc _) (suc _) [] _ = refl
+take_take (suc n) (suc m) (x ∷ a) few = ap (x ∷◌) (take_take n m a (omega only few))

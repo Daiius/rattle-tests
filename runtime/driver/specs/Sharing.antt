@@ -2,11 +2,13 @@
 -- `half` どうしは値が同じときしか両立しないので、2 つを突き合わせれば一致が分かる。
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Composition, Owned, composing, invalid
-from Rattle.driver.specs.History use Order, Talk, nothing, reading, writing
+from Rattle.driver.specs.History use Order, Talk, nothing, on_file, reading, writing
+from Rattle.driver.specs.Files use Fetched, FileStep, Opened, Progress, closing, ended, failed, going, loading, opening
 from Rattle.driver.types use Each, Limit, Total
 from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Option use Option, none, some
 from std.List use List, [], ◌∷◌
 
 abbrev pub same : Model → Model → Bool
@@ -47,13 +49,27 @@ limit_in (pair (number (suc _)) it) = Total (number_of it)
 limit_in (pair _ it) = Each (number_of it)
 limit_in (number _) = Each zero
 
+-- 種類の番号と、中身
+abbrev pub step_model : FileStep → Model
+step_model (opening path) = pair (number zero) (bytes_model path)
+step_model (loading file size) = pair (number (suc zero)) (pair (number file) (number size))
+step_model (closing file) = pair (number (suc (suc zero))) (number file)
+
+abbrev pub step_in : Model → FileStep
+step_in (pair (number zero) it) = opening (bytes_in it)
+step_in (pair (number (suc zero)) it) = loading (number_of (left_of it)) (number_of (right_of it))
+step_in (pair _ it) = closing (number_of it)
+step_in (number _) = closing zero
+
 abbrev pub order_model : Order → Model
 order_model nothing = number zero
+order_model (on_file step) = pair (number (suc (suc zero))) (step_model step)
 order_model (reading limit) = pair (number zero) (limit_model limit)
 order_model (writing bytes limit) = pair (number (suc zero)) (pair (limit_model limit) (bytes_model bytes))
 
 abbrev pub order_in : Model → Order
 order_in (number _) = nothing
+order_in (pair (number (suc (suc _))) it) = on_file (step_in it)
 order_in (pair (number (suc _)) it) = writing (bytes_in (right_of it)) (limit_in (left_of it))
 order_in (pair _ limit) = reading (limit_in limit)
 
@@ -65,14 +81,48 @@ abbrev pub bit_in : Model → Bool
 bit_in (number (suc _)) = true
 bit_in _ = false
 
+abbrev pub progress_model : Progress → Model
+progress_model going = number zero
+progress_model ended = number (suc zero)
+progress_model failed = number (suc (suc zero))
+
+abbrev pub progress_in : Model → Progress
+progress_in (number zero) = going
+progress_in (number (suc zero)) = ended
+progress_in _ = failed
+
+abbrev pub fetched_model : Fetched → Model
+fetched_model it = pair (progress_model it.progress) (pair (bytes_model it.path) (bytes_model it.contents))
+
+abbrev pub fetched_in : Model → Fetched
+fetched_in m = record { path = bytes_in (left_of (right_of m)); contents = bytes_in (right_of (right_of m)); progress = progress_in (left_of m) }
+
+abbrev pub files_model : List Fetched → Model
+files_model [] = nil
+files_model (it ∷ rest) = pair (fetched_model it) (files_model rest)
+
+abbrev pub files_in : Model → List Fetched
+files_in (number _) = []
+files_in (pair it rest) = fetched_in it ∷ files_in rest
+
+abbrev pub held_model : Option Opened → Model
+held_model none = nil
+held_model (some it) = pair (number it.file) (fetched_model it.got)
+
+abbrev pub held_in : Model → Option Opened
+held_in (number _) = none
+held_in (pair file got) = some (record { file = number_of file; got = fetched_in got })
+
 abbrev pub talk_model : Talk → Model
-talk_model it = pair (pair (order_model it.pending) (pair (bit_model it.stopped) (pair (bit_model it.late) (bit_model it.wrote)))) (pair (bytes_model it.received) (bytes_model it.sent))
+talk_model it = pair (pair (order_model it.pending) (pair (bit_model it.stopped) (pair (bit_model it.late) (bit_model it.wrote)))) (pair (pair (bytes_model it.received) (bytes_model it.sent)) (pair (files_model it.files) (held_model it.held)))
 
 abbrev pub talk_in : Model → Talk
 talk_in m = record {
   pending = order_in (left_of (left_of m));
-  received = bytes_in (left_of (right_of m));
-  sent = bytes_in (right_of (right_of m));
+  received = bytes_in (left_of (left_of (right_of m)));
+  sent = bytes_in (right_of (left_of (right_of m)));
+  files = files_in (left_of (right_of (right_of m)));
+  held = held_in (right_of (right_of (right_of m)));
   stopped = bit_in (left_of (right_of (left_of m)));
   late = bit_in (left_of (right_of (right_of (left_of m))));
   wrote = bit_in (right_of (right_of (right_of (left_of m))));

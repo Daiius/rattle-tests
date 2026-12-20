@@ -1,9 +1,10 @@
 -- system call の記録と履歴をつなぐ補題。
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
-from Rattle.driver.specs.Calls use Blocked, Continues, Continuing, Gave, IsFor, Performs, Talks, Works, Keeps, begins, expires, given_up, grown, moves, waits
-from Rattle.driver.specs.History use Allows, Order, Talk, is_reading, limit_of, nothing, reading, writing
-from Rattle.driver.specs.Passing use Seat, Fits, Holds, after, answered, order_of, settled
-from Rattle.driver.specs.Timing use Time, Timed, Wait, first, is_late, ran, waiting
+from Rattle.driver.specs.Calls use Blocked, Continues, Continuing, Gave, IsFor, Performs, Talks, Works, Keeps, begins, expires, given_up, grown, handles, moves, waits
+from Rattle.driver.specs.History use Allows, Order, Talk, filed, is_reading, limit_of, nothing, on_file, reading, writing
+from Rattle.driver.specs.Files use Does, FileStep, Outcome, outcome_of
+from Rattle.driver.specs.Passing use IsApt, OnFile, Seat, Fits, Holds, after, answered, last_of, order_of, settled, wait_in
+from Rattle.driver.specs.Timing use IsWaiting, Time, Timed, Wait, first, is_late, ran, waiting
 from Rattle.driver.types use Answer, Errand
 from Rattle.std.specs.Lemmas.Io use count_is
 from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Writes, bytes_read, count_of, decode
@@ -33,8 +34,12 @@ ten_or_not n = go n 10
 -- ---- 履歴が増えた分
 
 -- 頼みごとを除いてから進めても、進めてから除いても、同じ
+filed_swaps : (step : FileStep) (it : Outcome) (talk : Talk) → filed step it (settled talk) ≡ settled (filed step it talk)
+filed_swaps _ _ _ = refl
+
 swaps : (order : Order) (call : Exchange) (talk : Talk) → grown order call (settled talk) ≡ settled (grown order call talk)
 swaps nothing _ _ = refl
+swaps (on_file step) call talk = filed_swaps step (outcome_of call) talk
 swaps (reading _) _ _ = refl
 swaps (writing _ _) _ _ = refl
 
@@ -86,15 +91,77 @@ mod _ {allows : Allows} {file : ℕ} {at : Time} {old : Seat} {order : Order} {c
       stops = ap (λ n. eqb n 0) none
       gives_up : (order : Order) → IsFor file order call → given_up order (settled old.talk) ≡ settled (after order answer old.talk)
       gives_up nothing never = absurd never
+      gives_up (on_file _) never = absurd never
       gives_up (reading _) _ = λ i. record {
         pending = nothing; received = (sym (append-nil old.talk.received) ∙ ap (λ n. old.talk.received ++ take n answer.bytes) (sym none)) i;
-        sent = old.talk.sent; stopped = sym stops i; late = sym is_it i; wrote = false;
+        sent = old.talk.sent; stopped = sym stops i; late = sym is_it i; wrote = false; files = old.talk.files; held = old.talk.held;
       }
       gives_up (writing bytes _) _ = λ i. record {
         pending = nothing; received = old.talk.received;
         sent = (sym (append-nil old.talk.sent) ∙ ap (λ n. old.talk.sent ++ take n bytes) (sym none)) i;
-        stopped = sym stops i; late = sym is_it i; wrote = true;
+        stopped = sym stops i; late = sym is_it i; wrote = true; files = old.talk.files; held = old.talk.held;
       }
+
+not_on_file : (P : FileStep → Type 0) (order : Order) {file : ℕ} {call : Exchange} → IsFor file order call → OnFile order P → ⊥
+not_on_file _ nothing never _ = never
+not_on_file _ (on_file _) never _ = never
+not_on_file _ (reading _) _ never = never
+not_on_file _ (writing _ _) _ never = never
+
+-- file の処理で待っていることはない
+never_waits : {allows : Allows} {file : ℕ} {calls : List Timed} {talk : Talk} {wait : Wait} {order : Order} {since : Time} {P : FileStep → Type 0}
+    → Talks allows file calls talk wait → wait ≡ waiting order since → OnFile order P → ⊥
+never_waits begins never _ = cc only never
+never_waits {P = P} (waits _ _ _ order _ _ _ _ _ is _ _) same it =
+    let same_order : order ≡ _ = cc only same in not_on_file P order is (subst (λ o. OnFile o P) (sym same_order) it)
+never_waits (expires _ _ _ _ _ _ _ _ _ _ _ _) never _ = cc only never
+never_waits (moves _ _ _ _ _ _ _ _ _ _ _) never _ = cc only never
+never_waits (handles _ _ _ _ _ _ so_far _ _ _ _) same it = never_waits so_far same it
+
+last_is_free : (last : Option (Bool × Time)) → IsWaiting (last_of last) → ⊥
+last_is_free None never = never
+last_is_free (Some (_, _)) never = never
+
+-- file の処理をしたあと、返事を置く前
+pub handles_on : {allows : Allows} {file : ℕ} {at : Time} {old : Seat} {errand : Errand} {call : Exchange}
+    (since : Option Time) (last : Option (Bool × Time)) → old.wait ≡ wait_in (Some errand) since last
+    → allows (settled old.talk) (order_of errand) → IsApt old.talk.held (order_of errand)
+    → OnFile (order_of errand) (λ step. Does step call)
+    → (calls : List Timed) → Talks allows file calls (settled old.talk) old.wait
+    → (talk : Talk) × (wait : Wait) × Talks allows file (calls ++ [ (at, call) ]) talk wait
+handles_on {errand = errand} {call = call} (Some since) last is _ _ it calls so_far =
+    absurd (never_waits {order = order_of errand} {since = since} {P = λ step. Does step call} so_far is it)
+handles_on {allows} {file} {at} {old} {errand} {call} None last is allowed apt it calls so_far = go (order_of errand) allowed apt it
+  where
+    go : (order : Order) → allows (settled old.talk) order → IsApt old.talk.held order → OnFile order (λ step. Does step call)
+        → (talk : Talk) × (wait : Wait) × Talks allows file (calls ++ [ (at, call) ]) talk wait
+    go nothing _ _ never = absurd never
+    go (reading _) _ _ never = absurd never
+    go (writing _ _) _ _ never = absurd never
+    go (on_file step) allowed apt does = (_, _,
+        handles calls (settled old.talk) (last_of last) step at call (subst (Talks allows file calls (settled old.talk)) is so_far) (last_is_free last) allowed apt does)
+
+-- file の処理が終わった
+pub is_handled : {allows : Allows} {file : ℕ} {at : Time} {old : Seat} {errand : Errand} {call : Exchange} {id : ℕ × ℕ} (answer : Answer)
+    (since : Option Time) (last : Option (Bool × Time)) → old.wait ≡ wait_in (Some errand) since last
+    → allows (settled old.talk) (order_of errand) → IsApt old.talk.held (order_of errand) → old.talk.pending ≡ order_of errand
+    → OnFile (order_of errand) (λ step. Does step call × ((talk : Talk) → after (on_file step) answer talk ≡ settled (filed step (outcome_of call) talk)))
+    → Continues allows file at old (record { id = id; talk = answered answer old.talk; wait = last_of last }) [ call ]
+is_handled {errand = errand} {call = call} answer (Some since) last is _ _ _ it calls so_far =
+    absurd (never_waits {order = order_of errand} {since = since}
+      {P = λ step. Does step call × ((talk : Talk) → after (on_file step) answer talk ≡ settled (filed step (outcome_of call) talk))} so_far is it)
+is_handled {allows} {file} {at} {old} {errand} {call} answer None last is allowed apt pending it calls so_far = go (order_of errand) allowed apt pending it
+  where
+    go : (order : Order) → allows (settled old.talk) order → IsApt old.talk.held order → old.talk.pending ≡ order
+        → OnFile order (λ step. Does step call × ((talk : Talk) → after (on_file step) answer talk ≡ settled (filed step (outcome_of call) talk)))
+        → Talks allows file (calls ++ [ (at, call) ]) (settled (answered answer old.talk)) (last_of last)
+    go nothing _ _ _ never = absurd never
+    go (reading _) _ _ _ never = absurd never
+    go (writing _ _) _ _ _ never = absurd never
+    go (on_file step) allowed apt pending (does, same) =
+        subst (λ talk. Talks allows file (calls ++ [ (at, call) ]) talk (last_of last))
+          (filed_swaps step (outcome_of call) old.talk ∙ ap settled (sym (same old.talk) ∙ ap (λ o. after o answer old.talk) (sym pending)))
+          (handles calls (settled old.talk) (last_of last) step at call (subst (Talks allows file calls (settled old.talk)) is so_far) (last_is_free last) allowed apt does)
 
 pub nothing_done : {allows : Allows} {file : ℕ} {at : Time} (old : Seat) → Continues allows file at old old []
 nothing_done {allows} {file} old calls so_far = subst (λ it. Talks allows file it (settled old.talk) old.wait) (sym (append-nil calls)) so_far
