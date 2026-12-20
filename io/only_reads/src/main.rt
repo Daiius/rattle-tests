@@ -1,0 +1,24 @@
+//! 標準入力を読むだけのプログラム。「read 以外のシステムコールをしない」と約束する。
+//! 終了コードは、入力の最初のバイトが 0 なら 1、なければ 0、読めなければ 2。
+
+#![never_panics]
+
+use std::io;
+
+fn scan(buffer: &mut [u8; 512]) -> u8
+    requires io { specs.OnlyReads io.old }
+    always io { specs.Own specs.OnlyReads io.log }
+{
+    match io::read(0, buffer) {
+        Ok(0) => 0,
+        Ok(_) => if buffer[0] == 0 { 1 } else { 0 },
+        Err(_) => 2,
+    }
+}
+
+fn main() -> u8
+    always io { specs.Own specs.OnlyReads io.log }
+{
+    let mut buffer = [0; 512];
+    scan(&mut buffer)
+}

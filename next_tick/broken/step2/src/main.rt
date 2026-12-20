@@ -1,0 +1,40 @@
+//! 段階 2: 素の Rattle。足し算や引き算があふれないことを、実行時の検査ではなく証明で示す。
+
+use std::time::Duration;
+
+#[total]
+fn next_boundary_after(now_millis: u128, tick_millis: u128) -> u128 {
+    let tick_millis = tick_millis.max(1);
+    now_millis - now_millis % tick_millis + tick_millis
+}
+
+#[total]
+fn next_tick(
+    now_millis: u128,
+    timing_millis: u128,
+    last_millis: Option<u128>,
+    tick_millis: u128,
+) -> (Duration, u128) {
+    let tick_millis = tick_millis.max(1);
+    let on_schedule = timing_millis > now_millis
+        && timing_millis - now_millis <= tick_millis;
+    let timing_millis = if on_schedule {
+        timing_millis
+    } else {
+        next_boundary_after(now_millis, tick_millis)
+    };
+    let timing_millis = if last_millis == Some(timing_millis) {
+        timing_millis + tick_millis
+    } else {
+        timing_millis
+    };
+    let wait_millis = u64::try_from(timing_millis - now_millis).unwrap_or(u64::MAX);
+
+    (Duration::from_millis(wait_millis), timing_millis)
+}
+
+#[unconfined]
+fn main() {
+    let (wait, at) = next_tick(10_250, 11_000, None, 1_000);
+    println!("wait={wait:?} at={at}");
+}

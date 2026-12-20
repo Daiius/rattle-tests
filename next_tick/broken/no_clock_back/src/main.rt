@@ -1,0 +1,58 @@
+//! 段階 4（わざと壊した版 no_clock_back）: cephylas のコメントにある性質を契約として書き、証明する。
+
+use std::time::Duration;
+
+#[total]
+fn next_boundary_after(now_millis: u128, tick_millis: u128) -> u128
+    requires { now_millis + max tick_millis 1 < 2 ^ 128 }
+    ensures later { now_millis < result }
+    ensures near { result ≤ now_millis + max tick_millis 1 }
+{
+    let tick_millis = tick_millis.max(1);
+    now_millis - now_millis % tick_millis + tick_millis
+}
+
+#[total]
+fn next_tick(
+    now_millis: u128,
+    timing_millis: u128,
+    last_millis: Option<u128>,
+    tick_millis: u128,
+) -> (Duration, u128)
+    requires { now_millis + 2 * max tick_millis 1 < 2 ^ 128 }
+    requires tick_fits { tick_millis < 2 ^ 63 }
+    // 待ち時間は、決めた時刻までの差とちょうど同じ（丸めが起きない）
+    ensures exact { specs.nanos result.0 ≡ (result.1 - now_millis) * 10 ^ 6 }
+    // 必ず未来の時刻になる（待ち時間は 0 より長い）
+    ensures later { now_millis < result.1 }
+    // 待つのは tick の 2 倍まで
+    ensures bounded { result.1 ≤ now_millis + 2 * max tick_millis 1 }
+    // 直前に実行した時刻を、もう一度選ばない
+    ensures no_repeat { last_millis ≢ Some result.1 }
+    // tick を超えて待つのは、直前の時刻を避けた場合だけ
+    ensures long_only_to_avoid {
+        (result.1 ≤ now_millis + max tick_millis 1) ⊎ (last_millis ≡ Some (result.1 - max tick_millis 1))
+    }
+{
+    let tick_millis = tick_millis.max(1);
+    let on_schedule = timing_millis > now_millis;
+    let timing_millis = if on_schedule {
+        timing_millis
+    } else {
+        next_boundary_after(now_millis, tick_millis)
+    };
+    let timing_millis = if last_millis == Some(timing_millis) {
+        timing_millis + tick_millis
+    } else {
+        timing_millis
+    };
+    let wait_millis = u64::try_from(timing_millis - now_millis).unwrap_or(u64::MAX);
+
+    (Duration::from_millis(wait_millis), timing_millis)
+}
+
+#[unconfined]
+fn main() {
+    let (wait, at) = next_tick(10_250, 11_000, None, 1_000);
+    println!("wait={wait:?} at={at}");
+}

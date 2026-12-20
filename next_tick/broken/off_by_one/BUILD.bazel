@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "off_by_one",
+    deps = ["@rattle//library/std"],
+)

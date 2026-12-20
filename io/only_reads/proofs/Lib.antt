@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.only_reads.crate.needs use scan-read-always-goal
+from Rattle.only_reads.specs use OnlyReads, is_read
+from Rattle.std.specs.Lemmas.Io use all_and_one_more
+from Rattle.std.specs.System.Io use Exchange, Reads
+from Prim.Native.Nat use ℕ
+from RattleGuarantees.Calls use is_named
+from RattleLanguage.Options use all
+from RattleStatements.Proofs.OwnCalls use own_steps
+from std.List use List
+from std.Path use ap, sym, ◌∙◌
+
+-- ここまでが read だけなら、read をもう 1 回しても read だけ。
+one_more_read : {size : ℕ} (before after : List Exchange)
+    → OnlyReads before → Reads 0 size before after → OnlyReads after
+one_more_read before after so_far it =
+    ap (all is_read) (sym it.is_next)
+    ∙ all_and_one_more is_read before it.call (ap (is_named "read") it.name)
+    ∙ so_far
+
+pub scan-read-always {𝓁} : scan-read-always-goal {𝓁}
+scan-read-always known = own_steps λ _. one_more_read _ _ known.requires.io

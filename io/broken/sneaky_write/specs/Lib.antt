@@ -1,0 +1,16 @@
+-- 標準ライブラリにはない、このプログラムのために作った性質。
+
+pub from Rattle.std.specs.System.Io use Own
+from Rattle.std.specs.System.Io use Exchange
+from RattleGuarantees.Calls use is_named
+from RattleLanguage.Options use all
+from std.Bool use Bool, true
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub is_read : Exchange → Bool
+is_read call = is_named "read" call.request.name
+
+-- これまでのシステムコールは、すべて read だった。
+abbrev pub OnlyReads : List Exchange → Type 0
+OnlyReads calls = all is_read calls ≡ true
