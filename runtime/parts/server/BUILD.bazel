@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "server",
+    deps = [
+        "//httpd/parts/clock",
+        "//runtime/parts/driver",
+        "@rattle//library/std",
+    ],
+)

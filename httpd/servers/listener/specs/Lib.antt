@@ -1,0 +1,29 @@
+-- 自分で待ち受けるサーバーの約束。
+--   Server.antt   **サーバー全体の約束。まずここを読む**
+--   Calls.antt    `Serving` に出てくる、システムコール 1 回ずつの形
+--   Steps.antt    内部の関数の約束。読まなくてよい
+-- 接続 1 本との会話の約束は `parts/talk/specs/Conversation.antt`、どんなリクエストに何を返すかは `parts/answers/specs/Pages.antt`、時間切れの決め方は `parts/clock/specs/Lib.antt`、
+-- 正しいリクエストとは何かは `parts/request/specs/Grammar.antt` にある。
+
+pub mod Calls
+pub mod Server
+pub mod Steps
+
+pub from Rattle.answers.specs use
+    answer, bad_request, blank_line, content_too_large, decimal, file_response, file_too_large, for_get, full_reply, has_end, head_of,
+    health, home, is_enough, is_ready, limit, line, named, new_line, not_allowed, not_found, page, page_with,
+    reply, request_timeout, respond, route, same, text, too_large, wanted, wanted_by
+pub from Rattle.listener.specs.Calls use
+    Accepts, Binds, Closes, Failed, LimitsReceiving, LimitsSending, Listens, Opens, Reuses, Succeeded,
+    address, five_seconds
+pub from Rattle.clock.specs use Asked, Asking, AsksClock, is_late, seconds, time_limit
+pub from Rattle.listener.specs.Server use
+    Between, Exits, Finished, MayClose, Prepared, Preparing, Serving, Underway, Visit, accepting, after_one, closed, limiting,
+    no_connection, ready, visiting
+pub from Rattle.listener.specs.Steps use Both, Closing, Limited, Limiting, Opened
+pub from Rattle.talk.specs use
+    Answers, AtMostOneClock, InTime, IsOver, IsReady, Progress, Receiving, SentInTime, Stopped, Talk, Writing, cut_off, fixed,
+    from_file, looking, no_files, not_sent, not_yet, one_more, only_checked, only_looked, ran_out, sent_more, time_of, timed_out, timeout,
+    Reading, Received, Sending, SendingFile, Sent, SentFile, SentSoFar, SoFar, Talked, Talking
+pub from Rattle.std.specs.System.Io use Own, Transfers, all_calls
+pub from Rattle.files.specs use found_in, is_file_name

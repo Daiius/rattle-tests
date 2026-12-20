@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""echo server を起動して、外から確かめる。使い方: python3 runtime/try_echo.py bazel-bin/runtime/echo/echo"""
+"""echo server を起動して、外から確かめる。使い方: python3 runtime/try_echo.py bazel-bin/runtime/servers/echo/echo"""
 import os
 import selectors
 import socket

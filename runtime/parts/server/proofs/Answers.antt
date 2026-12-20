@@ -1,0 +1,44 @@
+-- system call の戻り値の読み取り。httpd/parts/talk から写した。
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.std.specs.System.Io use Exchange
+from RattleIntegers.Integer use negsuc, pos, positive_part, ℤ, ◌≤ℤ◌
+from RattleSpecs.SystemCalls use
+    CallSignature, IsAnswer, returns_number, returns_word, stops_program, takes_attribute, takes_buffers, takes_header
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- 戻り値の符号
+
+abbrev pub limit_of : CallSignature → Option ℕ
+limit_of (returns_number _ _ limit) = limit
+limit_of _ = none
+
+is_zero : (signature : CallSignature) (call : Exchange) (answer : ℤ)
+    → limit_of signature ≡ some 1
+    → IsAnswer signature call answer
+    → pos 0 ≤ℤ answer
+    → answer ≡ pos 0
+is_zero (returns_number _ _ (some limit)) _ (pos n) is it _ =
+    let one : limit ≡ 1 = cc only is in
+    let none : n ≡ 0 = omega only (it.0, one) in ap pos none
+is_zero (returns_number _ _ none) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (returns_word _ _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (takes_buffers _ _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (takes_header _ _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero (takes_attribute _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero stops_program _ (pos _) is _ _ = absurd (cc only is)
+is_zero _ _ (negsuc _) _ _ it = absurd (omega only it.by_parts)
+
+-- 成功すると 0 を返す種類の呼び出しは、負でなければ 0 を返している。
+pub succeeds : (signature : CallSignature) (call : Exchange) {result : ℤ}
+    → limit_of signature ≡ some 1
+    → IsAnswer signature call call.result
+    → result ≡ call.result
+    → pos 0 ≤ℤ result
+    → call.result ≡ pos 0
+succeeds signature call limit answer same it =
+    is_zero signature call call.result limit answer (subst (pos 0 ≤ℤ◌) same it)
+
+pub not_negative : (answer : ℤ) → pos 0 ≤ℤ answer → pos (positive_part answer) ≡ answer
+not_negative (pos _) _ = refl
+not_negative (negsuc _) it = absurd (omega only it.by_parts)

@@ -1,15 +1,53 @@
 # 性質を証明した小さな HTTP サーバー（実験）
 
-標準入力からリクエストを 1 つ読み、標準出力へ応答する。待ち受けは systemd に任せる。
-何を保証するかは `server/specs/Lib.antt` に書いてある。
+`servers/` の crate だけが実行ファイルになる。`parts/` は、それが使うライブラリで、単独では動かない。
 
+### 実行ファイル（`servers/`）
+
+作った順に並べてある。**いま読むなら `epoll/`。**
+
+| フォルダー | 待ち受け | 接続の扱い |
+|---|---|---|
+| `server/` | systemd に任せる（`try.sh` では 18080） | 標準入力から 1 リクエストを読み、標準出力へ応答して終わる。下の部品は使わず、単独で完結している |
+| `no_heap_parts/` | `server/` と同じ | `server/` の判定部分に、ヒープ禁止の制限を付けた版 |
+| `listener/` | 127.0.0.1:18081 | 1 本ずつ順番に処理し、応答のたびに閉じる |
+| `epoll/` | 127.0.0.1:18082 | 1 スレッドで 32 本まで並行して処理する。keep-alive、アクセスログ、正常な終了がある |
+
+### ライブラリ（`parts/`）
+
+| フォルダー | 役目 |
+|---|---|
+| `request/` | リクエストの読み取り |
+| `files/` | file を 1 つ読んで応答を作る |
+| `answers/` | 読み取った結果から、どの応答を返すかを決める。system call は使わない |
+| `clock/` | 時計の読み方と、時間切れの決め方 |
+| `talk/` | **接続 1 本の会話の約束**（実行するコードはない）。`listener/` も `epoll/` も、これを満たす |
+| `journal/` | アクセスログの 1 行を組み立てる |
+| `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
+
+依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
+
+```
+servers/listener ───────────────────┐
+                                    ├→ talk ─→ answers ─→ files ─→ request
+servers/epoll ─→ connection ────────┘    └───→ clock
+                     └────→ journal ─→ request
+```
+
+`../runtime/` からは、`servers/web` が `answers`・`files`・`request` を、`parts/server` が `clock` を使う。
+
+### そのほか
+
+- `broken/` わざと壊した版。`../check.sh httpd` が、すべて拒否されることも確かめる
+- `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
-- `./try.sh` 127.0.0.1:18080 で一時的に起動し、curl で確かめて止める
-- `broken/` わざと脆弱にした版。`../check.sh httpd` が、すべて拒否されることも確かめる
-- `no_heap_parts/` 判定部分にヒープ禁止の制限を付けた版
+- `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
+  `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive）、
+  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）。どれも 1 分以内に終わり、並べて実行できる
 
-保証に含まれないもの: 遅い接続や大量接続、TLS、処理時間、ランタイム自身のシステムコール
-（メモリ・スレッド・起動と終了）、仕様に書いていない性質。公開環境では使わない。
+`server/` が何を保証するかは `servers/server/specs/Lib.antt` にある。ほかは、下のそれぞれの節に書く。
+`server/` の保証に含まれないもの: 遅い接続や大量接続、TLS、処理時間、ランタイム自身のシステムコール
+（メモリ・スレッド・起動と終了）、仕様に書いていない性質。どの版も、公開環境では使わない。
 
 ## 標準ライブラリの部品と、証明できる性質
 
@@ -35,34 +73,16 @@
 閉じ忘れも二重に閉じる誤りもコンパイルエラーになる（試作で確認済み）。`Rc` の循環や `static` に残すことは防げない。
 
 
-## 2 つの server と、共通の部品
-
-| フォルダー | 役目 |
-|---|---|
-| `listener/` | 接続を 1 本ずつ順番に処理する server（18081） |
-| `epoll/` | 1 スレッドで 32 本まで並行して処理する server（18082） |
-| `request/` | リクエストの読み取り |
-| `answers/` | 読み取った結果から、どの応答を返すかを決める |
-| `files/` | file を 1 つ読んで応答を作る |
-| `clock/` | 時計の読み方と、時間切れの決め方 |
-| `talk/` | **接続 1 本の会話の約束**（コードはない）。2 つの server は、どちらもこれを満たす |
-| `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
-| `journal/` | アクセスログの 1 行を組み立てる |
-
-`../check.sh httpd` で全部を検査し、`./try_listener.sh`（listener）、`./try_listener.sh epoll`（epoll 版で同じ 109 項目）、
-`./try_slow_client.sh`（listener の送信 timeout）、`./try_epoll.sh`（並行動作）、`./try_keepalive.sh`（keep-alive）、
-`./try_stop.sh`（正常な終了）、`./try_log.sh`（アクセスログ）で動かして確かめる。どれも 1 分以内に終わり、並べて実行できる。
-
-## `request/`: リクエストの読み取り（ライブラリ）
+## `parts/request/`: リクエストの読み取り（ライブラリ）
 
 1 行目（`GET /path?query HTTP/1.1`）とヘッダーを読み、メソッドと request target、リクエスト全体の長さ（本文を含む）を返す。
-`listener/` が使う。**約束を知るには `request/specs/Grammar.antt` を読む。** 結論は一番下の `Request` にある。
+`servers/listener/` が使う。**約束を知るには `parts/request/specs/Grammar.antt` を読む。** 結論は一番下の `Request` にある。
 言葉の定義は、ヘッダーの形が `Headers.antt`、`Host` と `Content-Length` の値が `Fields.antt`。
 
 保証すること:
 
 - 読み取れたなら、入力は文法どおりの形をしている。読み取れないなら、どう区切ってもその形ではない。
-- 区切り方は、ヘッダー、本文の始まり、全体の長さも含めて 1 通りしかない（`request/lemmas/Meaning.antt` の `only_one`）。
+- 区切り方は、ヘッダー、本文の始まり、全体の長さも含めて 1 通りしかない（`parts/request/lemmas/Meaning.antt` の `only_one`）。
 - 後ろに何が続いても読み方は変わらない（同じファイルの `longer`）。本文が少しずつ届いても、答えは同じ。
 - どんな入力でもパニックせずに終わる。システムコールは呼ばない。
 
@@ -78,24 +98,24 @@
 保証しないこと・しないと決めたこと:
 
 - **`Host` の値は文字を見るだけ。** `a:b:c` や `[[` のような、並びがおかしいものは通る。自分宛てかどうかも見ない。
-- **本文が届いているかは見ない。** 返すのは宣言された長さで、届いたかどうかは使う側（`listener/`）が確かめる。
+- **本文が届いているかは見ない。** 返すのは宣言された長さで、届いたかどうかは使う側（`servers/listener/`）が確かめる。
 - 同じ値の `Content-Length` が 2 つある場合も断る。RFC では 1 つにまとめてもよいとされている。
-- `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `answers/` がする）。
+- `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
 - `HTTP/1.0`、`http://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
 `broken/request_*` は、読み取りをわざと壊した 22 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
-`request/`・`answers/`・`files/`・`clock/`・`listener/`・`connection/`・`journal/`・`epoll/` を変えたら `./make_broken.py` で作り直す。
+`parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
-## `files/`: file を 1 つ読んで応答を作る（ライブラリ）
+## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 
-`listener/` が使う。`public/` の直下にある file を開き、全部読み、閉じて、応答を組み立てる。
-**約束を知るには `files/specs/Names.antt`（どの名前を許すか）と `Fetch.antt`（開いてから閉じるまで）を読む。**
+`servers/listener/` が使う。`public/` の直下にある file を開き、全部読み、閉じて、応答を組み立てる。
+**約束を知るには `parts/files/specs/Names.antt`（どの名前を許すか）と `Fetch.antt`（開いてから閉じるまで）を読む。**
 
 保証すること:
 
 - 開く path は `public/` + 名前。名前は 100 byte 以下で、英数字と `-` `_` `.` と空白と、ASCII でない文字（128 以上の byte）だけ。先頭は `.` ではない。
-  つまり `/` も `..` も NUL も入らない（`files/proofs/Meaning.antt` の `stays_inside`）。
+  つまり `/` も `..` も NUL も入らない（`parts/files/proofs/Meaning.antt` の `stays_inside`）。
 - 読み取り専用で開く。`openat2` に `RESOLVE_BENEATH` と `RESOLVE_NO_SYMLINKS` を必ず付ける。
 - 開けた file は、読み取りに失敗したときも含めて、ちょうど 1 回閉じる。
 - 200 の本文は、今そこで読んだ file の中身そのもの。途中で失敗したものや、65536 byte 以上のものを 200 では返さない。
@@ -112,13 +132,25 @@
 
 `broken/files_*` は、わざと壊した 12 件。
 
-## `answers/`: `%` の復号
+## `parts/answers/`: どの応答を返すか（ライブラリ）
 
-約束は `answers/specs/Paths.antt`（結論は `path_in`）。request target の `?` より前を、**1 回だけ**復号する。
+届いた bytes から、返す応答を決める。約束は `parts/answers/specs/Pages.antt`。下から読むとよい。
+
+| 関数 | 答えること |
+|---|---|
+| `is_ready` | 応答できるところまで届いたか |
+| `respond` | file 以外の応答（`/`、`/health`、400、404、405、413、431 など） |
+| `wanted` | file を探すべきか。探すなら、その名前 |
+| `file_response` | file を読んだ結果から作る応答 |
+| `persists` | 応答のあとも、同じ接続で次のリクエストを待ってよいか |
+
+### `%` の復号
+
+約束は `parts/answers/specs/Paths.antt`（結論は `path_in`）。request target の `?` より前を、**1 回だけ**復号する。
 `/` や `/health` との比較も、file の名前の検査も、**復号した後の path だけ**を見る。
 検査してから復号すると、`%2e%2e%2f` が検査を通ってから `../` に変わってしまう。
 
-保証すること（`answers/proofs/Meaning.antt`）:
+保証すること（`parts/answers/proofs/Meaning.antt`）:
 
 - `/%2e%2e%2fsecret`、`/%2Fetc%2Fpasswd`、`/%2eenv`、`/a.css%00.html` では、file system に触らない（`still_untouched`）。
 - `%252e` は `%2e` という文字になるだけで、もう一度は復号しない。`%zz` や、途中で終わる `%2` は 404。
@@ -128,20 +160,20 @@
 
 保証しないこと: `+` を空白とみなすこと（path では、ただの `+`）。query の復号（今のページはどれも使わない）。
 
-## `listener/`: 自分で待ち受ける版
+## `servers/listener/`: 自分で待ち受ける版
 
 127.0.0.1:18081 で待ち受け、接続を 1 本ずつ処理し続ける（シングルスレッド、1 接続 1 リクエスト、`Connection: close`）。
 systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.sh` で動かして確かめる（1 分以内）。
 送信の timeout は `./try_slow_client.sh` で確かめる（送信 buffer を絞った専用の network namespace の中で動かす。20 秒ほど）。
-手で動かすときは、この `httpd/` で `../bazel-bin/httpd/listener/listener`。止めるには Ctrl+C。
+手で動かすときは、この `httpd/` で `../bazel-bin/httpd/servers/listener/listener`。止めるには Ctrl+C。
 配信するのは**起動した場所**の `public/` の中で、見本が `httpd/public/` にある（http://127.0.0.1:18081/hello.html）。
 
 約束は次の順に読む。
 
-1. `listener/specs/Server.antt` 全体の約束。結論は `Serving`
-2. `talk/specs/Conversation.antt` 接続 1 本の会話の約束。結論は `Talk` と `IsOver`
-3. `answers/specs/Pages.antt` 入力と応答の対応。結論は `respond`（file 以外で何を返すか）、`wanted`（いつ file を探すか）、`file_response`（file の応答）、`is_ready`（どこまで読むか）
-4. `listener/specs/Calls.antt` システムコールの記録の言葉
+1. `servers/listener/specs/Server.antt` 全体の約束。結論は `Serving`
+2. `parts/talk/specs/Conversation.antt` 接続 1 本の会話の約束。結論は `Talk` と `IsOver`
+3. `parts/answers/specs/Pages.antt` 入力と応答の対応。結論は `respond`（file 以外で何を返すか）、`wanted`（いつ file を探すか）、`file_response`（file の応答）、`is_ready`（どこまで読むか）
+4. `servers/listener/specs/Calls.antt` システムコールの記録の言葉
 5. `Steps.antt` 関数どうしの受け渡し。内部用なので、約束を知るだけなら読まなくてよい
 
 保証すること（`Serving`。プログラムが動いている間、どの時点でも成り立つ）:
@@ -150,7 +182,7 @@ systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.
 - 1 回分で使うのは、accept が返した file descriptor と、その応答のために開いた file だけ。
   書いたものは、**その 1 回分の中で読んだ入力と file** から決まる応答の先頭部分である。
   file descriptor の数字は使い回されるが、数字ではなく accept から close までの区間で区別しているので、接続どうしは混ざらない。
-- 次の accept の前に、前の接続も file も 1 回ずつ閉じている。開いたままなのは、接続と file の 2 つまで（`listener/proofs/Meaning.antt`）。
+- 次の accept の前に、前の接続も file も 1 回ずつ閉じている。開いたままなのは、接続と file の 2 つまで（`servers/listener/proofs/Meaning.antt`）。
 - file system に触るのは、リクエストが全部そろい、正しい形で、GET か HEAD で、名前が規則に合うときだけ。時間切れのときは触らない。
   file があれば 200、なければ 404、大きすぎれば 500。`/` と `/health` は組み込みのページのままで、file では置き換えられない。
 - 受信と送信に、1 回あたり 5 秒の timeout を付け終えるまで読まない。読むのは 4096 バイトまで。
@@ -162,8 +194,8 @@ systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.
 - 閉じるのは、応答を全部書いたか、読み書きが進まなくなったか、送信が時間切れになったか、timeout を付けられなかったときだけ。
 - 1 行目かヘッダーが正しくなければ 400、組み込みのページも file もなければ 404、組み込みのページへの GET と HEAD 以外なら 405。`?` 以降は無視する。
   本文まで含めて 4096 バイトを超えるなら、本文を待たずに 413。4096 バイト読んでも空行がなければ 431。
-- HEAD への応答は、同じ request target への GET の応答から本文だけを除いたもの（組み込みのページは `answers/proofs/Meaning.antt` の
-  `head_like_get`、file は `files/proofs/Meaning.antt` の `head_then_contents`）。
+- HEAD への応答は、同じ request target への GET の応答から本文だけを除いたもの（組み込みのページは `parts/answers/proofs/Meaning.antt` の
+  `head_like_get`、file は `parts/files/proofs/Meaning.antt` の `head_then_contents`）。
   GET 以外にページの中身を返すことはない。
 - パニックしない。終わるのは準備に失敗したときだけで、終了コードは 1。
 
@@ -181,7 +213,7 @@ systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.
 - accept が失敗し続ける状況（OS 全体の fd 不足など）での CPU 使用量。すぐにやり直すので空回りする。
 - 本文を使うこと。長さどおりに読むだけで、中身は捨てる（今のページはどれも本文を使わない）。
 - 読みすぎないこと。最後の 1 回の読み取りで、宣言された長さより後ろ（次のリクエストなど）まで届くことはある。
-  その分は捨てる（keep-alive のある `epoll/` では、このとき必ず `Connection: close` を付けて閉じる）。
+  その分は捨てる（keep-alive のある `servers/epoll/` では、このとき必ず `Connection: close` を付けて閉じる）。
 - `Expect: 100-continue` への対応。待つ client は、自分の時間切れまで本文を送ってこないことがある。
 - 読み残しがあるまま閉じたときに、応答が相手に届くこと（上限を超えるリクエストなど。相手には RST が見えることがある）。
 - Linux やランタイムの正しさ、TLS など。公開環境では使わない。
@@ -198,28 +230,28 @@ timeout（読んだ時計を使わない、100 秒待つ、読み書きのたび
 file（名前を確かめない、POST にも返す、HEAD に中身を付ける、`/health` を隠す、途中までを 200 で返す、buffer 全体を返す）。
 何を壊したかは `make_broken.py` に、拒否された理由は `broken/results.md` にある。
 
-## `epoll/`: 1 スレッドで並行して処理する版
+## `servers/epoll/`: 1 スレッドで並行して処理する版
 
-127.0.0.1:18082 で待ち受け、32 本までの接続を並行して処理する。返す応答と、1 リクエスト分の会話の約束は `listener/` と同じ。
-手で動かすときは、この `httpd/` で `../bazel-bin/httpd/epoll/epoll`。stdout にアクセスログが出る。止めるには Ctrl+C（処理中のものを終えてから止まる）。
+127.0.0.1:18082 で待ち受け、32 本までの接続を並行して処理する。返す応答と、1 リクエスト分の会話の約束は `servers/listener/` と同じ。
+手で動かすときは、この `httpd/` で `../bazel-bin/httpd/servers/epoll/epoll`。stdout にアクセスログが出る。止めるには Ctrl+C（処理中のものを終えてから止まる）。
 
 仕組み:
 
 1. 接続ごとの途中経過（読んだ byte 列、応答、どこまで書いたか、始めた時刻）を、32 個の slot に置く。
-2. socket は O_NONBLOCK なので、`read` と `write` は待たずに EAGAIN を返す。`connection/` の `drive` は、
+2. socket は O_NONBLOCK なので、`read` と `write` は待たずに EAGAIN を返す。`parts/connection/` の `drive` は、
    進められるだけ進めて、EAGAIN になったら途中経過を slot に残して戻る。
 3. 全部の slot が待ちになったら `epoll_wait` で眠る。起こされたら、知らせのあった slot を進め、空いた slot で accept する。
 4. 眠るのは長くても 1 秒。起きるたびに、知らせのない slot も時間切れかどうかだけは見る。
 
-約束は `epoll/specs/Server.antt`（結論は `Serving`）、`connection/specs/Waiting.antt`（待ちと終わりの見分け方）、
-`talk/specs/Conversation.antt`（接続 1 本の会話）の順に読む。
+約束は `servers/epoll/specs/Server.antt`（結論は `Serving`）、`parts/connection/specs/Waiting.antt`（待ちと終わりの見分け方）、
+`parts/talk/specs/Conversation.antt`（接続 1 本の会話）の順に読む。
 
 保証すること（`Serving`。どの時点でも成り立つ）:
 
-- **接続ごとに記録を抜き出してつなぐと、`listener/` と同じ会話の約束を満たす。** 書いたものは、その接続で読んだ入力と、
+- **接続ごとに記録を抜き出してつなぐと、`servers/listener/` と同じ会話の約束を満たす。** 書いたものは、その接続で読んだ入力と、
   その接続のために読んだ file だけで決まる。ほかの接続のものは混ざらない。timeout も、4096 byte の上限も同じ。
 - 番の途中なのは、いつも 1 つの slot だけ。番が終わると、その接続は待ちになったか、1 回だけ閉じられたかのどちらか。
-- **`epoll_wait` で眠るのは、開いている接続がどれも待ちのときだけ**（`epoll/proofs/Meaning.antt` の `all_wait`）。
+- **`epoll_wait` で眠るのは、開いている接続がどれも待ちのときだけ**（`servers/epoll/proofs/Meaning.antt` の `all_wait`）。
   待ちとは、今の段階の読み書き（受信中なら read、送信中なら write）を試して EAGAIN だった、ということ。
 - **`epoll_wait` が知らせた接続は、次に眠るまでに必ず進める**（`Handles`）。その番の中で読み書きを試して EAGAIN を受け取るか、閉じるか。
 - **並んでいる接続を残したまま、空いた slot があるのに眠ることはない**（`MaySleep`）。新しい接続の知らせも忘れない。
@@ -239,11 +271,11 @@ file（名前を確かめない、POST にも返す、HEAD に中身を付ける
 - file の読み取りで全体が止まらないこと。普通の file は O_NONBLOCK を付けても待たされる。tokio は別スレッドに任せ、nginx も thread pool に任せられる部分である。
 - 時間切れの正確さ。9〜10 秒に達したことに、起きたときに気づく。眠りは 1 秒までなので、長くても 11 秒ほどになる。
 - 33 本目からの client が待つ長さ。slot が空くまで、kernel の待ち行列（128 本まで）で待つ。
-- `listener/` の「保証しないこと」のうち、1 本ずつ処理することから来るもの以外は、こちらにも当てはまる。
+- `servers/listener/` の「保証しないこと」のうち、1 本ずつ処理することから来るもの以外は、こちらにも当てはまる。
 
 ### keep-alive
 
-1 本の接続で、続けてリクエストを受ける。約束は `connection/specs/Waiting.antt` の `Conversation`。
+1 本の接続で、続けてリクエストを受ける。約束は `parts/connection/specs/Waiting.antt` の `Conversation`。
 
 保証すること:
 
@@ -267,7 +299,7 @@ file（名前を確かめない、POST にも返す、HEAD に中身を付ける
 ### 正常な終了
 
 SIGTERM か SIGINT（Ctrl+C）を受け取ると、待ち受けをやめ（`shutdown`）、遊んでいる接続はすぐに閉じ、
-処理中の接続は終わりしだい閉じる。全部閉じたら、終了コード 0 で終わる。約束は `epoll/specs/Server.antt` の `Wakes`・`IsDraining`・`Exits`。
+処理中の接続は終わりしだい閉じる。全部閉じたら、終了コード 0 で終わる。約束は `servers/epoll/specs/Server.antt` の `Wakes`・`IsDraining`・`Exits`。
 
 保証すること:
 
@@ -288,13 +320,13 @@ signal を block するのだけを任せて、読むための signalfd は自�
 ### アクセスログ
 
 応答を 1 つ送り終えるたびに、stdout へ 1 行書く。形は `status リクエストの 1 行目`（例: `200 GET /style.css HTTP/1.1`）。
-約束は `connection/specs/Waiting.antt` の `noted`・`IsWhole` と、`journal/specs/Lib.antt` の `line`。
+約束は `parts/connection/specs/Waiting.antt` の `noted`・`IsWhole` と、`parts/journal/specs/Lib.antt` の `line`。
 
 保証すること:
 
 - **最後まで書けた応答には、ちょうど 1 行。最後まで書けなかった応答には、何も残さない。**
 - 行の中身は、実際に読んだリクエストと、実際に書いた応答から決まる。
-- **リクエストに何が書いてあっても、1 回に書くのはちょうど 1 行**（`journal/proofs/Meaning.antt` の `one_line`）。
+- **リクエストに何が書いてあっても、1 回に書くのはちょうど 1 行**（`parts/journal/proofs/Meaning.antt` の `one_line`）。
   表示できる ASCII 以外は `?` にするので、偽の行を作ることも、端末を操作する文字を混ぜることもできない。
 - 書くのは 1 行目だけで、200 文字まで。ヘッダー（Cookie など）と本文は残らない。query は残る。
 

@@ -1,0 +1,507 @@
+-- slot の配列と、slot ごとの記録を合わせておく補題。httpd/servers/epoll のものを縮めて写した。
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.clock.specs use AsksClock, seconds
+from Rattle.driver.specs use Time, Timed, Wait, free, is_over, stamped
+from Rattle.server.crate.proofs.News use reports_or_not
+from Rattle.server.specs.Calls use Accepts, Failed, Reports, Waits, slots
+from Rattle.server.specs.Server use
+    Between, Clock, Door, Hears, Mark, MaySleep, Serving, Turned, Underway, Wakes, Watching, calm, due, no_connection, not_accepted, owed, paused, quiet, ready, refused, shows, stale, turn, waited, looked, Urges
+from Rattle.server.specs.Talking use Rules
+from Rattle.server.specs.Steps use After, AllMatch, Follows, Greeting, IsSorted, Matches, NoneOf, Remains, State, Taken, Taking, Welcomed, mark_of, state_of, wait_of
+from Rattle.server.types use NoMore, One, Refused, Running
+from Rattle.std.specs.System.Io use Exchange
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from native.List use get_elem?, get_or, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-replicate, length-set, replicate, set, set-get_or
+from std.Bool use Bool, cond, false, or-false, or-true, true, ◌||◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
+
+abbrev pub Slot : Type 0 → Type 0 → Type 0
+Slot R F = Option (Running R F)
+
+-- 合間にいて、変数も合っている
+abbrev pub At : (address : List ℕ) (rule : Rules) → {R F : Type 0} (listener epoll : ℕ) → List (Slot R F) → List Wait → List Mark → Door → Clock → List Exchange → Type 0
+At address rule listener epoll all waits marks door clock calls =
+    (records : List (List Timed)) × Between address rule listener epoll records waits marks door clock calls × AllMatch rule listener epoll all waits marks records
+
+-- 空いていない
+abbrev pub IsOpen : {R F : Type 0} → Slot R F → Type 0
+IsOpen slot = slot ≡ None → ⊥
+
+abbrev pub IsOpenAt : {R F : Type 0} → List (Slot R F) → ℕ → Type 0
+IsOpenAt {R} {F} all number = (slot : Slot R F) → get_elem? all number ≡ some slot → IsOpen slot
+
+-- 並んでいるかもしれない接続のことを、`pending` が覚えている
+abbrev pub Remembers : Door → (pending : Bool) → Type 0
+Remembers quiet _ = ⊤
+Remembers _ pending = pending ≡ true
+
+-- epoll_wait の前。番を待つ slot はもうない。`again` が false で、譲った slot もなければ、眠ってよい。
+pub record Standing (address : List ℕ) (rule : Rules) {R F : Type 0} (listener epoll : ℕ) (all : List (Slot R F)) (paused_now : List Bool) (pending again : Bool) (calls : List Exchange) : Type 0 where
+  pub time : Time
+  pub waits : List Wait
+  pub marks : List Mark
+  pub door : Door
+  pub at : At address rule listener epoll all waits marks door (shows time) calls
+  pub none_owed : (number : ℕ) → number < slots → get_or marks number calm ≡ owed → ⊥
+  -- 譲った slot のことを、`paused_now` が覚えている
+  pub pauses : (number : ℕ) → number < slots → get_or marks number calm ≡ paused → get_or paused_now number false ≡ true
+  pub remembers : Remembers door pending
+  pub may_sleep : door ≡ due → again ≡ false → (number : ℕ) → number < slots → IsOpenAt all number
+
+-- slot を順に回っている途中。`served` より前の slot には番が回り、`seen` より前の slot は空きを見終えた。
+pub record InRound (address : List ℕ) (rule : Rules) {R F : Type 0} (listener epoll served seen : ℕ) (flags : List Bool) (paused_now : List Bool) (pending trying again : Bool)
+    (all : List (Slot R F)) (time : Time) (calls : List Exchange) : Type 0 where
+  pub waits : List Wait
+  pub marks : List Mark
+  pub door : Door
+  pub at : At address rule listener epoll all waits marks door (shows time) calls
+  pub owes : (number : ℕ) → number < slots → get_or marks number calm ≡ owed
+      → (served ≤ number) × ((get_or flags number false ≡ true) ⊎ (is_over (get_or waits number free) time ≡ true))
+  pub pauses : (number : ℕ) → number < slots → get_or marks number calm ≡ paused → (number < served) × (get_or paused_now number false ≡ true)
+  pub remembers : Remembers door pending
+  pub tries : door ≡ due → trying ≡ true
+  pub still_pending : trying ≡ true → pending ≡ true
+  pub all_open : trying ≡ true → again ≡ false → (number : ℕ) → number < seen → IsOpenAt all number
+
+same_or_not : (i j : ℕ) → (i ≡ j) ⊎ (i ≡ j → ⊥)
+same_or_not zero zero = inl refl
+same_or_not zero (suc j) = inr λ is. absurd (cc only is)
+same_or_not (suc i) zero = inr λ is. absurd (cc only is)
+same_or_not (suc i) (suc j) = elim (same_or_not i j) [
+  | inl is ↦ inl (ap suc is)
+  | inr other ↦ inr λ is. other (omega only is)
+]
+
+pub found_new : {A : Type 0} (all : List A) (i : ℕ) (new it : A) → get_elem? (set all i new) i ≡ some it → it ≡ new
+found_new [] _ _ _ is = absurd (cc only is)
+found_new (_ ∷ _) zero new it is = cc only is
+found_new (_ ∷ rest) (suc i) new it is = found_new rest i new it is
+
+found_old : {A : Type 0} (all : List A) (i j : ℕ) (new : A) → (i ≡ j → ⊥) → get_elem? (set all i new) j ≡ get_elem? all j
+found_old [] _ _ _ _ = refl
+found_old (_ ∷ _) zero zero _ other = absurd (other refl)
+found_old (_ ∷ _) zero (suc _) _ _ = refl
+found_old (_ ∷ _) (suc _) zero _ _ = refl
+found_old (_ ∷ rest) (suc i) (suc j) new other = found_old rest i j new λ is. other (ap suc is)
+
+pub all_same : {A : Type 0} (n i : ℕ) (it found : A) → get_elem? (replicate n it) i ≡ some found → found ≡ it
+unfolding replicate
+all_same zero _ _ _ is = absurd (cc only is)
+all_same (suc _) zero _ _ is = cc only is
+all_same (suc n) (suc i) it found is = all_same n i it found is
+
+
+-- 書いたところを読むと、書いたものが返る
+pub there : {A : Type 0} {i j : ℕ} (all : List A) (it other : A) → i < length all → i ≡ j → it ≡ get_or (set all i it) j other
+there {i = i} all it other few same = sym (get_or-set_same all i it other few) ∙ ap (λ n. get_or (set all i it) n other) same
+
+-- 1 つの slot と、その印と記録だけを書き換える
+pub replaces : {rule : Rules} {R F : Type 0} {listener epoll number : ℕ} {all : List (Slot R F)} {waits : List Wait} {marks : List Mark} {records : List (List Timed)} {after : Slot R F}
+    {mark : Mark} {left : List Timed} → number < slots → AllMatch rule listener epoll all waits marks records
+    → Follows rule listener epoll number (state_of after) left → (mark ≡ calm → Matches rule listener epoll number (state_of after) left)
+    → AllMatch rule listener epoll (set all number after) (set waits number (wait_of (state_of after))) (set marks number mark) (set records number left)
+replaces {rule} {listener} {epoll} {number} {all} {waits} {marks} {records} {after} {mark} {left} few it follows matches = record {
+  how_many = length-set records number left ∙ it.how_many;
+  size = length-set all number after ∙ it.size;
+  count = length-set marks number mark ∙ it.count;
+  count_waits = length-set waits number (wait_of (state_of after)) ∙ it.count_waits;
+  each = λ other few_too slot is. elim (same_or_not number other) [
+    | inl same ↦
+        let is_after : slot ≡ after = found_new all number after slot (subst (λ n. get_elem? (set all number after) n ≡ some slot) (sym same) is) in
+        let is_left = there records left [] (omega only (few, it.how_many)) same in
+        let is_mark = there marks mark calm (omega only (few, it.count)) same in
+        let (one, two) = transport (λ i. Follows rule listener epoll (same i) (state_of (sym is_after i)) (is_left i)
+            × (is_mark i ≡ calm → Matches rule listener epoll (same i) (state_of (sym is_after i)) (is_left i))) (follows, matches) in
+        (one, two, sym (there waits (wait_of (state_of after)) free (omega only (few, it.count_waits)) same) ∙ ap (λ slot. wait_of (state_of slot)) (sym is_after))
+    | inr not_same ↦
+        transport (λ i. Follows rule listener epoll other (state_of slot) (sym (get_or-set-ne records number other left [] not_same) i)
+            × (sym (get_or-set-ne marks number other mark calm not_same) i ≡ calm
+              → Matches rule listener epoll other (state_of slot) (sym (get_or-set-ne records number other left [] not_same) i))
+            × (sym (get_or-set-ne waits number other (wait_of (state_of after)) free not_same) i ≡ wait_of (state_of slot)))
+          (it.each other few_too slot (sym (found_old all number other after not_same) ∙ is))
+  ];
+}
+
+-- ---- 印の読み書き
+
+pub which : (it : Mark) → (it ≡ calm) ⊎ (it ≡ owed) ⊎ (it ≡ paused)
+which calm = inl refl
+which owed = inr (inl refl)
+which paused = inr (inr refl)
+
+-- `flags` に知らせがあるか、時間切れの slot に、印を付ける
+abbrev pub urges_on : (at : Time) (flags : List Bool) (waits : List Wait) → List Mark
+urges_on _ [] _ = []
+urges_on at (it ∷ flags) [] = cond it owed calm ∷ urges_on at flags []
+urges_on at (it ∷ flags) (wait ∷ waits) = cond (it || is_over wait at) owed calm ∷ urges_on at flags waits
+
+urged_is : (at : Time) (flags : List Bool) (waits : List Wait) (n : ℕ) → n < length flags
+    → get_or (urges_on at flags waits) n calm ≡ cond (get_or flags n false || is_over (get_or waits n free) at) owed calm
+urged_is _ [] _ _ few = absurd (omega only few)
+urged_is at (it ∷ _) [] zero _ = ap (λ b. cond b owed calm) (sym (or-false it))
+urged_is _ (_ ∷ _) (_ ∷ _) zero _ = refl
+urged_is at (_ ∷ flags) [] (suc n) few = urged_is at flags [] n (omega only few)
+urged_is at (_ ∷ flags) (_ ∷ waits) (suc n) few = urged_is at flags waits n (omega only few)
+
+urged_count : (at : Time) (flags : List Bool) (waits : List Wait) → length (urges_on at flags waits) ≡ length flags
+urged_count _ [] _ = refl
+urged_count at (_ ∷ flags) [] = ap suc (urged_count at flags [])
+urged_count at (_ ∷ flags) (_ ∷ waits) = ap suc (urged_count at flags waits)
+
+if_owed : (it : Bool) → cond it owed calm ≡ owed → it ≡ true
+if_owed true _ = refl
+if_owed false never = absurd (cc only never)
+
+if_paused : (it : Bool) → cond it owed calm ≡ paused → ⊥
+if_paused true never = absurd (cc only never)
+if_paused false never = absurd (cc only never)
+
+either_of : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either_of true _ _ = inl refl
+either_of false _ is = inr is
+
+-- 印が変わるのは、書いた slot だけ
+changed : (marks : List Mark) (i j : ℕ) (mark it : Mark) → i < length marks → get_or (set marks i mark) j calm ≡ it
+    → ((i ≡ j) × (mark ≡ it)) ⊎ ((i ≡ j → ⊥) × (get_or marks j calm ≡ it))
+changed marks i j mark it few is = elim (same_or_not i j) [
+  | inl same ↦ inl (same, there marks mark calm few same ∙ is)
+  | inr other ↦ inr (other, sym (get_or-set-ne marks i j mark calm other) ∙ is)
+]
+
+pub its_value : {A : Type 0} (all : List A) (i : ℕ) (other it : A) → get_elem? all i ≡ some it → get_or all i other ≡ it
+its_value [] _ _ _ is = absurd (cc only is)
+its_value (_ ∷ _) zero _ _ is = cc only is
+its_value (_ ∷ rest) (suc i) other it is = its_value rest i other it is
+
+there_is : {A : Type 0} (all : List A) (i : ℕ) → i < length all → (it : A) × (get_elem? all i ≡ some it)
+there_is [] _ few = absurd (omega only few)
+there_is (it ∷ _) zero _ = (it, refl)
+there_is (_ ∷ rest) (suc i) few = there_is rest i (omega only few)
+
+-- 開いている slot には、記録がある
+pub has_record : {rule : Rules} {R F : Type 0} {listener epoll number : ℕ} (slot : Slot R F) (whole : List Timed) → IsOpen slot
+    → Follows rule listener epoll number (state_of slot) whole → whole ≡ [] → ⊥
+has_record None _ is_open _ _ = is_open refl
+has_record (Some _) _ _ visit gone = absurd (cc only (visit.in_order, gone))
+
+all_full : {rule : Rules} {R F : Type 0} {listener epoll : ℕ} {all : List (Slot R F)} {waits : List Wait} {marks : List Mark} {records : List (List Timed)} → AllMatch rule listener epoll all waits marks records
+    → ((number : ℕ) → number < slots → IsOpenAt all number) → (number : ℕ) → number < slots → get_or records number [] ≡ [] → ⊥
+all_full {all = all} {records = records} it is_open number few gone =
+    let (slot, is_slot) = there_is all number (omega only (few, it.size)) in
+    has_record slot (get_or records number []) (is_open number few slot is_slot) (it.each number few slot is_slot).0 gone
+
+-- ---- 眠る
+
+pub starts : {address : List ℕ} {rule : Rules} {R F : Type 0} {listener epoll : ℕ} {paused_now : List Bool} {pending again : Bool} {calls : List Exchange}
+    → Watching address listener epoll calls → Standing address rule {R = R} {F = F} listener epoll (replicate slots None) paused_now pending again calls
+starts {address} {rule} {R} {F} {listener} {epoll} {paused_now} {pending} {again} {calls} prepared = record {
+  time = none; waits = replicate slots free;
+  marks = replicate slots calm; door = quiet; remembers = tt; may_sleep = λ is. absurd (cc only is);
+  none_owed = λ number few is. absurd (cc only (is, get_or-replicate calm calm slots few));
+  pauses = λ number few is. absurd (cc only (is, get_or-replicate calm calm slots few));
+  at = (replicate slots [], ready calls prepared, record {
+      how_many = length-replicate slots [];
+      size = length-replicate slots None;
+      count = length-replicate slots calm;
+      count_waits = length-replicate slots free;
+      each = λ number few slot is.
+        let is_empty : slot ≡ None = all_same slots number None slot is in
+        let nothing = get_or-replicate [] [] slots few in
+        (subst (λ (slot : Slot R F). Follows rule listener epoll number (state_of slot) (get_or (replicate slots []) number [])) (sym is_empty) nothing,
+          (λ _. subst (λ (slot : Slot R F). Matches rule listener epoll number (state_of slot) (get_or (replicate slots []) number [])) (sym is_empty) nothing),
+          get_or-replicate free free slots few ∙ ap (λ (slot : Slot R F). wait_of (state_of slot)) (sym is_empty));
+    });
+}
+
+mod _ {address : List ℕ} {rule : Rules} {R F : Type 0} {listener epoll time : ℕ} {all : List (Slot R F)} {paused_now : List Bool} {pending again : Bool} {before : List Exchange} (call : Exchange)
+    (it : Standing address rule listener epoll all paused_now pending again before)
+    (how_long : (time ≡ 0) ⊎ ((again ≡ false) × NoneOf paused_now slots)) (waits : Waits epoll time call) where
+
+  may : (time ≡ 0) ⊎ (MaySleep it.door it.at.0 × ((number : ℕ) → number < slots → get_or it.marks number calm ≡ paused → ⊥))
+  may = elim how_long [
+    | inl short ↦ inl short
+    | inr (calm_now, no_pause) ↦ inr ((λ is. all_full it.at.2 (it.may_sleep is calm_now)),
+        λ number few is. absurd (cc only (it.pauses number few is, no_pause number few)))
+  ]
+
+  sleeps : (next : Door) → Wakes it.door call next
+      → Between address rule listener epoll it.at.0 it.waits (replicate slots owed) next stale (before ++ [ call ])
+  sleeps next wakes = waited it.at.0 it.waits it.marks (replicate slots owed) it.door next time it.time before call it.at.1 it.none_owed may waits
+      (λ number few _. get_or-replicate owed calm slots few) wakes
+
+  some_next : (door : Door) → Reports call slots ⊎ (Reports call slots → ⊥) → (next : Door) × Wakes door call next
+  some_next quiet _ = (due, inl refl)
+  some_next due _ = (due, refl)
+  some_next refused _ = (due, refl)
+
+  -- 眠っている間
+  pub asleep : Serving address rule (before ++ [ call ])
+  asleep =
+      let (next, wakes) = some_next it.door (reports_or_not call slots) in
+      inr (listener, epoll, it.at.0, _, _, _, _, inl (sleeps next wakes))
+
+  mod _ (clock : Exchange) (asks : AsksClock clock) where
+
+    -- 起きて、時計を読んでいる間
+    pub awake : Serving address rule ((before ++ [ call ]) ++ [ clock ])
+    awake =
+        let (next, wakes) = some_next it.door (reports_or_not call slots) in
+        inr (listener, epoll, it.at.0, _, _, _, _, inl (looked it.at.0 it.waits (replicate slots owed) (replicate slots owed) next (before ++ [ call ]) clock
+          (sleeps next wakes) asks (λ number few _. get_or-replicate owed calm slots few)))
+
+    mod _ (flags : List Bool) (arrived : Bool) (sorted : (number : ℕ) → Reports call number → IsSorted flags arrived number)
+        (remains : Remains paused_now flags) (size : length flags ≡ slots) where
+
+      abbrev marked : List Mark
+      marked = urges_on (seconds clock) flags it.waits
+
+      marked_is : (number : ℕ) → number < slots → get_or marked number calm ≡ cond (get_or flags number false || is_over (get_or it.waits number free) (seconds clock)) owed calm
+      marked_is number few = urged_is (seconds clock) flags it.waits number (omega only (few, size))
+
+      -- 知らせの印だけを付けたところ
+      abbrev heard : List Mark
+      heard = urges_on none flags []
+
+      heard_is : (number : ℕ) → number < slots → get_or heard number calm ≡ cond (get_or flags number false) owed calm
+      heard_is number few = urged_is none flags [] number (omega only (few, size)) ∙ ap (λ b. cond b owed calm) (or-false (get_or flags number false))
+
+      raised_is_heard : (number : ℕ) → number < slots → get_or flags number false ≡ true → get_or heard number calm ≡ owed
+      raised_is_heard number few is = heard_is number few ∙ ap (λ it. cond it owed calm) is
+
+      urges : Urges (seconds clock) it.waits heard marked
+      urges number few (inl was) = marked_is number few
+          ∙ ap (λ b. cond (b || is_over (get_or it.waits number free) (seconds clock)) owed calm) (if_owed _ (sym (heard_is number few) ∙ was))
+      urges number few (inr over) = marked_is number few ∙ ap (λ b. cond (get_or flags number false || b) owed calm) over
+          ∙ ap (λ b. cond b owed calm) (or-true (get_or flags number false))
+
+      still_match : AllMatch rule listener epoll all it.waits marked it.at.0
+      still_match = let (_, _, matches) = it.at in record {
+        how_many = matches.how_many; size = matches.size; count = urged_count (seconds clock) flags it.waits ∙ size; count_waits = matches.count_waits;
+        each = λ number few slot is.
+          let (follows, calmly, wait_is) = matches.each number few slot is in
+          (follows, (λ is_calm. elim (which (get_or it.marks number calm)) [
+            | inl was ↦ calmly was
+            | inr (inl was) ↦ absurd (it.none_owed number few was)
+            | inr (inr was) ↦ absurd (cc only (is_calm,
+                urges number few (inl (raised_is_heard number few (remains number (it.pauses number few was))))))
+          ]), wait_is);
+      }
+
+      -- 起きたところ。番を待つ slot は `flags` と時間切れのもの、新しい接続の知らせは `arrived` にある
+      pub wakes_up : (now_pending : Bool) → now_pending ≡ pending || arrived
+          → InRound address rule listener epoll 0 0 flags paused_now now_pending now_pending false all (seconds clock) ((before ++ [ call ]) ++ [ clock ])
+      wakes_up now_pending is_now = go it.door refl arrived refl
+        where
+          Woken : Type 0
+          Woken = InRound address rule listener epoll 0 0 flags paused_now now_pending now_pending false all (seconds clock) ((before ++ [ call ]) ++ [ clock ])
+          hears : Hears call it.marks heard
+          hears number few (inl reports) = raised_is_heard number few ((sorted number reports).0 few)
+          hears number few (inr was) = raised_is_heard number few (remains number (it.pauses number few was))
+          round : (next : Door) → Wakes it.door call next → Remembers next now_pending → (next ≡ due → now_pending ≡ true) → Woken
+          round next wakes remembers tries = record {
+            waits = it.waits; marks = marked; door = next;
+            at = (it.at.0, looked it.at.0 it.waits heard marked next (before ++ [ call ]) clock
+                (waited it.at.0 it.waits it.marks heard it.door next time it.time before call it.at.1 it.none_owed may waits hears wakes) asks urges, still_match);
+            owes = λ number few is. (omega, either_of _ _ (if_owed _ (sym (marked_is number few) ∙ is)));
+            pauses = λ number few is. absurd (if_paused _ (sym (marked_is number few) ∙ is));
+            remembers = remembers; tries = tries; still_pending = λ is. is; all_open = λ _ _ _ few. absurd (omega only few);
+          }
+          still : pending ≡ true → Wakes it.door call due → Woken
+          still was wakes = let surely : now_pending ≡ true = is_now ∙ ap (◌|| arrived) was in round due wakes surely (λ _. surely)
+          go : (door : Door) → it.door ≡ door → (sure : Bool) → arrived ≡ sure → Woken
+          go quiet is false nothing = round quiet
+              (subst (λ door. Wakes door call quiet) (sym is) (inr (refl, λ reports. absurd (cc only ((sorted slots reports).1 refl, nothing))))) tt
+              (λ never. absurd (cc only never))
+          go quiet is true something =
+              let surely : now_pending ≡ true = is_now ∙ ap (pending ||◌) something ∙ or-true pending in
+              round due (subst (λ door. Wakes door call due) (sym is) (inl refl)) surely (λ _. surely)
+          go due is _ _ = still (subst (λ door. Remembers door pending) is it.remembers) (subst (λ door. Wakes door call due) (sym is) refl)
+          go refused is _ _ = still (subst (λ door. Remembers door pending) is it.remembers) (subst (λ door. Wakes door call due) (sym is) refl)
+
+-- 1 周したら、また眠れる
+pub went_round : {address : List ℕ} {rule : Rules} {R F : Type 0} {listener epoll : ℕ} {flags paused_now : List Bool} {pending trying again : Bool} {all : List (Slot R F)} {time : Time} {calls : List Exchange}
+    → InRound address rule listener epoll slots slots flags paused_now pending trying again all time calls → Standing address rule listener epoll all paused_now pending again calls
+went_round {time = time} it = record {
+  time = time; waits = it.waits;
+  marks = it.marks; door = it.door; at = it.at; remembers = it.remembers;
+  none_owed = λ number few is. omega only (few, (it.owes number few is).0);
+  pauses = λ number few is. (it.pauses number few is).1;
+  may_sleep = λ is_due calm_now. it.all_open (it.tries is_due) calm_now;
+}
+
+-- ---- slot 1 つの番
+
+is_calm : (is_paused : Bool) → mark_of is_paused ≡ calm → is_paused ≡ false
+is_calm true never = absurd (cc only never)
+is_calm false _ = refl
+
+mod _ {address : List ℕ} {rule : Rules} {R F : Type 0} {listener epoll number : ℕ} {flags paused_now : List Bool} {pending trying again : Bool} {all : List (Slot R F)} {slot after : Slot R F}
+    {time : Time} {before end : List Exchange} (few : number < slots) (is_slot : get_elem? all number ≡ some slot) where
+
+  mod _ {waits : List Wait} {marks : List Mark} {door : Door} {clock : Clock} (at : At address rule listener epoll all waits marks door clock before) where
+
+    its_record : Follows rule listener epoll number (state_of slot) (get_or at.0 number [])
+    its_record = (at.2.each number few slot is_slot).0
+
+    no_record : slot ≡ None → get_or at.0 number [] ≡ []
+    no_record closed = subst (λ (slot : Slot R F). Follows rule listener epoll number (state_of slot) (get_or at.0 number [])) closed its_record
+
+  -- 空きを見終えた slot は、番が回っても書き換わらない
+  kept_open : {new : Slot R F} → ((other : ℕ) → other < number → IsOpenAt all other) → (other : ℕ) → other < number → IsOpenAt (set all number new) other
+  kept_open {new} were other less slot is =
+      were other less slot (sym (found_old all number other new λ same. omega only (same, less)) ∙ is)
+
+  pub in_turn : InRound address rule listener epoll number number flags paused_now pending trying again all time before → (now : List Exchange)
+      → After (Taking rule time (state_of slot)) before now → Serving address rule now
+  in_turn it now (more, next, how) =
+      inr (listener, epoll, it.at.0, it.waits, it.marks, it.door, shows time, inr (number, time, before, more, next, few, it.at.1,
+        how listener epoll number (get_or it.at.0 number []) (its_record it.at)))
+
+  -- 印と `paused_now` を書き換えたあと
+  mod _ {served : ℕ} {waits : List Wait} {marks : List Mark} {is_paused : Bool} (count : length marks ≡ slots) (count_paused : length paused_now ≡ slots)
+      (owes : (number : ℕ) → number < slots → get_or marks number calm ≡ owed → (served ≤ number) × ((get_or flags number false ≡ true) ⊎ (is_over (get_or waits number free) time ≡ true)))
+      (pauses : (number : ℕ) → number < slots → get_or marks number calm ≡ paused → (number < suc number) × (get_or paused_now number false ≡ true)) where
+
+    not_owed : (is_paused : Bool) → mark_of is_paused ≡ owed → ⊥
+    not_owed true never = absurd (cc only never)
+    not_owed false never = absurd (cc only never)
+
+    is_so : (is_paused : Bool) → mark_of is_paused ≡ paused → is_paused ≡ true
+    is_so true _ = refl
+    is_so false never = absurd (cc only never)
+
+    owes_after : (other : ℕ) → other < slots → get_or (set marks number (mark_of is_paused)) other calm ≡ owed
+        → (number ≡ other → ⊥) × (served ≤ other)
+          × ((get_or flags other false ≡ true) ⊎ (is_over (get_or (set waits number (wait_of (state_of after))) other free) time ≡ true))
+    owes_after other few_too is = elim (changed marks number other (mark_of is_paused) owed (omega only (few, count)) is) [
+      | inl (_, never) ↦ absurd (not_owed is_paused never)
+      | inr (not_same, was) ↦ let (later, flagged) = owes other few_too was in
+          (not_same, later, elim flagged [
+            | inl is ↦ inl is
+            | inr is ↦ inr (ap (λ wait. is_over wait time) (get_or-set-ne waits number other (wait_of (state_of after)) free not_same) ∙ is)
+          ])
+    ]
+
+    pauses_after : (other : ℕ) → other < slots → get_or (set marks number (mark_of is_paused)) other calm ≡ paused
+        → ((number ≡ other) ⊎ (get_or marks other calm ≡ paused)) × (get_or (set paused_now number is_paused) other false ≡ true)
+    pauses_after other few_too is = elim (changed marks number other (mark_of is_paused) paused (omega only (few, count)) is) [
+      | inl (same, surely) ↦ (inl same, sym (there paused_now is_paused false (omega only (few, count_paused)) same) ∙ is_so is_paused surely)
+      | inr (not_same, was) ↦ (inr was, get_or-set-ne paused_now number other is_paused false not_same ∙ (pauses other few_too was).1)
+    ]
+
+  pub takes_turn : {flag is_ready is_paused : Bool} → length paused_now ≡ slots → get_elem? flags number ≡ some flag
+      → is_ready ≡ flag || is_over (wait_of (state_of slot)) time
+      → InRound address rule listener epoll number number flags paused_now pending trying again all time before
+      → After (Taken rule time is_ready is_paused (state_of slot) (state_of after)) before end
+      → InRound address rule listener epoll (suc number) number flags (set paused_now number is_paused) pending trying again (set all number after) time end
+  takes_turn {flag} {is_ready} {is_paused} count_paused is_flag readiness it (more, next, how) =
+      let (records, between, matches) = it.at in
+      let has_flag = its_value flags number false flag is_flag in
+      let wait_is = (matches.each number few slot is_slot).2 in
+      let called : (get_or it.marks number calm ≡ owed → is_ready ≡ true) = λ was. elim (it.owes number few was).1 [
+            | inl is ↦ readiness ∙ ap (◌|| is_over (wait_of (state_of slot)) time) (sym has_flag ∙ is)
+            | inr is ↦ readiness ∙ ap (flag ||◌) (ap (λ wait. is_over wait time) (sym wait_is) ∙ is) ∙ or-true flag
+          ] in
+      let calmly : (is_ready ≡ false → Matches rule listener epoll number (state_of slot) (get_or records number [])) = λ is.
+            elim (which (get_or it.marks number calm)) [
+              | inl was ↦ (matches.each number few slot is_slot).1 was
+              | inr (inl was) ↦ absurd (cc only (is, called was))
+              | inr (inr was) ↦ absurd (omega only (it.pauses number few was).0)
+            ] in
+      let (left, turned, now_follows, now_matches, handles, short) = how listener epoll number (get_or records number []) (its_record it.at) calmly in
+      let owed_too = owes_after {waits = it.waits} {is_paused = is_paused} matches.count count_paused it.owes (λ n f is. (omega, (it.pauses n f is).1)) in
+      let paused_too = pauses_after {waits = it.waits} {is_paused = is_paused} matches.count count_paused it.owes (λ n f is. (omega, (it.pauses n f is).1)) in
+      record {
+        waits = set it.waits number (wait_of (state_of after)); marks = set it.marks number (mark_of is_paused); door = it.door; remembers = it.remembers; tries = it.tries; still_pending = it.still_pending;
+        at = (set records number left, subst (Between address rule listener epoll (set records number left) (set it.waits number (wait_of (state_of after))) (set it.marks number (mark_of is_paused)) it.door (shows time)) next
+            (turn number records it.waits it.marks it.door time before more left (mark_of is_paused) (wait_of (state_of after)) few (omega only short) between
+              (λ was is. handles (called was) (is_calm is_paused is)) turned),
+          replaces few matches now_follows (λ is. now_matches (is_calm is_paused is)));
+        owes = λ other few_too is. let (not_same, later, flagged) = owed_too other few_too is in (omega only (later, not_same), flagged);
+        pauses = λ other few_too is. let (why, surely) = paused_too other few_too is in
+          (elim why [ inl same ↦ omega only same | inr was ↦ omega only (it.pauses other few_too was).0 ], surely);
+        all_open = λ is calm_now. kept_open (it.all_open is calm_now);
+      }
+
+  -- 空いた slot での受け付け
+  pub in_welcome : slot ≡ None → InRound address rule listener epoll (suc number) number flags paused_now pending trying again all time before
+      → (now : List Exchange) → After (Greeting rule listener epoll number time) before now → Serving address rule now
+  in_welcome closed it now (more, next, how) =
+      inr (listener, epoll, it.at.0, it.waits, it.marks, it.door, shows time, inr (number, time, before, more, next, few, it.at.1,
+        subst (λ whole. Underway rule listener epoll number (whole ++ stamped time more)) (sym (no_record it.at closed)) how))
+
+  mod _ (tried : trying ≡ true) (closed : slot ≡ None) (it : InRound address rule listener epoll (suc number) number flags paused_now pending trying again all time before) where
+
+    none_heard : get_or it.marks number calm ≡ owed → ⊥
+    none_heard is = omega only (it.owes number few is).0
+
+    pub welcomes_one : {now_again is_paused : Bool} → length paused_now ≡ slots → (now_again ≡ false → (again ≡ false) × IsOpen after)
+        → After (Welcomed rule listener epoll number time (One after is_paused)) before end
+        → InRound address rule listener epoll (suc number) (suc number) flags (set paused_now number is_paused) pending trying now_again (set all number after) time end
+    welcomes_one {is_paused = is_paused} count_paused calmer (more, next, (left, turned, now_follows, now_matches, short)) =
+        let (records, between, matches) = it.at in
+        let owed_too = owes_after {waits = it.waits} {is_paused = is_paused} matches.count count_paused it.owes (λ n f is. (omega, (it.pauses n f is).1)) in
+        let paused_too = pauses_after {waits = it.waits} {is_paused = is_paused} matches.count count_paused it.owes (λ n f is. (omega, (it.pauses n f is).1)) in
+        record {
+          waits = set it.waits number (wait_of (state_of after)); marks = set it.marks number (mark_of is_paused); door = it.door; remembers = it.remembers; tries = it.tries; still_pending = it.still_pending;
+          at = (set records number left, subst (Between address rule listener epoll (set records number left) (set it.waits number (wait_of (state_of after))) (set it.marks number (mark_of is_paused)) it.door (shows time)) next
+              (turn number records it.waits it.marks it.door time before more left (mark_of is_paused) (wait_of (state_of after)) few short between (λ is. absurd (none_heard is))
+                (subst (λ whole. Turned rule listener epoll number (whole ++ stamped time more) left (mark_of is_paused) (wait_of (state_of after))) (sym (no_record it.at closed)) turned)),
+            replaces few matches now_follows (λ is. now_matches (is_calm is_paused is)));
+          owes = λ other few_too is. let (_, later, flagged) = owed_too other few_too is in (later, flagged);
+          pauses = λ other few_too is. let (why, surely) = paused_too other few_too is in
+            (elim why [ inl same ↦ omega only same | inr was ↦ (it.pauses other few_too was).0 ], surely);
+          all_open = λ is calm_now other less.
+            let (were_calm, now_open) = calmer calm_now in
+            elim (same_or_not number other) [
+              | inl same ↦ λ slot is_there. subst IsOpen (sym
+                  (found_new all number after slot (subst (λ n. get_elem? (set all number after) n ≡ some slot) (sym same) is_there))) now_open
+              | inr not_same ↦ kept_open (it.all_open is were_calm) other (omega only (less, not_same))
+            ];
+        }
+
+    -- 記録は変わらず、待ち受けの状態だけが変わる
+    stays : {new_door : Door} {now_pending : Bool} (call : Exchange) (more : List Exchange)
+        → Between address rule listener epoll it.at.0 it.waits it.marks new_door (shows time) (before ++ [ call ]) → [ call ] ≡ more → before ++ more ≡ end
+        → Remembers new_door now_pending → (new_door ≡ due → ⊥)
+        → InRound address rule listener epoll (suc number) (suc number) flags paused_now now_pending false false all time end
+    stays {new_door} call more between is_more next remembers not_due = record {
+      waits = it.waits; marks = it.marks; door = new_door; remembers = remembers; owes = it.owes; pauses = it.pauses;
+      at = (it.at.0, subst (Between address rule listener epoll it.at.0 it.waits it.marks new_door (shows time)) (ap (before ++◌) is_more ∙ next) between, it.at.2);
+      tries = λ is. absurd (not_due is); still_pending = λ is. absurd (cc only is); all_open = λ is. absurd (cc only is);
+    }
+
+    pub welcomes_none : After (Welcomed rule {R = R} {F = F} listener epoll number time NoMore) before end
+        → InRound address rule listener epoll (suc number) (suc number) flags paused_now false false false all time end
+    welcomes_none (more, next, (call, is_more, accepts, blocked)) =
+        stays call more (no_connection it.at.0 it.waits it.marks it.door time before call it.at.1 accepts blocked) is_more next tt (λ is. absurd (cc only is))
+
+    pub fails_once : After (Welcomed rule {R = R} {F = F} listener epoll number time Refused) before end
+        → InRound address rule listener epoll (suc number) (suc number) flags paused_now pending false false all time end
+    fails_once (more, next, (call, is_more, accepts, failed)) =
+        stays call more (not_accepted it.at.0 it.waits it.marks it.door time before call it.at.1 accepts failed) is_more next (it.still_pending tried) (λ is. absurd (cc only is))
+
+  -- 受け付けなかった。受け付けたいのに空いていなかったか、並んでいないか
+  pub passes : (trying ≡ true → IsOpen slot) → InRound address rule listener epoll (suc number) number flags paused_now pending trying again all time before
+      → InRound address rule listener epoll (suc number) (suc number) flags paused_now pending trying again all time before
+  passes full it = record {
+    waits = it.waits; marks = it.marks; door = it.door; at = it.at; owes = it.owes; pauses = it.pauses; remembers = it.remembers; tries = it.tries;
+    still_pending = it.still_pending;
+    all_open = λ is calm_now other less. elim (same_or_not number other) [
+      | inl same ↦ λ found is_there. subst IsOpen (the_same (sym is_slot ∙ ap (get_elem? all) same ∙ is_there)) (full is)
+      | inr not_same ↦ it.all_open is calm_now other (omega only (less, not_same))
+    ];
+  }
+    where
+      the_same : {a b : Slot R F} → some a ≡ some b → a ≡ b
+      the_same is = cc only is
+
+-- 同じ値の変数に置き換える
+pub renamed : {address : List ℕ} {rule : Rules} {R F : Type 0} {listener epoll served seen : ℕ} {flags q q' : List Bool} {p p' t t' a a' : Bool} {all all' : List (Slot R F)} {time : Time} {calls calls' : List Exchange}
+    → q' ≡ q → p' ≡ p → t' ≡ t → a' ≡ a → all' ≡ all → calls' ≡ calls
+    → InRound address rule listener epoll served seen flags q p t a all time calls → InRound address rule listener epoll served seen flags q' p' t' a' all' time calls'
+renamed {address = address} {rule = rule} {listener = listener} {epoll = epoll} {served = served} {seen = seen} {flags = flags} {time = time} qs ps ts agains slots_are calls_are =
+    transport (λ i. InRound address rule listener epoll served seen flags (sym qs i) (sym ps i) (sym ts i) (sym agains i) (sym slots_are i) time (sym calls_are i))

@@ -4,7 +4,7 @@ check.sh が書き出す（手で直さない）。Rattle の commit は `3237c1
 
 ## answers_any_method
 
-source: `538f7dae86fadcb8`
+source: `97a25df7117c0e0c`
 
 ```
 error: `for_get` has goals that its tactic doesn't prove
@@ -13,7 +13,7 @@ goal returns, line 63 : ⟦result.now ≡ specs.for_get stays method.now page.no
 
 ## answers_any_name
 
-source: `8da5f0727eb31236`
+source: `b7d80ff6919e0784`
 
 ```
 error: `named` has goals that its tactic doesn't prove
@@ -22,7 +22,7 @@ goal returns, line 177 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | No
 
 ## answers_cuts_at_percent
 
-source: `b0ddfeeff3bc6bd8`
+source: `a26c125ca21e795b`
 
 ```
 error: record `needs.decoded-known-20` has no field `split_at` (did you mean `split_at-2`?)
@@ -32,7 +32,7 @@ goal returns-else-unescape, line 139 : ⟦result.now ≡ specs.decoded path.now�
 
 ## answers_cuts_large_file
 
-source: `c3d29c0dc4070cb8`
+source: `04dd13a9cfe53098`
 
 ```
 error: `file_response` has goals that its tactic doesn't prove
@@ -41,7 +41,7 @@ goal returns, line 233 : ⟦result.now ≡ specs.file_response stays input.now n
 
 ## answers_early
 
-source: `49b5abbc42e2fdb8`
+source: `86040bee3c423d08`
 
 ```
 error: `has_end` has goals that its tactic doesn't prove
@@ -50,7 +50,7 @@ goal returns-then-starts_with, line 25 : ⟦result ≡ specs.has_end input.now�
 
 ## answers_eats_two
 
-source: `37a9e90499a0841e`
+source: `650ea533c3582fd7`
 
 ```
 error: as printed, the two types differ only where one has `2` (expected), right after `decode known.loop-rest.rest.now ≡ put way.in-Some.field-0 (decode (drop`
@@ -58,7 +58,7 @@ error: as printed, the two types differ only where one has `2` (expected), right
 
 ## answers_file_for_post
 
-source: `b6957516b20219d8`
+source: `a8e5020945cb9948`
 
 ```
 error: `wanted` has goals that its tactic doesn't prove
@@ -67,7 +67,7 @@ goal returns, line 200 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | No
 
 ## answers_file_head_body
 
-source: `59a9a61477b63c9b`
+source: `20cfe08b548c82b8`
 
 ```
 error: `wanted` has goals that its tactic doesn't prove
@@ -76,7 +76,7 @@ goal returns, line 200 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | No
 
 ## answers_forgets_high
 
-source: `ff70a86cdb3295e1`
+source: `ffb08b2c70410504`
 
 ```
 error: `unescape` has goals that its tactic doesn't prove
@@ -85,7 +85,7 @@ goal returns, line 124 : ⟦specs.Unescapes rest.now result⟧ where rest = args
 
 ## answers_forgets_to_say
 
-source: `b253295fd8b744b5`
+source: `478d3804cc01a7f2`
 
 ```
 error: `route` has goals that its tactic doesn't prove
@@ -94,7 +94,7 @@ goal returns, line 78 : ⟦result.now ≡ specs.route stays method.now path.now�
 
 ## answers_head_cut_short
 
-source: `206ab145b3c02491`
+source: `5a30a9638103d887`
 
 ```
 error: as printed, the two types differ only where one has `2` (expected), right after `take (known.loop-count.count +`, and the other has `4` (found)
@@ -102,7 +102,7 @@ error: as printed, the two types differ only where one has `2` (expected), right
 
 ## answers_head_with_body
 
-source: `ce8051fefc51476d`
+source: `665cae177c49f5ed`
 
 ```
 error: `reply` has goals that its tactic doesn't prove
@@ -111,7 +111,7 @@ goal returns, line 92 : ⟦result.now ≡ specs.reply stays size method.now path
 
 ## answers_hides_health
 
-source: `fc14ac37fa28f970`
+source: `7c70b02d68bab39b`
 
 ```
 error: `wanted` has goals that its tactic doesn't prove
@@ -120,7 +120,7 @@ goal returns, line 200 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | No
 
 ## answers_ignores_body
 
-source: `686466fe4bc42bc9`
+source: `6fe83278e34145eb`
 
 ```
 error: `is_ready` has goals that its tactic doesn't prove
@@ -129,7 +129,7 @@ goal returns, line 246 : ⟦result ≡ specs.is_ready input.now⟧ where input =
 
 ## answers_keeps_query
 
-source: `9d843574bb553d50`
+source: `7a4d96c62a079327`
 
 ```
 error: `respond` has goals that its tactic doesn't prove
@@ -138,7 +138,7 @@ goal returns, line 166 : ⟦result.now ≡ specs.respond stays input.now⟧ wher
 
 ## answers_no_limit
 
-source: `27003e587843d410`
+source: `fd55fb8899845512`
 
 ```
 error: `full_reply` has goals that its tactic doesn't prove
@@ -147,7 +147,7 @@ goal returns, line 85 : ⟦result.now ≡ specs.full_reply stays size method.now
 
 ## answers_raw_path
 
-source: `feaea3c953d8f3ac`
+source: `e374343bbbabdb9d`
 
 ```
 error: `respond` has goals that its tactic doesn't prove
@@ -156,7 +156,7 @@ goal returns, line 166 : ⟦result.now ≡ specs.respond stays input.now⟧ wher
 
 ## answers_stays_anyway
 
-source: `ac87287a8505d0d2`
+source: `37613c62b8f4ada3`
 
 ```
 error: `persists` has goals that its tactic doesn't prove
@@ -165,7 +165,7 @@ goal returns, line 259 : ⟦result ≡ specs.persists input.now⟧ where input =
 
 ## answers_stays_with_rest
 
-source: `d5e3acf5a241fd2f`
+source: `8819b180aa4b028a`
 
 ```
 error: `persists` has goals that its tactic doesn't prove
@@ -174,7 +174,7 @@ goal returns, line 259 : ⟦result ≡ specs.persists input.now⟧ where input =
 
 ## answers_waits_for_large
 
-source: `4eb57c32a526ec51`
+source: `2b61c092db9139fd`
 
 ```
 error: `is_ready` has goals that its tactic doesn't prove
@@ -183,7 +183,7 @@ goal returns, line 246 : ⟦result ≡ specs.is_ready input.now⟧ where input =
 
 ## answers_whole_buffer
 
-source: `942bd69d438fcc71`
+source: `a4e2a4bc5ec31c8b`
 
 ```
 error: `file_response` has goals that its tactic doesn't prove
@@ -192,7 +192,7 @@ goal returns, line 233 : ⟦result.now ≡ specs.file_response stays input.now n
 
 ## answers_wrong_hex
 
-source: `c1ed916035fd4483`
+source: `463a748e595b40fd`
 
 ```
 error: `digit` has goals that its tactic doesn't prove
@@ -231,7 +231,7 @@ goal returns, line 23 : seconds-io-ensures-as-written { } io.old clock_gettime-a
 
 ## connection_answers_unasked
 
-source: `c485730e9f60dfff`
+source: `238f09c2e90dbb49`
 
 ```
 error: expected type `known.args.self.old.served ≤ 0`, but this has type `known.args.self.old.count ≤ 0` — `omega` may prove what is wanted; `omega h` also read
@@ -240,7 +240,7 @@ error: expected type `0 < known.args.self.old.served`, but this has type `0 < kn
 
 ## connection_closes_when_blocked
 
-source: `612e37fa8657672b`
+source: `02b3403d647446ef`
 
 ```
 error: computed as far as they go, the two types differ, and at least one is too long to quote (over 4096 bytes)
@@ -249,7 +249,7 @@ error: this λ is checked against `Unit {0}`, which is not a function or extensi
 
 ## connection_endless_requests
 
-source: `a457256f19dafac9`
+source: `4f372f6603809ef4`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -257,7 +257,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## connection_forgets_served
 
-source: `6461a528f7d49f67`
+source: `306f4c6a26699132`
 
 ```
 error: `needs.impl-Connection-drive-overflow_add-served-goal`: module `Rattle.connection_forgets_served.crate.needs` has no `impl-Connection-drive-overflow_add-
@@ -267,7 +267,7 @@ error: as printed, the two types agree until one ends (found), and the other goe
 
 ## connection_keeps_not_trying
 
-source: `d595e30f1d95022b`
+source: `b446361df2ceefd5`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.args.ready` (expected) and the other has `true` (found), in 2 places
@@ -275,7 +275,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## connection_keeps_old_clock
 
-source: `3dddbc98a5bc8d6f`
+source: `37a3d02ab02cca73`
 
 ```
 error: `impl-Connection-reply` has goals that its tactic doesn't prove
@@ -284,7 +284,7 @@ goal returns, line 129 : impl-Connection-reply-io-ensures-as-written { } io.old 
 
 ## connection_keeps_old_count
 
-source: `87733adb89710529`
+source: `25c317051e4d3c23`
 
 ```
 error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.args.self.old.count` = 4096. It read 8 hypotheses a
@@ -294,7 +294,7 @@ error: as printed, the two types differ only where one has `false` (expected), r
 
 ## connection_logs_error_as_whole
 
-source: `465ef936fe5b89fe`
+source: `40bc8e8aeab77670`
 
 ```
 error: as printed, the two types differ only where one has `known.note-then-is_late.io` (expected), right after `known.io.old ++ known.seconds-now.ensures.io.0 
@@ -304,7 +304,7 @@ goal note-then-is_late-always, line 194 : AtEveryEvent (λ now. impl-Connection-
 
 ## connection_logs_nothing_asked
 
-source: `3a85c6bf7c14f6c9`
+source: `3c233f79e35727ee`
 
 ```
 error: `impl-Connection-reply` has goals that its tactic doesn't prove
@@ -313,7 +313,7 @@ goal returns, line 130 : impl-Connection-reply-io-ensures-as-written { } io.old 
 
 ## connection_logs_to_client
 
-source: `45cfd31159344d47`
+source: `12a5d443307a53f9`
 
 ```
 error: `impl-Connection-note` has goals that its tactic doesn't prove
@@ -323,7 +323,7 @@ goal returns, line 177 : impl-Connection-note-io-ensures-as-written { } io.old w
 
 ## connection_logs_too_little
 
-source: `df35af19225cc077`
+source: `7b64761e41a1a912`
 
 ```
 error: `impl-Connection-note` has goals that its tactic doesn't prove
@@ -333,7 +333,7 @@ goal returns, line 177 : impl-Connection-note-io-ensures-as-written { } io.old w
 
 ## connection_logs_twice
 
-source: `893298ccc1925a9d`
+source: `f05f9f5835e05075`
 
 ```
 error: as printed, the two types differ only where one has `known.note-then-count-size.io` (expected), right after `known.io.old ++ known.note.ensures.io.0 ∷ []
@@ -343,7 +343,7 @@ goal note-then-count-size-always, line 190 : AtEveryEvent (λ now. impl-Connecti
 
 ## connection_never_yields
 
-source: `fdb61b677bbaf7ef`
+source: `6a63b90fecb892db`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -351,7 +351,7 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## connection_no_time_limit
 
-source: `8b3776f800b87ea4`
+source: `db6e154f24c823db`
 
 ```
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.args.self.old.started`, and the ot
@@ -359,7 +359,7 @@ error: as printed, the two types first differ where one has `known.seconds-now.r
 
 ## connection_reports_wait_as_over
 
-source: `e10cfa463eb1e593`
+source: `41eb127654af805b`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -368,7 +368,7 @@ error: expected type `Driven known.args.ready known.args.self.old known.args.sel
 
 ## connection_send_gives_up
 
-source: `4950d71531453c22`
+source: `f290388fa5fead7f`
 
 ```
 error: computed as far as they go, the two types differ, and at least one is too long to quote (over 4096 bytes)
@@ -376,7 +376,7 @@ error: computed as far as they go, the two types differ, and at least one is too
 
 ## connection_send_no_time_limit
 
-source: `d2177b94f85049a4`
+source: `507030f6607a83e2`
 
 ```
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.args.self.old.started`, and the ot
@@ -384,7 +384,7 @@ error: as printed, the two types first differ where one has `known.seconds-now.r
 
 ## connection_sends_from_start
 
-source: `7d750875769fc7c9`
+source: `96ff81dbebbfca70`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `drop`, and the other has `known.args.self.old.count` (found)
@@ -392,7 +392,7 @@ error: as printed, the two types first differ where one has `0` (expected), righ
 
 ## connection_sends_whole_page
 
-source: `e13d27336c6440be`
+source: `ff033e8dd5606e9f`
 
 ```
 error: `impl-Connection-reply` has goals that its tactic doesn't prove
@@ -401,7 +401,7 @@ goal returns, line 130 : impl-Connection-reply-io-ensures-as-written { } io.old 
 
 ## connection_stays_anyway
 
-source: `314339a8bb87bedc`
+source: `b40787580ecb778a`
 
 ```
 error: expected type `persists known.split_at-input.result.0.now ≡ ?1 this_target known way`, but this has type `true ≡ true`
@@ -410,7 +410,7 @@ error: expected type `persists known.split_at-input.result.0.now ≡ ?1 this_tar
 
 ## connection_swaps_done
 
-source: `858f72bf4ac1255c`
+source: `88a6e8e24641e4fe`
 
 ```
 error: this tuple has 3 components but its type has 2 (if a component of the type is itself a product, it is written as a tuple inside the tuple: `(a , (b , c))
@@ -419,7 +419,7 @@ error: expected type `Unit {0}`, but this has type `known.args.self.old.served <
 
 ## connection_waits_after_end
 
-source: `480165d5159fefa3`
+source: `8dfe74d18233166e`
 
 ```
 error: a tuple is checked against `Pausing known.args.self.new (calls ++ known.seconds-now.ensures.io.0 ∷ known.read.ensures.io.0.call ∷ [])`, which is not a `×
@@ -428,7 +428,7 @@ error: expected type `Tried known.args.ready known.args.self.old.served known.ar
 
 ## connection_waits_after_error
 
-source: `51d4c5adfc78905c`
+source: `c0f0d23567b09f69`
 
 ```
 error: computed as far as they go, the two types differ, and at least one is too long to quote (over 4096 bytes)
@@ -437,7 +437,7 @@ error: this λ is checked against `Unit {0}`, which is not a function or extensi
 
 ## connection_waits_before_writing
 
-source: `58c3aca2ffeb4ffe`
+source: `a65d6bcdf9bccd46`
 
 ```
 error: as printed, the two types first differ where one has `Pausing` (expected), at the start, and the other has `Holds` (found)
@@ -446,7 +446,7 @@ error: expected type `Tried known.args.ready known.args.self.old.served known.ar
 
 ## connection_yields_busy
 
-source: `a9b23f9ea0e2f47e`
+source: `abad9280289dbd7b`
 
 ```
 error: `impl-Connection-is_idle` has goals that its tactic doesn't prove
@@ -465,7 +465,7 @@ goal returns-then-count-gt0, line 47 : receive-io-ensures-as-written { } io.old 
 
 ## epoll_blocking_accept
 
-source: `828733b1e43cb2ac`
+source: `4f0b55fe7f5e08e3`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526336` (expected) and the other has `524288` (found)
@@ -475,7 +475,7 @@ goal returns-then-answer-lt0, line 165 : welcome-io-ensures-as-written { } io.ol
 
 ## epoll_closes_listener
 
-source: `1f9b370654c2be2b`
+source: `2a5483ad7bd489a8`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.client.result` (expected) and the other has `known.args.listener` (found)
@@ -483,7 +483,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## epoll_closes_waiting
 
-source: `82bc7dc58f85cea2`
+source: `d9e598c901f47749`
 
 ```
 error: as printed, the two types first differ where one has `(io_after {𝓁} known.io.old known.drive.io).new` (expected), at the start, and the other has `way.cl
@@ -493,7 +493,7 @@ goal close-else-not-drive-always, line 155 : AtEveryEvent (λ now. os-linux-clos
 
 ## epoll_drives_empty_slot
 
-source: `ff1d0f82ac55e58a`
+source: `843e2a754bf47a25`
 
 ```
 error: expected type `known.io.old ++ [] ≡ known.drive.io`, but this has type `known.drive.io ++ [] ≡ known.drive.io`
@@ -508,7 +508,7 @@ goal drive-2-always, line 152 : AtEveryEvent (λ now. impl-Connection-drive-io-a
 
 ## epoll_exits_as_failure
 
-source: `84266b75d04a155e`
+source: `f8b0b33d3bc618d8`
 
 ```
 error: expected type `◌≡◌ {A = ℕ} 1 0`, but this has type `◌≡◌ {A = ℕ} 1 1`
@@ -516,7 +516,7 @@ error: expected type `◌≡◌ {A = ℕ} 1 0`, but this has type `◌≡◌ {A 
 
 ## epoll_exits_early
 
-source: `f760a8c83b15db4a`
+source: `ebfb83416d819f64`
 
 ```
 error: `needs.main-returns-then-is_empty-goal`: module `Rattle.epoll_exits_early.crate.needs` has no `main-returns-then-is_empty-goal` that can be named from he
@@ -530,7 +530,7 @@ goal returns-then-stopping, line 213 : main-io-ensures-as-written { } no_events 
 
 ## epoll_forgets_arrivals
 
-source: `2beafd59816f4831`
+source: `ae261ff15759dcdd`
 
 ```
 error: computed as far as they go, the two types differ only where one has `(known.loop-stopping.pending || known.read_news-news.result.arrived)`
@@ -538,7 +538,7 @@ error: computed as far as they go, the two types differ only where one has `(kno
 
 ## epoll_forgets_crowd
 
-source: `a1e5bd7207861761`
+source: `a2f6924beae22408`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.read_news-news.result.arrived` (expected) and the other has `known.loop-stoppi
@@ -547,7 +547,7 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## epoll_forgets_sigterm
 
-source: `243f2529339b3107`
+source: `f517ec1bf491dd06`
 
 ```
 error: computed as far as they go, the two types differ only where one has `64` (expected) and the other has `0` (found)
@@ -555,7 +555,7 @@ error: computed as far as they go, the two types differ only where one has `64` 
 
 ## epoll_forgets_to_open
 
-source: `5afe682801b5de83`
+source: `1f2fab4cd3801c42`
 
 ```
 error: computed as far as they go, the two types are `Keeps known.args.listener known.args.epoll known.args.number record {is_open = known.args.slot.old.i…[165 
@@ -563,7 +563,7 @@ error: computed as far as they go, the two types are `Keeps known.args.listener 
 
 ## epoll_gives_up_accepting
 
-source: `8c99571f9ead5315`
+source: `0b2e03eae2d16cb8`
 
 ```
 error: as printed, the two types first differ where one has `false` (expected), right after `… known.loop-stopping.pending known.after-if-called.stopping`, and 
@@ -571,7 +571,7 @@ error: as printed, the two types first differ where one has `false` (expected), 
 
 ## epoll_ignores_arrival
 
-source: `738a0190c63623f7`
+source: `59eca44aced39af2`
 
 ```
 error: `read_news` has goals that its tactic doesn't prove
@@ -580,7 +580,7 @@ goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arr
 
 ## epoll_ignores_news
 
-source: `f59730905b9e41d2`
+source: `28dffd1024ff053c`
 
 ```
 error: as printed, the two types first differ where one has `known.element-news-ready.value` (expected), right after `After (Taken`, and the other has `(not kno
@@ -588,7 +588,7 @@ error: as printed, the two types first differ where one has `known.element-news-
 
 ## epoll_ignores_registration
 
-source: `2ae592bf01ea11ac`
+source: `cc7c0120f6795098`
 
 ```
 error: as printed, the two types first differ where one has `(io_after {𝓁} known.accept4_no_address-answer.io known.epoll_ctl_add.io).new`
@@ -598,7 +598,7 @@ goal start-else-epoll_ctl_add-eq0-always, line 175 : AtEveryEvent (λ now. impl-
 
 ## epoll_keeps_accepting
 
-source: `ca408c4b99186865`
+source: `fabaf648233443dc`
 
 ```
 error: expected type `known.after-if-called.stopping ≡ true`, but this has type `Equal {𝓁} Bool known.after-if-called.stopping false`
@@ -606,7 +606,7 @@ error: expected type `known.after-if-called.stopping ≡ true`, but this has typ
 
 ## epoll_keeps_closed_slot
 
-source: `92fd31a323a7bf44`
+source: `636fc0ba1857fb10`
 
 ```
 error: expected type `known.args.slot.new.is_open ≡ false`, but this has type `known.args.slot.new.is_open ≡ true`
@@ -614,7 +614,7 @@ error: expected type `known.args.slot.new.is_open ≡ false`, but this has type 
 
 ## epoll_leaks_fd
 
-source: `7c9b19f2ab2f1cb8`
+source: `2c90cb5b407fc1c2`
 
 ```
 error: `turn` has goals that its tactic doesn't prove
@@ -623,7 +623,7 @@ goal returns, line 153 : turn-io-ensures-as-written { } io.old drive.io (at_retu
 
 ## epoll_misses_call
 
-source: `5bf913ad161ea871`
+source: `9f6895f3486660b5`
 
 ```
 error: `read_news` has goals that its tactic doesn't prove
@@ -632,7 +632,7 @@ goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arr
 
 ## epoll_misses_first_slot
 
-source: `1e77e4410f131179`
+source: `b630b024569553b7`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -640,7 +640,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## epoll_misses_last_news
 
-source: `77280a60c4cbfd21`
+source: `dd67fb86c681348a`
 
 ```
 error: expected type `pos known.loop-index.index <ℤ known.args.count`, but this has type `pos known.loop-index.index +ℤ pos 1 <ℤ known.args.count`
@@ -648,7 +648,7 @@ error: expected type `pos known.loop-index.index <ℤ known.args.count`, but thi
 
 ## epoll_never_yields
 
-source: `092fdbb195a65f41`
+source: `ce8a6f439e174a47`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `known.loop-stopping.pending` (found)
@@ -657,7 +657,7 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## epoll_reuses_open_slot
 
-source: `5c120165caf77e66`
+source: `023edd541d792a78`
 
 ```
 error: expected type `get_elem? (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number ≡ some (?3 this_target kno
@@ -668,7 +668,7 @@ goal welcome-requires, line 232 : welcome-io-requires-as-written { } turn.io thi
 
 ## epoll_sleeps_long
 
-source: `164986c5854b862a`
+source: `12e5c54463b57f9d`
 
 ```
 error: expected type `known.if-again.time ≡ 1000`, but this has type `Equal {𝓁} ℕ known.if-again.time 100000`
@@ -676,7 +676,7 @@ error: expected type `known.if-again.time ≡ 1000`, but this has type `Equal {�
 
 ## epoll_sleeps_with_free_slot
 
-source: `1d4a398276bf94e6`
+source: `c61650a1d3f489d3`
 
 ```
 error: expected type `known.if-again.time ≡ 0`, but this has type `Equal {𝓁} ℕ known.if-again.time 1000`
@@ -684,7 +684,7 @@ error: expected type `known.if-again.time ≡ 0`, but this has type `Equal {𝓁
 
 ## epoll_stops_round
 
-source: `309d5bf53f2e1651`
+source: `f5082f0990f36b13`
 
 ```
 error: write a tuple or a record's pattern, a variable or `_` here
@@ -694,7 +694,7 @@ goal loop-stopping-preserved, line 247 : main.loop-stopping { this-call = this-c
 
 ## epoll_stops_uncalled
 
-source: `1e81d849df9b36da`
+source: `066e15bf08094e97`
 
 ```
 error: `read_news` has goals that its tactic doesn't prove
@@ -703,7 +703,7 @@ goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arr
 
 ## epoll_swaps_news
 
-source: `5c7863e44437e970`
+source: `e895d21b8a63d1fb`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.loop-number.number` (expected) and the other has `(31 - known.loop-number.numb
@@ -711,7 +711,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## epoll_waits_for_idle
 
-source: `ba324e11a70133a3`
+source: `1111852cc13112e8`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -719,7 +719,7 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## epoll_wrong_event_offset
 
-source: `ca71843a8c25f220`
+source: `bb5888b4c14f00ba`
 
 ```
 error: as printed, the two types first differ where one has `12` (expected), right after `get_elem? known.args.events.now (known.loop-index.index *`, and the ot
@@ -727,7 +727,7 @@ error: as printed, the two types first differ where one has `12` (expected), rig
 
 ## epoll_wrong_number
 
-source: `f2a0c36846746d5a`
+source: `61d9327f321f2db4`
 
 ```
 error: as printed, the two types differ only where one has `known.args.number` (expected), right after `Underway known.args.listener known.args.epoll`, and the 
@@ -736,7 +736,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## epoll_wrong_shutdown
 
-source: `f31a3745d2a7c2d9`
+source: `3b0d931e03688edc`
 
 ```
 error: computed as far as they go, the two types differ only where one has `0` (expected) and the other has `1` (found)
@@ -752,7 +752,7 @@ error: `record {in-Ok : record {field-0 : ⊤; is : Equal {𝓁} (result-Result-
 
 ## files_blocks
 
-source: `223bd9dfa9c5cc50`
+source: `3f12a14e55b0ed95`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -761,7 +761,7 @@ error: computed as far as they go, the two types differ only where one has `9` (
 
 ## files_closes_file_twice
 
-source: `4f30bfdd0ada2649`
+source: `05e055662489226e`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.close-2.io` (expected) and the other has `known.close.io` (found)
@@ -771,7 +771,7 @@ goal close-2-always, line 181 : AtEveryEvent (λ now. os-linux-close-io-always-a
 
 ## files_follows_symlinks
 
-source: `c4ab815d922b4471`
+source: `287d6fd8f4bdca26`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -780,7 +780,7 @@ error: computed as far as they go, the two types differ only where one has `14` 
 
 ## files_guesses_html
 
-source: `27820b869e6f160d`
+source: `7e1232976bb93f82`
 
 ```
 error: `kind_of` has goals that its tactic doesn't prove
@@ -789,7 +789,7 @@ goal returns, line 81 : ⟦result.now ≡ specs.kind_of name.now⟧ where name =
 
 ## files_hidden_files
 
-source: `39d4727d718a674d`
+source: `bd34eec49ef2b545`
 
 ```
 error: `is_file_name` has goals that its tactic doesn't prove
@@ -798,7 +798,7 @@ goal returns-then-name-eq46, line 40 : ⟦result ≡ specs.is_file_name name.now
 
 ## files_hides_error
 
-source: `8b05984dc7a04ce4`
+source: `25a8eab100b24df8`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -807,7 +807,7 @@ error: this tuple has 5 components but its type has 2 (if a component of the typ
 
 ## files_leaks_on_error
 
-source: `3c351a57a380ca7f`
+source: `3cbbe8628ba93584`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -816,7 +816,7 @@ goal returns-then-is_none, line 181 : fetch-io-ensures-as-written { } io.old rea
 
 ## files_not_beneath
 
-source: `f7fa003c03e0f52b`
+source: `9b435889fe6842a4`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -825,7 +825,7 @@ error: computed as far as they go, the two types differ only where one has `14` 
 
 ## files_slash_in_name
 
-source: `4fcdc41a5ac1387a`
+source: `8f38f8b34daae2d9`
 
 ```
 error: `is_file_byte` has goals that its tactic doesn't prove
@@ -834,7 +834,7 @@ goal returns, line 33 : ⟦result ≡ specs.is_file_byte byte⟧ where byte = ar
 
 ## files_swaps_close
 
-source: `28e824bdeb110e15`
+source: `ce3547de3150e171`
 
 ```
 error: `after_size` has goals that its tactic doesn't prove
@@ -843,7 +843,7 @@ goal returns, line 121 : ⟦result.now ≡ specs.after_size stays⟧ where stays
 
 ## files_trusts_short_read
 
-source: `76109d1549c41ece`
+source: `9d7ee620b945258c`
 
 ```
 error: `read_all` has goals that its tactic doesn't prove
@@ -852,7 +852,7 @@ goal returns-then-count-len, line 155 : read_all-io-ensures-as-written { } io.ol
 
 ## files_wrong_length
 
-source: `ae4822caeec49f64`
+source: `7fddad9644e1ed45`
 
 ```
 error: `append_decimal` has goals that its tactic doesn't prove
@@ -861,7 +861,7 @@ goal returns-clause-adds, line 109 : ⟦take result buffer.new ≡ take count bu
 
 ## journal_no_newline
 
-source: `09acad9882bee0b8`
+source: `02b74e75a876b58f`
 
 ```
 error: as printed, the two types first differ where one has `32` (expected), right after `… (known.put-end-3.result + 1) (set known.borrow-put-3.new known.put-e
@@ -869,7 +869,7 @@ error: as printed, the two types first differ where one has `32` (expected), rig
 
 ## journal_raw_escape
 
-source: `69247ef29fa08efc`
+source: `4ca98bd63ef3aaba`
 
 ```
 error: `shown` has goals that its tactic doesn't prove
@@ -878,7 +878,7 @@ goal returns, line 34 : ⟦result ≡ specs.shown byte⟧ where byte = args.byte
 
 ## journal_raw_newline
 
-source: `2c301400caea2a8b`
+source: `40f5e905c780848b`
 
 ```
 error: `shown` has goals that its tactic doesn't prove
@@ -887,7 +887,7 @@ goal returns, line 34 : ⟦result ≡ specs.shown byte⟧ where byte = args.byte
 
 ## journal_whole_request
 
-source: `e08686da8cd354f4`
+source: `2f4512505e69637e`
 
 ```
 error: computed as far as they go, the two types differ only where one has `13` (expected) and the other has `0` (found)
@@ -895,7 +895,7 @@ error: computed as far as they go, the two types differ only where one has `13` 
 
 ## journal_wrong_status
 
-source: `eb394cdb9591cc22`
+source: `c80dcfc89721d776`
 
 ```
 error: computed as far as they go, the two types differ only where one has `9` (expected) and the other has `8` (found)
@@ -911,7 +911,7 @@ error: as printed, the two types first differ where one has `known.borrow-receiv
 
 ## listener_closes_twice
 
-source: `a937fd25448a23cb`
+source: `0380914050742293`
 
 ```
 error: `impl-Connection-close` has goals that its tactic doesn't prove
@@ -921,7 +921,7 @@ goal returns, line 133 : impl-Connection-close-io-ensures-as-written { } io.old 
 
 ## listener_leaks_fd
 
-source: `28afffd35179d92a`
+source: `86f2474e5f30273a`
 
 ```
 error: `impl-Connection-close` has goals that its tactic doesn't prove
@@ -930,7 +930,7 @@ goal returns, line 131 : impl-Connection-close-io-ensures-as-written { } io.old 
 
 ## listener_mixes
 
-source: `84e393a2d8e402f1`
+source: `9f1f55a3553ffac1`
 
 ```
 error: record `needs.impl-Connection-talk-known-15` has no field `respond`
@@ -939,7 +939,7 @@ error: as printed, the two types first differ where one has `known.respond.resul
 
 ## listener_no_deadline
 
-source: `dab73ebcae39cfc2`
+source: `a93cd9b92c9e1c70`
 
 ```
 error: computed as far as they go, the two types differ only where one has `5` (expected) and the other has `0` (found)
@@ -949,7 +949,7 @@ error: expected type `LimitsSending known.args.self.now.descriptor known.setsock
 
 ## listener_no_time_limit
 
-source: `850c7b0a4e98ddcb`
+source: `3871ad07b86a59b3`
 
 ```
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the o
@@ -958,7 +958,7 @@ error: as printed, the two types differ only where one has `known.seconds-now.re
 
 ## listener_reads_on
 
-source: `745cf108c7ada601`
+source: `b350998a52b6f6f4`
 
 ```
 error: record `needs.impl-Connection-receive-known-17` has no field `is_ready`
@@ -969,7 +969,7 @@ goal returns-then-count-len, line 64 : impl-Connection-receive-io-ensures-as-wri
 
 ## listener_restarts_clock
 
-source: `44935d2df43984aa`
+source: `eb0a24b071c5fdcf`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.seconds-now.result` (expected) and the other has `known.loop-started.started` 
@@ -977,7 +977,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## listener_send_gives_up
 
-source: `6e20d21f7cdd3299`
+source: `19e8b3c975e280a3`
 
 ```
 error: `impl-Connection-send` has goals that its tactic doesn't prove
@@ -986,7 +986,7 @@ goal returns-then-count-len, line 89 : impl-Connection-send-io-ensures-as-writte
 
 ## listener_send_no_time_limit
 
-source: `0aa1021eb0b0e870`
+source: `decc13dbee8245ea`
 
 ```
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the o
@@ -995,7 +995,7 @@ error: as printed, the two types differ only where one has `known.seconds-now.re
 
 ## listener_send_restarts_clock
 
-source: `7f6f5c7155ea5678`
+source: `c2bb0f791e3ee4df`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.seconds-started.result` (expected) and the other has `known.loop-count.started
@@ -1003,7 +1003,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## listener_send_starts_over
 
-source: `a8093b8656292a1b`
+source: `d94d785e7d79d50a`
 
 ```
 error: computed as far as they go, the two types differ only where one has `(drop known.loop-count.count known.args.response.now)` (expected) and the other has 
@@ -1011,7 +1011,7 @@ error: computed as far as they go, the two types differ only where one has `(dro
 
 ## listener_silent_timeout
 
-source: `09f3c6797d4f0a79`
+source: `508a959f86c89755`
 
 ```
 error: computed as far as they go, the two types are `(x : List Exchange) × (x' : Exchange) × Path (List Exchange) (x ++ x' ∷ []) (known.loop-started.…[1399 byt
@@ -1019,7 +1019,7 @@ error: computed as far as they go, the two types are `(x : List Exchange) × (x'
 
 ## listener_writes_listener
 
-source: `62b906adaae7ec73`
+source: `a4978fcfd658812e`
 
 ```
 error: as printed, the two types first differ where one has `known.args.self.now.descriptor` (expected), right after `Writes`, and the other has `known.args.oth

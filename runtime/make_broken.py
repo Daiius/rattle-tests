@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""driver/・server/・echo/・web/ を写し、コードを数か所だけ壊した版を broken/ に作り直す。考え方は httpd/make_broken.py と同じ。
+"""servers/ と parts/ の crate を写し、コードを数か所だけ壊した版を broken/ に作り直す。考え方は httpd/make_broken.py と同じ。
 
 元を変えたら実行し、../check.sh runtime で、すべて拒否されることを確かめる。
 `--check` を付けると、broken/ が今の元から作ったものと同じかどうかだけを調べる（check.sh が呼ぶ）。
@@ -121,10 +121,15 @@ WEB = {
 }
 
 
+def home(source):
+    """写す元のフォルダー。実行ファイルは servers/、ライブラリは parts/ にある。"""
+    return next(ROOT / group / source for group in ("servers", "parts") if (ROOT / group / source).is_dir())
+
+
 def made(source, short, why, changes):
     name = f"{source}_{short}"
     files = {}
-    for file in sorted((ROOT / source).rglob("*")):
+    for file in sorted(home(source).rglob("*")):
         if not file.is_file():
             continue
         text = file.read_text().replace(f"Rattle.{source}.", f"Rattle.{name}.").replace(f'name = "{source}"', f'name = "{name}"')
@@ -133,7 +138,7 @@ def made(source, short, why, changes):
                 assert text.count(old) == 1, f"{name}: 壊す場所が 1 つに決まらない（{text.count(old)} か所）: {old}"
                 text = text.replace(old, new)
             text = f"//! わざと壊した版: {why}\n//! 拒否されるのが正しい。\n//!\n" + text
-        files[ROOT / "broken" / name / file.relative_to(ROOT / source)] = text
+        files[ROOT / "broken" / name / file.relative_to(home(source))] = text
     return files
 
 

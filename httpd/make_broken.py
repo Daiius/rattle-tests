@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""request/ と files/ と listener/ を写し、コードを数行だけ壊した版を broken/ に作り直す。
+"""servers/ と parts/ の crate を写し、コードを数行だけ壊した版を broken/ に作り直す。
 
 元を変えたら実行し、../check.sh httpd で、すべて拒否されることを確かめる。
 `--check` を付けると、何も書き換えず、broken/ が今の元から作ったものと同じかどうかだけを調べる（check.sh が呼ぶ）。
@@ -334,13 +334,18 @@ LISTENER_MANY = {
 }
 
 
+def home(source):
+    """写す元のフォルダー。実行ファイルは servers/、ライブラリは parts/ にある。"""
+    return next(ROOT / group / source for group in ("servers", "parts") if (ROOT / group / source).is_dir())
+
+
 def make(source, short, why, changes, proof_changes=(), dropped=()):
     name = f"{source}_{short}"
-    main = "main.rt" if (ROOT / source / "src/main.rt").exists() else "lib.rt"
+    main = "main.rt" if (home(source) / "src/main.rt").exists() else "lib.rt"
     folder = TARGET / name
     if folder.exists():
         shutil.rmtree(folder)
-    shutil.copytree(ROOT / source, folder)
+    shutil.copytree(home(source), folder)
     for file in folder.rglob("*"):
         if not file.is_file():
             continue

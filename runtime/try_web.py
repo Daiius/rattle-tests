@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""web server を起動して、外から確かめる（約 35 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/web/web
+"""web server を起動して、外から確かめる（約 35 秒）。使い方: python3 runtime/try_web.py bazel-bin/runtime/servers/web/web
 
 接続の長さの上限は 1 時間なので、ここでは試さない。仕様とコードの両方を短くした版を作れば、`--lifetime 秒` で試せる。"""
 import os, pathlib, socket, statistics, subprocess, sys, tempfile, threading, time

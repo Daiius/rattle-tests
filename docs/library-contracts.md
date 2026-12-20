@@ -68,7 +68,7 @@ ensures io { … Appends (request "read" [ descriptor, … ]) io.old io.new … 
 - 中断している間に、ほかの接続が記録を伸ばす。「全体の記録が 1 件増えた」と言っても、自分の分とは限らない。
 
 必要なのは「**この接続の分**の記録を自分が持ち、そこに 1 件足す」という形である。それなら普通の `ensures` で書ける。
-file には、その形の `std::fs::logged::Logged` がある。`runtime/pieces/` で、中断をはさむ `async fn` でも使えることを確かめた。
+file には、その形の `std::fs::logged::Logged` がある。`runtime/parts/pieces/` で、中断をはさむ `async fn` でも使えることを確かめた。
 しかし socket 版は見つからなかった。同じものを自分の crate で作ろうとすると、入り口で止まる。
 
 ```
@@ -90,13 +90,13 @@ error: only `core`, `alloc`, `os` and `std` can declare this
 ### 今回どうしたか
 
 `async fn` に IO をさせるのをやめた。`Stream` は頼みごとを置くだけで、普通の関数である `Driver` が system call を行う。
-両側は接続の履歴を ghost state として持ち合い、必ず一致する（`runtime/driver/`）。
+両側は接続の履歴を ghost state として持ち合い、必ず一致する（`runtime/parts/driver/`）。
 
 | 得たもの | 払ったもの |
 |---|---|
-| std に手を入れず、接続ごとの約束まで証明できた | `driver/` の受け渡しと ghost state を自分で作り、証明した |
+| std に手を入れず、接続ごとの約束まで証明できた | `runtime/parts/driver/` の受け渡しと ghost state を自分で作り、証明した |
 | `async fn` が頼める処理を、規則（`Rule`）で縛れる | bytes を 1 回余分に写す。往復への影響は約 0.1 μs（`runtime/README.md`） |
-| timeout も、返事の 1 つとして足せた。HTTP の会話も同じ土台に載った（`runtime/web/`） | 処理を増やすたびに、`Errand` と `Driver` の両方を広げる |
+| timeout も、返事の 1 つとして足せた。HTTP の会話も同じ土台に載った（`runtime/servers/web/`） | 処理を増やすたびに、`Errand` と `Driver` の両方を広げる |
 
 「std にない保証でも、外側で組み立てられることがある」という例になった。ただし回り道であり、案 A があれば要らなかった部分も多い。
 

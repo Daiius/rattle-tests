@@ -2,7 +2,7 @@
 # 応答を少しずつしか受け取らない client を、送信全体の timeout（10 秒）で打ち切るかを確かめる。20 秒ほどで終わる。
 #   既定の設定では、64 KB の応答は kernel の送信 buffer に全部入り、write が待たされない。
 #   そこで、専用の network namespace の中だけで buffer を 4096 byte に絞る。ホストの設定は変えない。
-set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/listener/listener
+set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/listener/listener
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ "${1:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }

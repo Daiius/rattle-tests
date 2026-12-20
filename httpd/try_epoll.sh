@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # epoll 版が、複数の接続を並行して処理できるかを確かめる。40 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
 #   送信を待たされる場合も試すため、専用の network namespace の中で buffer を 4096 byte に絞る。ホストの設定は変えない。
-set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/epoll/epoll
+set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/epoll/epoll
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ "${1:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }

@@ -7,7 +7,7 @@
 |---|---|
 | `./new.sh フォルダー [--bin]` | 新しいクレートの雛形を作る |
 | `./check.sh [フォルダー]` | 証明を検査する。`broken/` の下は拒否されることを確かめ、理由を `broken/results.md` に記録して、ビルドの中間生成物を消す |
-| `tools/bazel.sh run //フォルダー:名前.dev` | 1 つのクレートを素早く検査し、残ったゴールを見る |
+| `tools/bazel.sh run //フォルダー:名前.dev` | 1 つの crate を素早く検査し、残ったゴールを見る |
 | `tools/bazel.sh run //フォルダー` | 証明してから実行する |
 
 どれもメモリを 10 GB までに抑えて動く。エラーの全文は `out/*.log` に残る。
@@ -29,6 +29,7 @@
 
 ## 置き場所の決まり
 
+- `httpd/` と `runtime/` の中は、**`servers/` が実行ファイル、`parts/` がそれに使われるライブラリ**。一覧と依存の向きは、それぞれの README の先頭にある。
 - まず読むのは各クレートの `specs/Lib.antt`。何を保証するかは、ここと契約だけで分かるように書く。
 - `broken/` わざと壊した版。**拒否されるのが正しい**。契約が弱すぎないかの確認に使う。
   `httpd/` と `runtime/` の分は commit していない。`python3 httpd/make_broken.py` と `python3 runtime/make_broken.py` で作る（`check.sh` の前に必要）。拒否の理由は `broken/results.md` にある。

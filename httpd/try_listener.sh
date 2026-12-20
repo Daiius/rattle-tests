@@ -5,7 +5,7 @@
 #   先に ./check.sh httpd でビルドしておく。止めるのは、ここで起動したプロセスだけ。
 set -u; cd "$(dirname "$0")/.."; N=${1:-listener}
 case $N in listener) P=18081 ;; epoll) P=18082 ;; *) echo "知らない名前: $N" >&2; exit 2 ;; esac
-U=http://127.0.0.1:$P; failed=0; bin=$PWD/bazel-bin/httpd/$N/$N
+U=http://127.0.0.1:$P; failed=0; bin=$PWD/bazel-bin/httpd/servers/$N/$N
 [ -x $bin ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ -n "$(ss -Hltn "sport = :$P")" ]; then echo "ポート $P は使用中なので、何もせずに終わる" >&2; exit 2; fi
 # 配信するのは、起動した場所の `public/` の中。試験用の file は、専用の一時フォルダーに作る

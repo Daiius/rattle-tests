@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "listener",
+    deps = [
+        "//httpd/parts/answers",
+        "//httpd/parts/clock",
+        "//httpd/parts/files",
+        "//httpd/parts/talk",
+        "@rattle//library/std",
+    ],
+)

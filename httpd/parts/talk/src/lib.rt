@@ -1,0 +1,4 @@
+//! 接続 1 本との会話（受信、file の読み取り、送信）の約束と、その補題。コードはない。
+//! `servers/listener/`（1 本ずつ処理する版）と `parts/connection/`（epoll 用の状態機械）が、同じ約束を使う。
+
+#![targets("x86_64-linux")]

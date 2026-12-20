@@ -1,5 +1,23 @@
 # 小さな非同期ランタイム
 
+`servers/` の crate だけが実行ファイルになる。`parts/` は、それが使うライブラリで、単独では動かない。
+
+| フォルダー | 種類 | 役目 |
+|---|---|---|
+| `servers/echo/` | 実行ファイル（127.0.0.1:18083） | 受け取ったものをそのまま返す |
+| `servers/web/` | 実行ファイル（127.0.0.1:18084） | HTTP で応答する。**いま読むならこれ** |
+| `parts/driver/` | ライブラリ | `async fn` から頼まれた system call を行う。接続 1 本分 |
+| `parts/server/` | ライブラリ | 複数の接続を epoll で並行に進める。会話の中身は知らない（`../httpd/servers/server` とは別のもの） |
+| `parts/pieces/` | ライブラリ | 中断をはさむ `async fn` の約束を確かめた試作。ほかからは使わない |
+
+```
+servers/echo ─┐
+              ├→ parts/server ─→ parts/driver
+              │       └──→ ../httpd/parts/clock（時計の読み方）
+servers/web ──┘
+     └→ ../httpd/parts の answers・files・request（どの応答を返すか）
+```
+
 ## Rattle の async でできること（2026-12-20 に試作で確認。コミット 3237c1496）
 
 言語と標準ライブラリに `async fn`・`.await`・`Future`・`Waker`・`Context` がある。実行器はない（例はどれも自分で `poll` を繰り返す）。
@@ -18,20 +36,20 @@
   std の `Waker` だけに頼ると、起こし忘れがないことは証明できない。
 - `Future` の契約は、進んだ先の状態を `reaches` でつなぐ。どの順に進めても、終わったときの結果は `ensures` を満たすと言える。
 
-## 中断をはさんでも「自分の分」は約束できる（`pieces/`）
+## 中断をはさんでも「自分の分」は約束できる（`parts/pieces/`）
 
 `always io`・`ensures io` は program 全体の記録についての約束なので、`async fn` には付けられない。
 しかし、**file ごとの履歴を値として持つ型**を `&mut` で受け取れば、普通の `ensures` で「この file への呼び出しは、これだけ」と言える。
 std の `fs::logged::Logged` がその形で、契約の `MayDo` は「ほかの file がその間に何をしていてもよい」前提で書かれている。
 
-- `pieces/`: `write` →（中断）→ `write` の `async fn` が、ちょうどこの 2 回だけだと証明した。
+- `parts/pieces/`: `write` →（中断）→ `write` の `async fn` が、ちょうどこの 2 回だけだと証明した。
 - `broken/pieces_writes_thrice/`: 3 回書く版。拒否される。
 - 約束できるのは**終わったとき**の話。終わる前に捨てられたときは `canceled` に書く。いつか終わることは言えない。
 - std で `Logged` を実装しているのは `File` だけで、socket 版は見つからない。同じ型を外の crate で作ることもできない
-  （system call を宣言できるのは `core`・`alloc`・`os`・`std` だけ）。socket では次の `driver/` の方法を使う。
+  （system call を宣言できるのは `core`・`alloc`・`os`・`std` だけ）。socket では次の `parts/driver/` の方法を使う。
   経緯は [`docs/library-contracts.md`](../docs/library-contracts.md)。
 
-## socket では、IO を実行器に任せる（`driver/`・`server/`・`echo/`・`web/`）
+## socket では、IO を実行器に任せる（`parts/driver/`・`parts/server/`・`servers/echo/`・`servers/web/`）
 
 `async fn` は処理を頼むだけで、system call は普通の関数である実行器が行う。実行器には `ensures io` を付けられる。
 
@@ -42,20 +60,20 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 
 | 置き場所 | 中身 |
 |---|---|
-| `driver/src/lib.rt` | `Stream`（async 側の `read`・`write`）、`Driver`（実行器側）、`Mailbox`（容量 1 の受け渡し口）、`Rule`（接続の規則） |
-| `driver/specs/Passing.antt` | 要の `Linked`。両側の履歴のずれは、mailbox にある分だけ |
-| `driver/specs/Calls.antt` | 外に見せる約束 `Talks`。どの system call も、そのときの履歴で規則が許したもの |
-| `driver/specs/Files.antt` | file を開く・読む・閉じる処理と、それで履歴がどう変わるか |
-| `driver/src/share.rt` | 2 者が持ち合って必ず一致する ghost state。実行時には何も残らない |
-| `server/` | `serve(address, begin)`。1 スレッドで、32 本までの接続を epoll で並行に進める。会話の中身は知らない |
-| `echo/` | 受け取ったものをそのまま返す server（127.0.0.1:18083）。会話の `async fn` と規則だけ |
-| `web/` | HTTP の server（127.0.0.1:18084）。keep-alive に対応し、決まったページか、作業フォルダーの `public/` の中の file を返す。会話の `async fn` と規則だけ |
+| `parts/driver/src/lib.rt` | `Stream`（async 側の `read`・`write`）、`Driver`（実行器側）、`Mailbox`（容量 1 の受け渡し口）、`Rule`（接続の規則） |
+| `parts/driver/specs/Passing.antt` | 要の `Linked`。両側の履歴のずれは、mailbox にある分だけ |
+| `parts/driver/specs/Calls.antt` | 外に見せる約束 `Talks`。どの system call も、そのときの履歴で規則が許したもの |
+| `parts/driver/specs/Files.antt` | file を開く・読む・閉じる処理と、それで履歴がどう変わるか |
+| `parts/driver/src/share.rt` | 2 者が持ち合って必ず一致する ghost state。実行時には何も残らない |
+| `parts/server/` | `serve(address, begin)`。1 スレッドで、32 本までの接続を epoll で並行に進める。会話の中身は知らない |
+| `servers/echo/` | 受け取ったものをそのまま返す server（127.0.0.1:18083）。会話の `async fn` と規則だけ |
+| `servers/web/` | HTTP の server（127.0.0.1:18084）。keep-alive に対応し、決まったページか、作業フォルダーの `public/` の中の file を返す。会話の `async fn` と規則だけ |
 
 つなぎ方: `Stream` と `Driver` は、接続の履歴（頼んでいる処理、受け取った bytes、送った bytes、開いている file、読み終えた file、受け付けた時刻、最後に読み終えた時刻）をそれぞれ ghost state として持つ。
 `Stream` の `read`・`write` には「規則（`Rule`）が今の履歴で許す処理であること」という `requires` がある。
 そのため実行器は、`async fn` の中身を知らなくても「行う system call は、どれも規則どおり」と `always io` で約束できる。
 
-### 並行に進める仕組み（`server/src/lib.rt`）
+### 並行に進める仕組み（`parts/server/src/lib.rt`）
 
 - slot ごとに `Running { descriptor, driver, future }` を持つ。future は動かせないので `Pin<Box<F>>` で heap に置く。
 - `advance`: `work`（system call を 1 回）→ `poll` → `take`（次の頼みごとを引き受ける）を繰り返す。
@@ -79,7 +97,7 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 時計は秒未満を切り捨てて使い、「10 秒を**超えた**」ときに打ち切る。そのため実際には 10〜12 秒になる（試験では 11.0 秒）。
 打ち切る前の最後の 1 回が少しでも進めば、そこから計り直す。受け取らない相手への `write` で、24 本のうち 2 本がそうなり、22 秒で閉じた。
 
-### どの会話でも保証すること（`server/specs/Server.antt` の `Serving`）
+### どの会話でも保証すること（`parts/server/specs/Server.antt` の `Serving`）
 
 `serve` は、会話の `async fn` と規則について generic である。この節の約束は、どの会話を渡しても成り立つ。
 
@@ -89,15 +107,15 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 - 眠るのは、開いている接続の最後の system call がどれも EAGAIN のとき。epoll の知らせがあった slot、前の周で譲った slot、時間切れの slot には、次の `epoll_wait` までに必ず番が回る。
 - 1 つの番で行う system call は 67 回まで。1 つの接続が、ほかを待たせ続けることはない。
 
-### `echo` が保証すること（`echo/specs/Talking.antt`）
+### `echo` が保証すること（`servers/echo/specs/Talking.antt`）
 
-- **いつ見ても**、書いた bytes は読んだ bytes の先頭部分（`echo/proofs/Meaning.antt` の `in_order`）。読むのは、全部を返し終えたときだけ。
+- **いつ見ても**、書いた bytes は読んだ bytes の先頭部分（`servers/echo/proofs/Meaning.antt` の `in_order`）。読むのは、全部を返し終えたときだけ。
 - 閉じるのは、最後の `read` か `write` が 1 byte も進まずに終わったとき（切断か失敗か時間切れ）だけ。
 - **時間切れになるのは**、ある時刻からずっと EAGAIN が続き、最後の system call の時刻がその 10 秒より後だったときだけ（`Meaning.antt` の `timed_out`）。
 
 ### `web`: HTTP の会話を `async fn` で書く
 
-`httpd/connection` では、同じ会話を手書きの状態機械で書いていた。「いまどこまで進んだか」を struct の field に入れ、呼ばれるたびに続きを選ぶ形である。
+`httpd/parts/connection` では、同じ会話を手書きの状態機械で書いていた。「いまどこまで進んだか」を struct の field に入れ、呼ばれるたびに続きを選ぶ形である。
 `web` では、上から順に読める。受け取る `receive` と送る `send` も、ふつうの関数のように分けられた。
 
 ```rust
@@ -123,18 +141,18 @@ loop {
 }
 ```
 
-保証すること（`web/specs/Talking.antt` の `WebRule`・`WebEnds`）:
+保証すること（`servers/web/specs/Talking.antt` の `WebRule`・`WebEnds`）:
 
-- **いつ見ても、送った bytes は、届いたリクエストへの正しい応答を順に並べたものと、今のリクエストへの応答の先頭部分である**（`web/proofs/Meaning.antt` の `in_turn`）。
-  どのリクエストにどの応答が正しいかは、`httpd/answers` の仕様をそのまま使う。
-- **リクエストの境目は、届いた bytes だけで決まる**（`web/proofs/Boundaries.antt`）。上の約束は「うまく区切れば、正しい応答の並びになっている」という形なので、
+- **いつ見ても、送った bytes は、届いたリクエストへの正しい応答を順に並べたものと、今のリクエストへの応答の先頭部分である**（`servers/web/proofs/Meaning.antt` の `in_turn`）。
+  どのリクエストにどの応答が正しいかは、`httpd/parts/answers` の仕様をそのまま使う。
+- **リクエストの境目は、届いた bytes だけで決まる**（`servers/web/proofs/Boundaries.antt`）。上の約束は「うまく区切れば、正しい応答の並びになっている」という形なので、
   区切り方が 2 通りあると、誤った区切りまで認めてしまう。そうならないことを、仕様だけを相手に証明した。
   - `same_boundaries`: 区切り方が 2 つあれば、一方は、他方を途中で止めたものである。
   - `same_next`: 今のリクエストへの応答は、その後ろに何が届いていても同じ（`stays` が同じなら）。
   - `one_way`: 次を読むときまでに送ったものは、届いた bytes と、そのとき file から読めた中身だけで 1 つに決まる。何回に分かれて届いたかにはよらない。
 - 読むのは、前の応答を全部送り終えていて、今のリクエストがまだそろっていないときだけ。応答を書き始めるのは、そろってから。
 - 次のリクエストへ進むのは、ちょうど 1 リクエスト分だけ届いていて、client も続けてよいと言っているときだけ（request smuggling の入り込む場所がない）。
-- **待つ時間と受信の時間は、別々に 10 秒まで**（`web/proofs/Timing.antt` の `in_time`）。応答 1 つの送信も、全体で 10 秒まで。
+- **待つ時間と受信の時間は、別々に 10 秒まで**（`servers/web/proofs/Timing.antt` の `in_time`）。応答 1 つの送信も、全体で 10 秒まで。
   - まだ 1 byte も届いていないなら、待ち始めた時刻から 10 秒を超えて待つことはない。
   - 途中まで届いているなら、**最初の bytes が届いた時刻**から 10 秒を超えて待つことはない。少しずつ届いても、計り直さない。
 - **1 本の接続で応答するのは 1000 個まで**（`Talking.antt` の `most_requests`、`Meaning.antt` の `in_turn`）。1000 個目の応答で `Connection: close` と伝えて閉じる。
@@ -147,10 +165,10 @@ loop {
 #### file の配信
 
 `fetch` は、上から順に「開く → 読み終えるまで繰り返し読む → 閉じる」と書いてある。ただし、system call は 1 回ずつ実行器に頼む。
-`httpd/files` の `fetch` は、同じことを 1 つの番の中で一度に行う。
+`httpd/parts/files` の `fetch` は、同じことを 1 つの番の中で一度に行う。
 
 - 大きい file を読んでいる途中でも、64 回ごとにほかの接続へ順番が回る。1 つの番の上限（67 回）も、そのまま成り立つ。
-- 開くのは、**そろったリクエストが `wanted` で指している名前だけ**。path はどれも `public/` に、配信してよい名前を続けたもの（`web/proofs/Files.antt` の `only_public`）。
+- 開くのは、**そろったリクエストが `wanted` で指している名前だけ**。path はどれも `public/` に、配信してよい名前を続けたもの（`servers/web/proofs/Files.antt` の `only_public`）。
 - **返す中身は、その接続のために実際に読んだ bytes そのもの**（`Talking.antt` の `Answers`）。終わりまで読む前に全体とみなすことも、読み取りの失敗を隠すこともない。
 - **開いた file は、ちょうど 1 回ずつ閉じる**（`Files.antt` の `balanced`・`all_closed`）。成功した `openat2` の数は、いつ見ても、`close` の数と今開いている数（0 か 1）の和に等しい。
 - **file を開いたまま、接続の読み書きを待つことはない。** 読み終えて閉じてから、応答を送り始める。受け取りの遅い相手が、file を開いたままにさせることはできない。
@@ -165,7 +183,7 @@ loop {
 
 | | コード | 仕様と証明 |
 |---|---|---|
-| `httpd/connection`（状態機械。ログ・リクエスト数の上限も含む。file を読む部分は別） | 244 行 | 約 1,300 行 |
+| `httpd/parts/connection`（状態機械。ログ・リクエスト数の上限も含む。file を読む部分は別） | 244 行 | 約 1,300 行 |
 | `web`（`async fn`。file を読む部分も含む） | 204 行 | 約 1,700 行（うち約 640 行は、境目・時間・file についての定理） |
 
 ### server を会話から切り離せた理由
@@ -203,9 +221,9 @@ file の配信でも、同じことがあった。証明が全部通り、返す
 512 bytes ずつ書くので、Nagle's algorithm（前の分の ACK が届くまで、小さい packet をためる）と、相手の delayed ACK（ACK を 40 ms ほど遅らせる）が重なったためである。
 待ち受け用の socket に `TCP_NODELAY` を付けると（Linux では、accept した接続に引き継がれる）、0.92 ms になった。nginx も keep-alive の接続では既定で付ける。
 
-動かして確かめる: `python3 runtime/try_echo.py bazel-bin/runtime/echo/echo`（約 10 秒）と、
-`python3 runtime/try_timeout.py bazel-bin/runtime/echo/echo`（timeout。約 20〜30 秒）。port が同じなので、この 2 つは順に動かす。
-`web` は `python3 runtime/try_web.py bazel-bin/runtime/web/web`（約 40 秒）。
+動かして確かめる: `python3 runtime/try_echo.py bazel-bin/runtime/servers/echo/echo`（約 10 秒）と、
+`python3 runtime/try_timeout.py bazel-bin/runtime/servers/echo/echo`（timeout。約 20〜30 秒）。port が同じなので、この 2 つは順に動かす。
+`web` は `python3 runtime/try_web.py bazel-bin/runtime/servers/web/web`（約 40 秒）。
 1 時間の上限だけは、仕様とコードの両方を 3 秒にした版を一時的に作って確かめた（証明は、秒数を変えてもそのまま通った）。
 壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 24 件、`server` 12 件、`echo` 6 件、`web` 28 件。すべて拒否される）。
 
@@ -225,7 +243,7 @@ HTTP の 1 往復（`GET /`、keep-alive、1 本。交互に 2 回ずつ計測�
 
 | | 中央値 |
 |---|---|
-| `httpd/epoll`（状態機械。アクセスログを `/dev/null` へ書く） | 14.6〜15.2 μs |
+| `httpd/servers/epoll`（状態機械。アクセスログを `/dev/null` へ書く） | 14.6〜15.2 μs |
 | `web`（`async fn`。ログなし） | 14.7 μs |
 
 file を返す 1 往復（`web`、`TCP_NODELAY` あり）は、12 bytes で 23 μs、65,535 bytes で 0.92 ms だった。

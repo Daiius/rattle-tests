@@ -1,0 +1,204 @@
+//! 127.0.0.1:18084 で待ち受け、HTTP のリクエストに、決まったページか `public/` の中の file を返す server。keep-alive に対応する。
+//!
+//! 接続 1 本との会話は、上から順に読める `async fn converse` に書いてある。どのリクエストに何を返すかは `httpd/parts/answers` が決め、
+//! 複数の接続を並行に進めるのは `server` の `serve` の仕事である。
+//!
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![targets("x86_64-linux")]
+
+use answers::pages::REQUEST_TIMEOUT;
+use answers::{file_response, is_ready, persists, respond, wanted};
+use files::{LARGEST, PAGE, append};
+use driver::{Limit, Rule, SIZE, Stream, is_past};
+use server::serve;
+
+/// 次のリクエストの最初の bytes を待つ長さの上限
+const IDLE: Limit = Limit::Each(10);
+/// 最初の bytes が届いてからの受信全体で 10 秒、応答 1 つの送信全体で 10 秒。少しずつ進んでも、計り直さない
+const LIMIT: Limit = Limit::Total(10);
+/// 1 本の接続で応答するリクエストの数の上限
+const MOST_REQUESTS: usize = 1000;
+/// 接続を受け付けてからこの秒数を超えたら、次のリクエストを待たない
+const LIFETIME: u64 = 3600;
+/// リクエストの大きさの上限
+const MOST: usize = 4096;
+/// 受け取ったものを置く場所の大きさ
+const ROOM: usize = MOST + SIZE;
+
+/// AF_INET、ポート 18084、127.0.0.1
+const ADDRESS: [u8; 16] = [2, 0, 70, 164, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// HTTP の会話の規則
+#[derive(Drop)]
+struct Web;
+
+impl Rule for Web {
+    ghost allows = { specs.WebRule };
+    ghost ends = { specs.WebEnds };
+}
+
+/// リクエストを受け取った結果。
+#[derive(Clone, Copy)]
+enum Received {
+    /// 応答できるだけ届いた。その大きさと、届き終わった時刻
+    Whole(usize, Option<u64>),
+    /// 途中まで届いて、時間切れになった
+    Late,
+    /// 相手が閉じたか、失敗したか、何も届かないまま時間切れになった
+    Gone,
+}
+
+/// リクエストに応答することを、どちらかがやめるまで繰り返す。
+async fn converse(mut stream: Stream<Web>, opened: Option<u64>) -> Stream<Web>
+    requires { stream.talk ≡ specs.at_first opened }
+    ensures { specs.Finishes specs.WebEnds stream.id result }
+{
+    // 応答し終えたリクエストの数
+    let mut served = 0;
+    loop {
+        let mut input = [0; ROOM];
+        let mut stays = false;
+        let is_sent = match receive(&mut stream, &mut input).await {
+            Received::Whole(size, heard) => {
+                let request = input.split_at(size).0;
+                stays = may_stay(request, served, opened, heard);
+                let mut place = [0; 101];
+                match wanted(request, &mut place) {
+                    Some((name, with_body)) => send_file(&mut stream, stays, request, name, with_body).await,
+                    None => send(&mut stream, respond(stays, request)).await,
+                }
+            }
+            Received::Late => send(&mut stream, &REQUEST_TIMEOUT).await,
+            Received::Gone => return stream,
+        };
+        if !is_sent || !stays {
+            return stream;
+        }
+        served += 1;
+    }
+}
+
+/// 応答したあとも接続を続けてよいか。client が続けてよいと言っていて、数と時間の上限にも達していないとき。
+fn may_stay(request: &[u8], served: usize, opened: Option<u64>, heard: Option<u64>) -> bool
+    requires { served < specs.most_requests }
+    ensures { result ≡ true → specs.MayStay request.now served opened heard }
+{
+    persists(request) && served + 1 < MOST_REQUESTS && !is_past(LIFETIME, opened, heard)
+}
+
+/// リクエスト 1 つを、応答できるだけ届くまで受け取り、`place` の先頭に置く。
+async fn receive(stream: &mut Stream<Web>, place: &mut [u8]) -> Received
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires ready { specs.MayStart stream.old.talk }
+    requires closed { stream.old.talk.held ≡ specs.none }
+    requires room { length place.old ≡ specs.room }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.sent ≡ stream.old.talk.sent) }
+    ensures files { (stream.new.talk.files ≡ stream.old.talk.files) × (stream.new.talk.held ≡ specs.none) }
+    ensures opened { stream.new.talk.opened ≡ stream.old.talk.opened }
+    ensures came { specs.Came result stream.old.talk stream.new.talk place.new }
+{
+    let mut size = 0;
+    let mut heard = None;
+    while size < MOST && !is_ready(place.split_at(size).0) {
+        let answer = stream.read(if size == 0 { IDLE } else { LIMIT }).await;
+        if answer.count == 0 {
+            return if answer.is_late && size > 0 { Received::Late } else { Received::Gone };
+        }
+        keep(place, size, answer.bytes.split_at(answer.count).0);
+        size += answer.count;
+        heard = answer.at;
+    }
+    Received::Whole(size, heard)
+}
+
+/// file を読み、応答を組み立てて送る。読み終えて閉じてから、送り始める。
+async fn send_file(stream: &mut Stream<Web>, stays: bool, request: &[u8], name: &[u8], with_body: bool) -> bool
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires asks { (it : specs.Asks stream.old.talk name.now) × (it.input ≡ request.now) × (it.with_body ≡ with_body) }
+    requires stays { stays ≡ true → specs.persists request.now ≡ true }
+    requires closed { stream.old.talk.held ≡ specs.none }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.received ≡ stream.old.talk.received) }
+    ensures steady { specs.Steady result stream.old.talk stream.new.talk }
+    ensures sent { (it : specs.Asks stream.old.talk name.now) → it.input ≡ request.now → it.with_body ≡ with_body → specs.SentFile result stays it.served stream.new.talk }
+{
+    let mut contents = Box::new([0; LARGEST]);
+    let found = fetch(stream, name, &mut *contents).await;
+    let mut page = Box::new([0; PAGE]);
+    let response = file_response(stays, &mut *page, request, name, &*contents, found, with_body);
+    send(stream, response).await
+}
+
+/// `public/` の中の file を開き、512 bytes ずつ読み、閉じる。開けないか、読めなければ `None`。
+/// 1 回ずつ実行器に頼むので、大きい file でも、途中でほかの接続に順番が回る。
+async fn fetch(stream: &mut Stream<Web>, name: &[u8], contents: &mut [u8]) -> Option<usize>
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires asks { specs.Asks stream.old.talk name.now }
+    requires closed { stream.old.talk.held ≡ specs.none }
+    requires room { length contents.old ≡ specs.largest }
+    ensures room { length contents.new ≡ specs.largest }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) }
+    ensures steady { specs.Steady true stream.old.talk stream.new.talk }
+    ensures read { specs.Read name.now result contents.new stream.old.talk stream.new.talk }
+{
+    let mut path = [0; 128];
+    let size = append(&mut path, 0, b"public/");
+    let size = append(&mut path, size, name);
+    let size = append(&mut path, size, &[0]);
+    let opened = stream.open_file(path.split_at(size).0).await;
+    if opened.is_failed {
+        return None;
+    }
+    let mut count = 0;
+    while count < LARGEST {
+        let free = LARGEST - count;
+        let answer = stream.load(opened.file, if free < SIZE { free } else { SIZE }).await;
+        if answer.is_failed || answer.count == 0 {
+            stream.close_file(opened.file).await;
+            return if answer.is_failed { None } else { Some(count) };
+        }
+        keep(contents, count, answer.bytes.split_at(answer.count).0);
+        count += answer.count;
+    }
+    stream.close_file(opened.file).await;
+    Some(count)
+}
+
+/// 応答を最後まで送る。途中で進めなくなったら `false`。
+async fn send(stream: &mut Stream<Web>, response: &[u8]) -> bool
+    requires idle { stream.old.talk.pending ≡ specs.nothing }
+    requires allowed { specs.MayAnswer stream.old.talk response.now }
+    requires closed { stream.old.talk.held ≡ specs.none }
+    ensures same { (stream.new.id ≡ stream.old.id) × (stream.new.talk.pending ≡ specs.nothing) × (stream.new.talk.received ≡ stream.old.talk.received) }
+    ensures files { (stream.new.talk.files ≡ stream.old.talk.files) × (stream.new.talk.held ≡ specs.none) }
+    ensures steady { specs.Steady result stream.old.talk stream.new.talk }
+    ensures sent { specs.Sent result stream.old.talk stream.new.talk response.now }
+{
+    let mut start = 0;
+    while start < response.len() {
+        let left = response.split_at(start).1;
+        let size = if left.len() < SIZE { left.len() } else { SIZE };
+        let count = stream.write(left.split_at(size).0, LIMIT).await.count;
+        if count == 0 {
+            return false;
+        }
+        start += count;
+    }
+    true
+}
+
+/// `place` の `size` bytes 目からに、`arrived` を置く。
+fn keep(place: &mut [u8], size: usize, arrived: &[u8])
+    requires { size + length arrived.now ≤ length place.old }
+    ensures { specs.Keeps size arrived.now place.old place.new }
+{
+    let (_before, after) = place.split_at_mut(size);
+    let (front, _rest) = after.split_at_mut(arrived.len());
+    front.copy_from_slice(arrived);
+}
+
+fn main()
+    always io { specs.Own specs.WebServing io.log }
+{
+    serve(ADDRESS, &|stream: Stream<Web>, opened: Option<u64>| converse(stream, opened));
+}

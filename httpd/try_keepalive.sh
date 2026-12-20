@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # epoll 版が、同じ接続で続けてリクエストを受けられるかを確かめる。20 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
 #   専用の network namespace の中で動かすので、ほかの試験と同時に実行してよい。
-set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/epoll/epoll
+set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/epoll/epoll
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ "${1:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }

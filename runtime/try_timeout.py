@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """echo server の timeout（10 秒）を、外から確かめる。約 20〜30 秒かかる。
-使い方: python3 runtime/try_timeout.py bazel-bin/runtime/echo/echo"""
+使い方: python3 runtime/try_timeout.py bazel-bin/runtime/servers/echo/echo"""
 import selectors
 import socket
 import subprocess

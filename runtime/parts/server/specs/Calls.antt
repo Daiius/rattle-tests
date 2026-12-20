@@ -1,0 +1,74 @@
+-- system call 1 回ずつの形。`Serving` を書くための言葉で、ここだけでは何も約束していない。httpd/servers/epoll から写した。
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.std.specs.System.Io use Exchange, count_of
+from Rattle.std.specs.System.Linux use request
+from RattleIntegers.Integer use negsuc, pos
+from native.List use get_elem?, get_or
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub Succeeded : Exchange → Type 0
+Succeeded call = call.result ≡ pos 0
+
+abbrev pub Failed : Exchange → Type 0
+Failed call = (error : ℕ) × (call.result ≡ negsuc error)
+
+-- 同時に開いておく接続の数の上限
+abbrev pub slots : ℕ
+slots = 32
+
+-- 1 つの番で行う system call の数の上限。会話の 64 回と、accept、epoll への登録、close
+abbrev pub most : ℕ
+most = 67
+
+-- socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0)
+abbrev pub Opens : Exchange → Type 0
+Opens call = call.request ≡ request "socket" [ 2, 0x80801, 0 ] []
+
+-- SO_REUSEADDR を 1 にする
+abbrev pub Reuses : (listener : ℕ) → Exchange → Type 0
+Reuses listener call = call.request ≡ request "setsockopt_reuseaddr" [ listener, 1, 2, 1, 4 ] [ [ 1, 0, 0, 0 ] ]
+
+-- TCP_NODELAY を 1 にする。Linux では、accept した接続にも引き継がれる
+abbrev pub Quickens : (listener : ℕ) → Exchange → Type 0
+Quickens listener call = call.request ≡ request "setsockopt_nodelay" [ listener, 6, 1, 1, 4 ] [ [ 1, 0, 0, 0 ] ]
+
+-- `address` は、`sockaddr_in` の 16 byte
+abbrev pub Binds : (address : List ℕ) (listener : ℕ) → Exchange → Type 0
+Binds address listener call = call.request ≡ request "bind" [ listener, 1, 16 ] [ address ]
+
+abbrev pub Listens : (listener : ℕ) → Exchange → Type 0
+Listens listener call = call.request ≡ request "listen" [ listener, 128 ] []
+
+-- EPOLL_CLOEXEC
+abbrev pub OpensEpoll : Exchange → Type 0
+OpensEpoll call = call.request ≡ request "epoll_create1" [ 0x80000 ] []
+
+-- 待ち受け用の socket を epoll に登録する。EPOLLIN | EPOLLET で、目印は 32（どの slot の番号でもない）
+abbrev pub WatchesListener : (epoll listener : ℕ) → Exchange → Type 0
+WatchesListener epoll listener call =
+    call.request ≡ request "epoll_ctl_add" [ epoll, 1, listener, 1 ] [ [ 1, 0, 0, 128, slots, 0, 0, 0, 0, 0, 0, 0 ] ]
+
+-- 接続を登録する。EPOLLIN | EPOLLOUT | EPOLLET で、目印は slot の番号
+abbrev pub WatchesClient : (epoll number client : ℕ) → Exchange → Type 0
+WatchesClient epoll number client call =
+    call.request ≡ request "epoll_ctl_add" [ epoll, 1, client, 1 ] [ [ 5, 0, 0, 128, number, 0, 0, 0, 0, 0, 0, 0 ] ]
+
+-- epoll_wait。`time` は眠る長さの上限（ミリ秒）で、長くても 1 秒
+abbrev pub Waits : (epoll time : ℕ) → Exchange → Type 0
+Waits epoll time call = (call.request ≡ request "epoll_wait" [ epoll, 33, time ] []) × (time ≤ 1000)
+
+-- epoll_wait の答えに、目印が `number` の知らせが入っている。
+-- 知らせは 1 つ 12 byte で、登録のときに渡した目印が 4 byte 目からそのまま返ってくる。
+abbrev pub Reports : Exchange → (number : ℕ) → Type 0
+Reports call number =
+    (index : ℕ) × (index < 33) × (index < count_of call)
+    × (get_elem? (get_or call.received 0 []) (index * 12 + 4) ≡ some number)
+
+-- 相手のアドレスは受け取らない。SOCK_CLOEXEC | SOCK_NONBLOCK を付ける。
+abbrev pub Accepts : (listener : ℕ) → Exchange → Type 0
+Accepts listener call = call.request ≡ request "accept4_no_address" [ listener, 0, 0, 0x80800 ] []
+
+abbrev pub Closes : (client : ℕ) → Exchange → Type 0
+Closes client call = call.request ≡ request "close" [ client ] []

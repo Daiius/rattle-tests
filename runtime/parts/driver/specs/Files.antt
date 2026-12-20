@@ -1,0 +1,96 @@
+-- 会話の途中で file を 1 つ開き、少しずつ読み、閉じる処理。**どの system call も、会話の履歴に残る。**
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
+from Rattle.std.specs.System.Linux use is_string, request
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.List use length
+from RattleGenerated.Prelude use ⊤
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- 1 回分の処理
+pub data FileStep : Type 0 where
+  opening : (path : List ℕ) → FileStep
+  loading : (file size : ℕ) → FileStep
+  closing : (file : ℕ) → FileStep
+
+-- どこまで読んだか。`ended` は file の終わりまで読んだ。`failed` は、開けなかったか、読めなかった
+pub data Progress : Type 0 where
+  going : Progress
+  ended : Progress
+  failed : Progress
+
+-- 片付いた file 1 つ。`contents` は、実際に読んだ bytes の全部
+pub record Fetched : Type 0 where
+  pub path : List ℕ
+  pub contents : List ℕ
+  pub progress : Progress
+
+-- 開いている file
+pub record Opened : Type 0 where
+  pub file : ℕ
+  pub got : Fetched
+
+-- その処理をしてよい状態か。**開くのは、ほかに開いていないときだけ。読むのと閉じるのは、開いている file だけ。**
+abbrev pub Holding : Option Opened → (file : ℕ) → Type 0
+Holding none _ = ⊥
+Holding (some it) file = it.file ≡ file
+
+abbrev pub Suits : Option Opened → FileStep → Type 0
+Suits held (opening path) = (held ≡ none) × (is_string path ≡ true)
+Suits held (loading file size) = Holding held file × (0 < size)
+Suits held (closing file) = Holding held file
+
+-- 処理の結果。失敗したか、うまくいったか（`file` は開いた file descriptor、`bytes` は読めたもの）
+pub data Outcome : Type 0 where
+  refused : Outcome
+  worked : (file : ℕ) (bytes : List ℕ) → Outcome
+
+abbrev pub more_of : Outcome → Fetched → Fetched
+more_of refused it = record it { progress = failed }
+more_of (worked _ []) it = record it { progress = ended }
+more_of (worked _ (byte ∷ bytes)) it = record it { contents = it.contents ++ (byte ∷ bytes) }
+
+-- 処理のあとの、片付いた file の列と、開いている file
+abbrev pub Shelf : Type 0
+Shelf = List Fetched × Option Opened
+
+abbrev pub shelved : FileStep → Outcome → Shelf → Shelf
+shelved (opening path) refused (files, held) = (files ++ [ record { path = path; contents = []; progress = failed } ], held)
+shelved (opening path) (worked file _) (files, _) = (files, some (record { file = file; got = record { path = path; contents = []; progress = going } }))
+shelved (loading _ _) it (files, some held) = (files, some (record { file = held.file; got = more_of it held.got }))
+shelved (closing _) _ (files, some held) = (files ++ [ held.got ], none)
+shelved _ _ (files, none) = (files, none)
+
+-- ---- system call
+
+-- -100 は「今の作業フォルダー」
+abbrev pub AT_FDCWD : ℕ
+AT_FDCWD = 0xffffff9c
+
+-- 8 byte ずつ flags, mode, resolve（`httpd/parts/files` と同じ）
+--   flags: O_RDONLY（書き込めない） + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC
+--   resolve: RESOLVE_BENEATH（起点の外へ出ない） + RESOLVE_NO_SYMLINKS + RESOLVE_NO_MAGICLINKS
+abbrev pub how : List ℕ
+how = [ 0, 0x09, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub Does : FileStep → Exchange → Type 0
+Does (opening path) call = call.request ≡ request "openat2" [ AT_FDCWD, 1, 24 ] [ path, how ]
+Does (loading file size) call =
+    (call.request.name ≡ "read") × (call.request.arguments ≡ [ file, size ]) × (length (bytes_read call) ≡ count_of call) × (count_of call ≤ size)
+Does (closing file) call = call.request ≡ request "close" [ file ] []
+
+abbrev pub gives : (result : ℤ) (bytes : List ℕ) → Outcome
+gives (pos file) bytes = worked file bytes
+gives (negsuc _) _ = refused
+
+abbrev pub outcome_of : Exchange → Outcome
+outcome_of call = gives call.result (bytes_read call)
+
+-- system call として正しく頼める
+abbrev pub CanDo : FileStep → Type 0
+CanDo (opening path) = is_string path ≡ true
+CanDo (loading _ size) = 0 < size
+CanDo (closing _) = ⊤

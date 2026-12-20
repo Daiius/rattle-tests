@@ -1,0 +1,26 @@
+-- 約束の全体。**`WebServing` が、どの時点でも成り立つ。** 複数の接続をどう進めるかは `../../parts/server/specs/Server.antt` にある。
+--   Talking.antt  **まずここを読む。** 接続 1 本との会話の規則
+--   Steps.antt    内部の関数の約束。読まなくてよい
+-- どのリクエストに何を返すか（`respond`・`wanted`・`file_response`）は `httpd/parts/answers/specs/Pages.antt` に、
+-- 配信してよい file の名前（`is_file_name`）は `httpd/parts/files/specs/Names.antt` にある。
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌
+from Rattle.server.specs use Address, Serving, rule_of
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.web.specs.Talking use WebEnds, WebRule
+from std.List use List, [], ◌∷◌
+pub mod Talking
+pub mod Steps
+pub from std.Option use none
+pub from Rattle.answers.specs use persists
+pub from Rattle.files.specs use largest
+pub from Rattle.driver.specs use Own, at_first, chunk, nothing
+pub from Rattle.server.specs use Finishes
+pub from Rattle.web.specs.Steps use Came, Keeps, MayAnswer, MayStart, MayStay, Read, Sent, SentFile, Steady, room
+pub from Rattle.web.specs.Talking use Asks, Dialogue, WebEnds, WebRule, most_requests
+
+-- 待ち受ける場所は 127.0.0.1:18084 に固定。外からは届かない。
+abbrev pub address : Address
+address = [ 2, 0, 18084 / 256, 18084 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub WebServing : List Exchange → Type 0
+WebServing = Serving address (rule_of WebRule WebEnds)

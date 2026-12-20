@@ -1,0 +1,16 @@
+-- 接続 1 本分の状態機械の約束。
+--   Waiting.antt  1 本の接続の全体と、「待ちになった」「終わった」の見分け方。**まずここを読む**
+--   Steps.antt    変数と記録の対応。読まなくてよい
+-- 会話の約束そのものは `parts/talk/specs/Conversation.antt` にある。
+
+pub mod Waiting
+pub mod Steps
+pub mod Lemmas
+
+pub from Rattle.connection.specs.Waiting use
+    Blocked, Conversation, Earlier, Ended, GaveUp, IsIdle, IsWaiting, IsWhole, Logs, OnlyClocks, Round, WaitsOn, none_yet, one_more
+pub from Rattle.connection.specs.Steps use
+    After, Answered, Answering, Driven, Driving, Drove, Enters, Finished, GoesOn, HasStepped, Holds, InRange, Paused, Pausing, Phase,
+    Noting, PhaseWaits, Replying, Sane, Since, Stepped, Stepping, TalkDone, TalkEnded, TalkRests, Tried, is_idle
+pub from Rattle.clock.specs use Asked, Asking
+pub from Rattle.std.specs.System.Io use Own
