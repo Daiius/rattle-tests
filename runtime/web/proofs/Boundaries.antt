@@ -1,0 +1,216 @@
+-- **リクエストの境目は、届いた byte 列だけで決まる。** 仕様の読み方によって、違う場所で区切られることはない（request smuggling の入り込む余地がない）。
+--   same_boundaries  区切り方が 2 つあれば、一方は、他方を途中で止めたものである。境目の位置は食い違わない
+--   same_next        次のリクエストに返すものは、その後ろに何が届いていても同じ
+--   nothing_left     次を読むのは、そろったリクエストに全部応答し終えたときだけ
+--   one_way          次を読むときまでに送ったものは、届いた byte 列だけで 1 つに決まる
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.answers.specs use answer, blank_line, has_end, is_enough, is_exact, is_ready, limit, persists, too_large, respond
+from Rattle.driver.specs use Talk, reading
+from Rattle.request.specs use line, new_line, parse, stays_open
+from Rattle.request.specs.Lemmas.Meaning use longer
+from Rattle.request.specs.Lemmas.Tools use both, equal, front_is, inside
+from Rattle.web.specs.Talking use Dialogue, WebRule, fresh, replied
+from Rattle.core.specs.Sequences.Search use starts_with
+from native.Bool use eqb, leb, ltb
+from native.List use drop, drop_left, length, length-append, take, take_left
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- 区切ったもの
+
+-- 順につないだもの
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (request ∷ rest) = request ++ joined rest
+
+-- それぞれへの応答を、順につないだもの
+abbrev pub replies : List (List ℕ) → List ℕ
+replies [] = []
+replies (request ∷ rest) = respond true request ++ replies rest
+
+-- どれも、ちょうど 1 リクエスト分である
+pub data Whole : List (List ℕ) → Type 0 where
+  nil : Whole []
+  cons : (request : List ℕ) (rest : List (List ℕ)) → persists request ≡ true → Whole rest → Whole (request ∷ rest)
+
+-- `requests` は、`received` の先頭からの区切り方の 1 つ。`left` は、まだ区切っていない残り
+pub record Cut (received : List ℕ) (requests : List (List ℕ)) (left : List ℕ) : Type 0 where
+  pub are_whole : Whole requests
+  pub joins : joined requests ++ left ≡ received
+
+-- ---- 1 リクエスト分の長さは、後ろに何が続いても変わらない
+
+pub record Reads (input : List ℕ) : Type 0 where
+  pub method : List ℕ
+  pub target : List ℕ
+  pub is_parsed : parse input ≡ some (method, target, length input)
+  pub is_ended : has_end input ≡ true
+
+exact : (input : List ℕ) (it : Option (List ℕ × List ℕ × ℕ)) → parse input ≡ it → is_exact (length input) it ≡ true
+    → (method target : List ℕ) × (parse input ≡ some (method, target, length input))
+exact _ none _ is = absurd (false≢true is)
+exact input (some (method, target, size)) parsed is =
+    (method, target, parsed ∙ ap (λ n. some (method, target, n)) (equal size (length input) is))
+
+reads : (input : List ℕ) → persists input ≡ true → Reads input
+reads input is =
+    let (front, _) = both (has_end input && is_exact (length input) (parse input)) (stays_open input) is in
+    let (ended, right) = both (has_end input) (is_exact (length input) (parse input)) front in
+    let (method, target, parsed) = exact input (parse input) refl right in
+    record { method = method; target = target; is_parsed = parsed; is_ended = ended }
+
+-- 同じ byte 列の先頭にある 1 リクエストは、1 通りしかない
+pub same_first : (one other more more2 : List ℕ) → persists one ≡ true → persists other ≡ true
+    → one ++ more ≡ other ++ more2 → one ≡ other
+same_first one other more more2 is is2 same =
+    let it = reads one is in
+    let it2 = reads other is2 in
+    let sizes = ap (λ parts. parts.2) (inside (sym (longer one more it.method it.target (length one) it.is_parsed)
+            ∙ ap parse same ∙ longer other more2 it2.method it2.target (length other) it2.is_parsed)) in
+    sym (take_left one more) ∙ ap (take (length one)) same ∙ ap (λ n. take n (other ++ more2)) sizes ∙ take_left other more2
+
+-- ---- 境目
+
+-- `longer` は `shorter` の続きで、`more` の分だけ先へ進んだ区切り方である
+pub record Extends (shorter longer : List (List ℕ)) (left left2 : List ℕ) : Type 0 where
+  pub more : List (List ℕ)
+  pub are_whole : Whole more
+  pub continues : shorter ++ more ≡ longer
+  pub takes : left ≡ joined more ++ left2
+
+pub same_boundaries : (one other : List (List ℕ)) (left left2 : List ℕ) → Whole one → Whole other
+    → joined one ++ left ≡ joined other ++ left2 → Extends one other left left2 ⊎ Extends other one left2 left
+same_boundaries [] other left left2 nil it same = inl record { more = other; are_whole = it; continues = refl; takes = same }
+same_boundaries one [] left left2 it nil same = inr record { more = one; are_whole = it; continues = refl; takes = sym same }
+same_boundaries (a ∷ one) (b ∷ other) left left2 (cons _ _ is it) (cons _ _ is2 it2) same =
+    let all = sym (append_assoc a (joined one) left) ∙ same ∙ append_assoc b (joined other) left2 in
+    let first = same_first a b (joined one ++ left) (joined other ++ left2) is is2 all in
+    let rest = sym (drop_left a (joined one ++ left)) ∙ ap (drop (length a)) all
+            ∙ ap (λ n. drop (length n) (b ++ (joined other ++ left2))) first ∙ drop_left b (joined other ++ left2) in
+    go first (same_boundaries one other left left2 it it2 rest)
+  where
+    go : a ≡ b → Extends one other left left2 ⊎ Extends other one left2 left
+        → Extends (a ∷ one) (b ∷ other) left left2 ⊎ Extends (b ∷ other) (a ∷ one) left2 left
+    go first (inl it) = inl record {
+      more = it.more; are_whole = it.are_whole; takes = it.takes; continues = ap (λ x. x ∷ (one ++ it.more)) first ∙ ap (b ∷◌) it.continues }
+    go first (inr it) = inr record {
+      more = it.more; are_whole = it.are_whole; takes = it.takes; continues = ap (λ x. x ∷ (other ++ it.more)) (sym first) ∙ ap (a ∷◌) it.continues }
+
+-- ---- 次のリクエスト
+
+ended_longer : (input more : List ℕ) → has_end input ≡ true → has_end (input ++ more) ≡ true
+ended_longer [] _ is = absurd (false≢true is)
+ended_longer (byte ∷ rest) more is = go (starts_with eqb (byte ∷ rest) blank_line) (λ later. ended_longer rest more later) refl is
+  where
+    go : (here : Bool) → (has_end rest ≡ true → has_end (rest ++ more) ≡ true) → starts_with eqb (byte ∷ rest) blank_line ≡ here → here || has_end rest ≡ true → has_end ((byte ∷ rest) ++ more) ≡ true
+    go true _ here _ =
+        let (later, splits) = front_is (byte ∷ rest) blank_line here in
+        ap (λ it. has_end (it ++ more)) splits
+    go false further _ is =
+        ap (λ it. starts_with eqb ((byte ∷ rest) ++ more) blank_line || it) (further is)
+        ∙ or_true (starts_with eqb ((byte ∷ rest) ++ more) blank_line)
+      where
+        or_true : (a : Bool) → a || true ≡ true
+        or_true true = refl
+        or_true false = refl
+
+-- 続きがもう届いていてもいなくても、今のリクエストへの応答は変わらない。続きに混ざったものが、応答を左右することはない
+pub same_next : (stays : Bool) (request more : List ℕ) → persists request ≡ true
+    → respond stays (request ++ more) ≡ respond stays request
+same_next stays request more is =
+    let it = reads request is in
+    ap (λ a. cond a (answer stays (parse (request ++ more))) too_large) (ended_longer request more it.is_ended ∙ sym it.is_ended)
+    ∙ ap (λ a. cond (has_end request) (answer stays a) too_large)
+        (longer request more it.method it.target (length request) it.is_parsed ∙ sym it.is_parsed)
+
+-- そろったリクエストが残っているのに、まだ途中とみなすことはない
+pub nothing_left : (request more : List ℕ) → persists request ≡ true → is_ready (request ++ more) ≡ false → ⊥
+nothing_left request more is waiting =
+    let it = reads request is in
+    let ready : is_ready (request ++ more) ≡ true =
+            ap (λ a. cond a (is_enough (length (request ++ more)) (parse (request ++ more))) false) (ended_longer request more it.is_ended)
+            ∙ ap (is_enough (length (request ++ more))) (longer request more it.method it.target (length request) it.is_parsed)
+            ∙ enough (length request) (length (request ++ more)) (omega (length-append request more)) in
+    false≢true (sym waiting ∙ ready)
+  where
+    enough : (size got : ℕ) → size ≤ got → ltb limit size || leb size got ≡ true
+    enough size got fits = grind
+
+-- ---- 会話の記録に当てはめる
+
+-- 済んだやりとりを、リクエストの列にほどく
+pub record Listed (received sent : List ℕ) : Type 0 where
+  pub requests : List (List ℕ)
+  pub are_whole : Whole requests
+  pub received_is : joined requests ≡ received
+  pub sent_is : replies requests ≡ sent
+
+and_one : (requests : List (List ℕ)) (last : List ℕ) → Whole requests → persists last ≡ true
+    → Whole (requests ++ [ last ]) × (joined (requests ++ [ last ]) ≡ joined requests ++ last)
+      × (replies (requests ++ [ last ]) ≡ replies requests ++ respond true last)
+and_one [] last nil is = (cons last [] is nil, append-nil last, append-nil (respond true last))
+and_one (first ∷ rest) last (cons _ _ is_first it) is =
+    let (are_whole, received, sent) = and_one rest last it is in
+    (cons first (rest ++ [ last ]) is_first are_whole,
+      ap (first ++◌) received ∙ sym (append_assoc first (joined rest) last),
+      ap (respond true first ++◌) sent ∙ sym (append_assoc (respond true first) (replies rest) (respond true last)))
+
+pub listed : {received sent : List ℕ} → Dialogue received sent → Listed received sent
+listed fresh = record { requests = []; are_whole = nil; received_is = refl; sent_is = refl }
+listed (replied _ _ input before is) =
+    let it = listed before in
+    let (are_whole, received, sent) = and_one it.requests input it.are_whole is in
+    record {
+      requests = it.requests ++ [ input ]; are_whole = are_whole;
+      received_is = received ∙ ap (◌++ input) it.received_is; sent_is = sent ∙ ap (◌++ respond true input) it.sent_is;
+    }
+
+no_more : (shorter longer : List (List ℕ)) (left left2 : List ℕ) → is_ready left ≡ false → Extends shorter longer left left2 → shorter ≡ longer
+no_more shorter longer left left2 waiting it = go it.more it.are_whole it.continues it.takes
+  where
+    go : (more : List (List ℕ)) → Whole more → shorter ++ more ≡ longer → left ≡ joined more ++ left2 → shorter ≡ longer
+    go [] _ continues _ = sym (append-nil shorter) ∙ continues
+    go (request ∷ rest) (cons _ _ is _) _ takes =
+        absurd (nothing_left request (joined rest ++ left2) is (ap is_ready (sym (takes ∙ append_assoc request (joined rest) left2)) ∙ waiting))
+
+-- **次を読むときには、それまでに送ったものは、届いた byte 列だけで 1 つに決まっている。** 届き方（どこで途切れたか、何回に分かれたか）にはよらない。
+pub one_way : (talk talk2 : Talk) (limit limit2 : ℕ) → WebRule talk (reading limit) → WebRule talk2 (reading limit2)
+    → talk.received ≡ talk2.received → talk.sent ≡ talk2.sent
+one_way talk talk2 _ _ (_, past, input, received, before, waiting, _) (_, past2, input2, received2, before2, waiting2, _) same =
+    let it = listed before in
+    let it2 = listed before2 in
+    let all = ap (◌++ input) it.received_is ∙ received ∙ same ∙ sym received2 ∙ ap (◌++ input2) (sym it2.received_is) in
+    let requests : it.requests ≡ it2.requests = elim (same_boundaries it.requests it2.requests input input2 it.are_whole it2.are_whole all) [
+      inl longer ↦ no_more it.requests it2.requests input input2 waiting longer
+      | inr shorter ↦ sym (no_more it2.requests it.requests input2 input waiting2 shorter) ] in
+    sym it.sent_is ∙ ap replies requests ∙ it2.sent_is
+
+-- ---- 例: 本文が、別のリクエストに見えるもの
+
+abbrev inner : List ℕ
+inner = line "GET /health HTTP/1.1" ++ line "Host: x" ++ new_line
+
+abbrev outer : List ℕ
+outer = line "POST / HTTP/1.1" ++ line "Host: x" ++ line "Content-Length: 33" ++ new_line
+
+-- 全体で 1 リクエストである
+is_one : persists (outer ++ inner) ≡ true
+is_one = refl
+
+-- 本文の手前までは、まだ 1 リクエスト分ではない。だから、ここで区切って `GET /health` に応答することは許されない
+is_not_two : persists outer ≡ false
+is_not_two = refl
+
+-- 本文の中身だけを見れば、正しいリクエストに見える。見分けているのは `Content-Length` である
+looks_whole : persists inner ≡ true
+looks_whole = refl
+
+-- 比べるための、長さを確かめない緩い規則。これだと、`outer` だけでも `outer ++ inner` 全体でも 1 リクエストになり、区切り方が 2 つできてしまう
+abbrev loose : (input : List ℕ) → Bool
+loose input = has_end input && elim (parse input) [ some _ ↦ true | none ↦ false ]
+
+loose_is_ambiguous : (loose outer ≡ true) × (loose (outer ++ inner) ≡ true) × (loose inner ≡ true)
+loose_is_ambiguous = (refl, refl, refl)

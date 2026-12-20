@@ -284,7 +284,7 @@ error: as printed, the two types first differ where one has `known.seconds-now.r
 
 ## web_hangs_up
 
-source: `16cb57afd38787a8`
+source: `e2d450b860f27065`
 
 ```
 error: `needs.converse-returns-then-not-stays-goal`: module `Rattle.web_hangs_up.crate.needs` has no `converse-returns-then-not-stays-goal` that can be named fr
@@ -295,7 +295,7 @@ goal returns-then-stays, line 67 : (converse-clauses args.stream).ensures borrow
 
 ## web_ignores_rest
 
-source: `4624c115df48f8f8`
+source: `cad3dc6601b41bd1`
 
 ```
 error: computed as far as they go, the two types differ only where one has `way.split_at-request` (expected) and the other has `way.split_at` (found), in 15 pla
@@ -303,7 +303,7 @@ error: computed as far as they go, the two types differ only where one has `way.
 
 ## web_impatient
 
-source: `003d52c2cc22bb1a`
+source: `ef022e5f11e16b14`
 
 ```
 error: record `needs.receive-known-6` has no field `if-size-lt4096`
@@ -314,7 +314,7 @@ goal returns, line 89 : (receive-clauses args.stream args.place).ensures (Receiv
 
 ## web_keeps_talking
 
-source: `caccb9f3bbacc0ba`
+source: `a8405c0d92539d92`
 
 ```
 error: as printed, the two types differ only where one has `way.persists-stays.result` (expected), right after `known.match.value.now ≡ respond`, and the other 
@@ -322,7 +322,7 @@ error: as printed, the two types differ only where one has `way.persists-stays.r
 
 ## web_misplaces
 
-source: `846533b65d124e3b`
+source: `9722338692ba531e`
 
 ```
 error: expected type `known.split_at-then-not-is_ready.result.0.now ≡ ?2 this_target known`
@@ -330,15 +330,15 @@ error: expected type `known.split_at-then-not-is_ready.result.0.now ≡ ?2 this_
 
 ## web_pretends_whole
 
-source: `6fe8bdd44b3049ca`
+source: `ab180aad5b4b5c5c`
 
 ```
-error: computed as far as they go, the two types are `known.loop-size.size ≤ 4608 × Path (List ℕ) known.args.stream.new.talk.received (known.args.str…[1582 byte
+error: computed as far as they go, the two types are `known.loop-size.size ≤ 4608 × Path (List ℕ) known.args.stream.new.talk.received (known.args.str…[1250 byte
 ```
 
 ## web_repeats_response
 
-source: `6e0a9ae0360dfcef`
+source: `a61f29f43fd37e0f`
 
 ```
 error: as printed, the two types first differ where one has `known.borrow-receive.new.talk` (expected), right after `Sent known.await-is_sent.result`, and the o
@@ -348,7 +348,7 @@ goal send-2-requires-clause-allowed, line 66 : ⟦specs.MayAnswer stream.old.tal
 
 ## web_skips
 
-source: `7c13de379048180e`
+source: `18b9bfc660a55b7f`
 
 ```
 error: as printed, the two types first differ where one has `known.await-count.result.count` (expected), right after `take (known.loop-start.start +`, and the o
@@ -357,7 +357,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_waits_long
 
-source: `28808bc279c732d9`
+source: `381168a98418727e`
 
 ```
 error: computed as far as they go, the two types are `Path ℕ 3600 10` (expected) and `Path ℕ 3600 3600` (found): expected type `3600 ≡ time_limit`, but this has
@@ -365,7 +365,7 @@ error: computed as far as they go, the two types are `Path ℕ 3600 10` (expecte
 
 ## web_wrong_request
 
-source: `ebb9fc5e63069400`
+source: `932a142a5fa14691`
 
 ```
 error: as printed, the two types differ only where one has `way.split_at-request.result.0.now` (expected), right after `known.match.value.now ≡ respond way.pers
