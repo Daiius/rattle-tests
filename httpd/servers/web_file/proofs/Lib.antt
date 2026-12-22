@@ -1,0 +1,532 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Files
+pub mod Naming
+pub mod Pieces
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.web_file.crate.needs as needs
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use file_response, is_ready, respond, wanted
+from Rattle.files.specs use found_in
+from RattleGenerated.Prelude use None, Some
+from Rattle.web_file.crate.proofs.Pieces use length_take_is, placed, take_after, take_front_is, take_more
+from Rattle.web_file.crate.proofs.Files use built, fetched_from_now_on, not_opened, opened_ok
+from Rattle.web_file.specs.Rules use
+    Fetched, Hearing, IsSetup, accepted, accepts, fixed, from_file, ready, Loading, OpensFile, Responds, full, loaded, no_file, opened, whole, Saying, Serving, binds, creates, heard, hears, listens, most, reuses, said,
+    says, sets_up, closes, loads, opens
+from Rattle.web_file.specs.Steps use Came, FetchedFromNowOn, FromNowOn, WantedFromNowOn
+from Rattle.std.specs.Lemmas.Io use take-drop
+from Rattle.std.specs.Lemmas.Files {0} use may_ask
+from Rattle.std.specs.Lemmas.Fs use Means, ghost_for, may_do, may_start, means_it, was_error, was_ok, within_claim
+from Rattle.web_file.crate.proofs.Naming use a_string, is_a_path, is_allowed
+from Rattle.files.specs use largest, path_of, text
+from Rattle.std.specs.System.Fs.Clauses use
+    Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, MayDo, MayStart, after, if_ok, next, progress
+from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of
+from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
+from RattleDescriptions.Io.Sessions use Log
+from RattleIntegers.Integer use pos
+from Rattle.std.specs.System.Files use WithFiles, is_standard
+from Rattle.std.specs.System.Linux use Appends
+from RattleDenotation.Platform use Exchange, SystemRequest
+from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
+from native.List use drop, get_or, length, length-drop, take
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- 待ち受ける socket
+
+on_no_file : {asked : SystemRequest} → IsSetup asked
+    → (call : Exchange) → is_standard (record call { request = asked }) ≡ true
+on_no_file creates _ = refl
+on_no_file (reuses _) _ = refl
+on_no_file (binds _) _ = refl
+on_no_file (listens _) _ = refl
+
+may_set_up : {asked : SystemRequest} {old : List Exchange} → IsSetup asked
+    → (step : Step) → OwnStep (Appends asked old) step → Preserves (WithFiles Serving) step
+may_set_up {asked} {old} setup =
+    may_ask Serving asked old (on_no_file setup) tt
+      λ _ _ is kept. (kept, sets_up (subst IsSetup (sym is.0) setup))
+
+mod _ {𝓁} where
+  pub prepare-socket-answer-always : needs.prepare-socket-answer-always-goal {𝓁}
+  prepare-socket-answer-always _ = may_set_up creates
+
+  pub prepare-setsockopt_reuseaddr-always : needs.prepare-setsockopt_reuseaddr-always-goal {𝓁}
+  prepare-setsockopt_reuseaddr-always _ = may_set_up (reuses _)
+
+  pub prepare-bind-always : needs.prepare-bind-always-goal {𝓁}
+  prepare-bind-always _ = may_set_up (binds _)
+
+  pub prepare-listen-always : needs.prepare-listen-always-goal {𝓁}
+  prepare-listen-always _ = may_set_up (listens _)
+
+-- ---- keep
+
+pub keep-returns {𝓁} : needs.keep-returns-goal {𝓁}
+keep-returns known =
+    let outer = known.split_at_mut-_before in
+    let inner = known.split_at_mut-front in
+    let written = known.end-place ∙ outer.ensures.writes_back
+          ∙ (λ i. (known.end-_before ∙ outer.ensures.front) i ++ (known.end-after ∙ inner.ensures.writes_back) i)
+          ∙ ap (λ it. take known.args.size known.args.place.old ++ (it ++ inner.result.1.new)) (known.end-front ∙ known.copy_from_slice.ensures.value) in
+    placed known.args.size known.args.arrived.now known.args.place.old inner.result.1.new known.args.place.new
+      (omega only known.requires) known.ranges.place-last_length written
+
+-- ---- 接続から読む
+
+mod _ {𝓁} (ghost : Ghost {𝓁}) (means : Means ghost Serving) where
+  may_hear : (session : Session) (descriptor size : ℕ) (input : List ℕ)
+      → Hearing session.calls descriptor input → is_ready input ≡ false → length input < most
+      → MayDo ghost session (IsRead descriptor size)
+  may_hear session descriptor size input hearing unready short =
+      may_do ghost Serving means session (IsRead descriptor size)
+        λ call it now _ kept so_far.
+          (kept.1,
+            hears descriptor size it
+              (input, subst (λ calls. Hearing calls descriptor input) (sym so_far) hearing, unready, short))
+
+mod _ {𝓁} where
+  pub receive-loop-size-init : needs.receive-loop-size-init-goal {𝓁}
+  receive-loop-size-init generics known =
+      (omega, known.requires.room, refl, refl, refl, known.requires.made, known.requires.fresh)
+
+  pub receive-read-requires : needs.receive-read-requires-goal {𝓁}
+  unfolding native.List.replicate
+  receive-read-requires generics known =
+      let inv = known.loop-size.invariant in
+      let place = known.loop-size.place in
+      let size = known.loop-size.size in
+      let few : length (take size place) ≡ size =
+        length_take_is size place (omega only (inv.1, known.if-size-lt4096.is)) in
+      let unready : is_ready (take size place) ≡ false =
+        sym (ap is_ready known.split_at.ensures.front) ∙ sym known.is_ready.ensures.value
+        ∙ known.if-not-is_ready.is in
+      record {
+        not_empty = omega;
+        allowed =
+            may_hear generics.File-ghosts.allows known.requires.claim known.loop-size.connection.session
+              known.loop-size.connection.descriptor _ (take size place) inv.6 unready
+              (omega only (few, known.if-size-lt4096.is));
+      }
+
+  pub receive-loop-size-preserved : needs.receive-loop-size-preserved-goal {𝓁}
+  receive-loop-size-preserved generics known =
+      let inv = known.loop-size.invariant in
+      let place = known.loop-size.place in
+      let size = known.loop-size.size in
+      let chunk = known.borrow-read.new in
+      let (call, isread, made, starts, answer) = known.read.ensures.reads in
+      let count = known.in-Ok.field-0 in
+      let succeeded : call.result ≡ pos count = was_ok (λ it. it) call.result answer known.in-Ok.is in
+      let counted : count_of call ≡ count = λ i. count_of (record call { result = succeeded i }) in
+      let chunk_length : length chunk ≡ 512 = known.ranges-returned-chunk.chunk-length in
+      let at_most : count ≤ 512 =
+        omega only (isread.at_most, counted, known.read.ensures.same_length, chunk_length) in
+      let is_suc : count ≡ suc (count - 1) = omega only (known.if-count-eq0.is) in
+      let front = known.split_at-then-not-is_ready.ensures.front in
+      let arrived_is : known.split_at-then-not-is_ready.result.0.now ≡ bytes_read call =
+        front ∙ ap (λ n. take n chunk) (sym counted) ∙ starts in
+      let arrived_length : length known.split_at-then-not-is_ready.result.0.now ≡ count =
+        ap length front ∙ length_take_is count chunk (omega only (at_most, chunk_length)) in
+      let placed_is : take known.size.result known.borrow-keep.new ≡ take size place ++ bytes_read call =
+        ap (λ n. take n known.borrow-keep.new) (known.size.is ∙ ap (size +◌) (sym arrived_length))
+        ∙ known.keep.ensures.value.1 ∙ ap (take size place ++◌) arrived_is in
+      let base =
+        heard known.loop-size.connection.session.calls known.loop-size.connection.descriptor
+          (take size place) _ (count - 1) call inv.6 isread (succeeded ∙ ap pos is_suc) in
+      let moved = subst (λ file. Hearing file.session.calls file.descriptor (take size place ++ bytes_read call)) made.is base in
+      (omega only (known.size.is, known.if-size-lt4096.is, at_most),
+        known.borrow-keep.length ∙ inv.1,
+        ap (λ file. file.descriptor) (sym made.is) ∙ inv.2,
+        ap (λ file. file.session.run) (sym made.is) ∙ inv.3,
+        ap (λ file. file.session.id) (sym made.is) ∙ inv.4,
+        subst (λ file. HasMade file.session) made.is made.is_logged,
+        subst
+          (λ input. Hearing known.borrow-read-then-not-is_ready.new.session.calls
+            known.borrow-read-then-not-is_ready.new.descriptor input)
+          (sym placed_is) moved)
+
+-- ---- 接続に書く
+
+mod _ {𝓁} (ghost : Ghost {𝓁}) (means : Means ghost Serving) where
+  -- 書き込みの時点の log がどうであっても、応答は正しい。ほかの session が何をしていても
+  may_say : (session : Session) (descriptor : ℕ) (input sent bytes rest response : List ℕ)
+      → Saying input session.calls descriptor sent
+      → FromNowOn session.run (λ now. Responds now input response)
+      → sent ++ (bytes ++ rest) ≡ response
+      → MayDo ghost session (IsWrite descriptor bytes)
+  may_say session descriptor input sent bytes rest response saying responds joined =
+      may_do ghost Serving means session (IsWrite descriptor bytes)
+        λ call it now is_now kept so_far.
+          (kept.1,
+            says descriptor bytes it
+              (input, sent, response, rest,
+                subst (λ calls. Saying input calls descriptor sent) (sym so_far) saying,
+                responds now is_now, joined))
+
+mod _ {𝓁} where
+  pub send-write-requires : needs.send-write-requires-goal {𝓁}
+  send-write-requires generics known =
+      let inv = known.loop-start.invariant in
+      let response = known.args.response.now in
+      let start = known.loop-start.start in
+      let rest_is = known.split_at-rest.ensures.rest in
+      let short : start < length response = omega only (known.loop-start-test.is, known.len.ensures.value) in
+      record {
+        not_empty = omega only (ap length rest_is ∙ length-drop start response, short);
+        allowed =
+            may_say generics.File-ghosts.allows known.requires.claim known.loop-start.connection.session
+              known.loop-start.connection.descriptor inv.4 (take start response) _ [] response inv.5 inv.6
+              (ap (take start response ++◌) (append-nil _ ∙ rest_is) ∙ take-drop start response);
+      }
+
+  pub send-loop-start-preserved : needs.send-loop-start-preserved-goal {𝓁}
+  send-loop-start-preserved generics known =
+      let inv = known.loop-start.invariant in
+      let response = known.args.response.now in
+      let start = known.loop-start.start in
+      let rest = known.split_at-rest.result.1.now in
+      let rest_is = known.split_at-rest.ensures.rest in
+      let (call, iswrite, made, answer) = known.write.ensures.value in
+      let count = known.in-Ok.field-0 in
+      let succeeded : call.result ≡ pos count = was_ok (λ it. it) call.result answer known.in-Ok.is in
+      let counted : count_of call ≡ count = λ i. count_of (record call { result = succeeded i }) in
+      let at_most : count ≤ length rest = omega only (iswrite.at_most, counted) in
+      let sent_is : get_or call.request.sent 0 [] ≡ rest = ap (λ asked. get_or asked.sent 0 []) (sym iswrite.request) in
+      let written_is : bytes_written call ≡ take count (drop start response) =
+        λ i. take (counted i) ((sent_is ∙ rest_is) i) in
+      let taken : take start response ++ bytes_written call ≡ take known.start.result response =
+        ap (take start response ++◌) written_is ∙ sym (take_more start count response)
+        ∙ ap (λ n. take n response) (sym known.start.is) in
+      let base =
+        said known.loop-start.connection.session.calls known.loop-start.connection.descriptor
+          (take start response) rest call inv.5 iswrite in
+      let moved =
+        subst (λ file. Saying inv.4 file.session.calls file.descriptor (take start response ++ bytes_written call))
+          made.is base in
+      (omega only (known.start.is, at_most, ap length rest_is ∙ length-drop start response, inv.0),
+        refl,
+        ap (λ file. file.descriptor) (sym made.is) ∙ inv.2,
+        ap (λ file. file.session.run) (sym made.is) ∙ inv.3,
+        inv.4,
+        subst
+          (λ sent. Saying inv.4 known.borrow-write.new.session.calls known.borrow-write.new.descriptor sent)
+          taken moved,
+        subst (λ run. FromNowOn run (λ log. Responds log inv.4 response)) (ap (λ file. file.session.run) made.is) inv.6)
+
+-- ---- file を開いて読む
+
+may_begin {κ} : MayStart (ghost_for {κ} Serving)
+may_begin =
+    may_start (ghost_for Serving) Serving (means_it Serving) tt
+      λ _ _ descriptor _ kept _ is. (kept.1, closes descriptor (sym is))
+
+may_open {κ} : (run : Run) (old : List Exchange) (name : List ℕ) → WantedFromNowOn run name
+    → MayDo (ghost_for {κ} Serving) (next (progress run old)) (OpensFile name)
+may_open run old name wanted =
+    may_do (ghost_for Serving) Serving (means_it Serving) (next (progress run old)) (OpensFile name)
+      λ call it now is_now kept _. (kept.1, opens name it (wanted now is_now))
+
+may_load {κ} : (session : Session) (name : List ℕ) (descriptor size : ℕ) (contents : List ℕ)
+    → Loading name session.calls descriptor contents → length contents + size ≤ largest
+    → MayDo (ghost_for {κ} Serving) session (IsRead descriptor size)
+may_load session name descriptor size contents loading few =
+    may_do (ghost_for Serving) Serving (means_it Serving) session (IsRead descriptor size)
+      λ call it now _ kept so_far.
+        (kept.1,
+          loads descriptor size it
+            (name, contents, subst (λ calls. Loading name calls descriptor contents) (sym so_far) loading, few))
+
+mod _ {𝓁} where
+  pub fetch-open_with-file-requires : needs.fetch-open_with-file-requires-goal {𝓁}
+  fetch-open_with-file-requires known =
+      let name = known.args.name.now in
+      -- 組み立てた path は `public/<name>` で、終わりに 0 がある
+      let path : known.split_at.result.0.now ≡ path_of name =
+      known.split_at.ensures.front ∙ known.append-size-3.ensures.adds
+      ∙ ap (◌++ [ 0 ]) (known.append-size-2.ensures.adds ∙ ap (◌++ name) known.append-size.ensures.adds)
+      ∙ append_assoc (text "public/") name [ 0 ] in
+      record {
+        plain = (subst IsString (sym path) (a_string (path_of name) (is_a_path name known.requires.plain.0)), refl);
+        io = (may_begin,
+            subst (λ it. MayDo (ghost_for Serving) (next (progress known.this-call.ends known.io.old)) (IsOpenWith 0xa0900 0 it))
+              (sym path) (may_open known.this-call.ends known.io.old name known.requires.io));
+      }
+
+  pub fetch-open_with-file-always : needs.fetch-open_with-file-always-goal {𝓁}
+  fetch-open_with-file-always _ = within_claim (ghost_for Serving) Serving (means_it Serving)
+
+  pub fetch-returns-else-open_with : needs.fetch-returns-else-open_with-goal {𝓁}
+  fetch-returns-else-open_with known =
+      let name = known.args.name.now in
+      let ((call, isopen, made, found, _), _) = known.open_with-file.ensures.io in
+      let session = next (progress known.this-call.ends known.io.old) in
+      let (n, failed) = not_opened (after session call) call.result (found ∙ ap if_ok known.in-Err.is) in
+      let path : known.split_at.result.0.now ≡ path_of name =
+        known.split_at.ensures.front ∙ known.append-size-3.ensures.adds
+        ∙ built name _ _ known.append-size-2.ensures.adds known.append-size.ensures.adds in
+      record {
+        plain = record { room = ap length known.end-contents ∙ known.requires.plain.1 };
+        io =
+            fetched_from_now_on known.this-call.ends (after session call) name none [ call ] refl made refl
+              (no_file call n (subst (λ it. IsOpenWith 0xa0900 0 it call) path isopen) failed);
+      }
+
+  pub fetch-loop-count-init : needs.fetch-loop-count-init-goal {𝓁}
+  fetch-loop-count-init known =
+      let name = known.args.name.now in
+      let file = known.in-Ok.field-0 in
+      let ((call, isopen, made, found, _), _) = known.open_with-file.ensures.io in
+      let session = next (progress known.this-call.ends known.io.old) in
+      let (is_answer, is_session) = opened_ok (after session call) file call.result (found ∙ ap if_ok known.in-Ok.is) in
+      let path : known.split_at.result.0.now ≡ path_of name =
+        known.split_at.ensures.front ∙ known.append-size-3.ensures.adds
+        ∙ built name _ _ known.append-size-2.ensures.adds known.append-size.ensures.adds in
+      let loading = opened call file.descriptor (subst (λ it. IsOpenWith 0xa0900 0 it call) path isopen) is_answer in
+      (omega, ap (λ it. it.run) (sym is_session),
+        subst (λ it. Loading name it.calls file.descriptor []) is_session loading)
+
+  pub fetch-read-requires : needs.fetch-read-requires-goal {𝓁}
+  fetch-read-requires known =
+      let inv = known.loop-count.invariant in
+      let contents = known.loop-count.contents in
+      let count = known.loop-count.count in
+      let long : length contents ≡ largest = known.loop-count.contents-keeps_length ∙ known.requires.plain.1 in
+      let size_is : length known.split_at_mut-free.result.1.old ≡ largest - count =
+        ap length known.split_at_mut-free.ensures.rest ∙ length-drop count contents ∙ ap (◌- count) long in
+      let taken : length (take count contents) ≡ count =
+        length_take_is count contents (omega only (long, known.loop-count-test.is)) in
+      record {
+        not_empty = omega only (size_is, known.loop-count-test.is);
+        allowed =
+            may_load known.loop-count.file.session known.args.name.now known.loop-count.file.descriptor _
+              (take count contents) inv.2 (omega only (taken, size_is, inv.0));
+      }
+
+  pub fetch-loop-count-preserved : needs.fetch-loop-count-preserved-goal {𝓁}
+  fetch-loop-count-preserved known =
+      let inv = known.loop-count.invariant in
+      let name = known.args.name.now in
+      let contents = known.loop-count.contents in
+      let count = known.loop-count.count in
+      let fresh = known.borrow-read.new in
+      let long : length contents ≡ largest = known.loop-count.contents-keeps_length ∙ known.requires.plain.1 in
+      let size_is : length known.split_at_mut-free.result.1.old ≡ largest - count =
+        ap length known.split_at_mut-free.ensures.rest ∙ length-drop count contents ∙ ap (◌- count) long in
+      let taken : length (take count contents) ≡ count =
+        length_take_is count contents (omega only (long, known.loop-count-test.is)) in
+      let (call, isread, made, starts, answer) = known.read.ensures.reads in
+      let more = known.in-Ok-read.field-0 in
+      let succeeded : call.result ≡ pos more = was_ok (λ it. it) call.result answer known.in-Ok-read.is in
+      let counted : count_of call ≡ more = λ i. count_of (record call { result = succeeded i }) in
+      let is_suc : more ≡ suc (more - 1) = omega only (known.in_default.is.0) in
+      let at_most : more ≤ largest - count = omega only (isread.at_most, counted, size_is) in
+      let front_is : known.split_at_mut-free.result.0.new ≡ take count contents =
+        known.end-value-field-0 ∙ known.split_at_mut-free.ensures.front in
+      let new_is : known.borrow-split_at_mut.new ≡ take count contents ++ fresh =
+        known.split_at_mut-free.ensures.writes_back ∙ (λ i. front_is i ++ known.end-free i) in
+      let read_is : take more fresh ≡ bytes_read call = ap (λ n. take n fresh) (sym counted) ∙ starts in
+      let placed_is : take known.count.result known.borrow-split_at_mut.new ≡ take count contents ++ bytes_read call =
+        ap (λ n. take n known.borrow-split_at_mut.new) (known.count.is ∙ ap (◌+ more) (sym taken))
+        ∙ ap (take (length (take count contents) + more)) new_is
+        ∙ take_after (take count contents) fresh more ∙ ap (take count contents ++◌) read_is in
+      let base =
+        loaded known.loop-count.file.session.calls known.loop-count.file.descriptor (take count contents) _
+          (more - 1) call inv.2 isread (succeeded ∙ ap pos is_suc) (omega only (taken, size_is, inv.0)) in
+      let moved =
+        subst (λ file. Loading name file.session.calls file.descriptor (take count contents ++ bytes_read call))
+          made.is base in
+      (omega only (known.count.is, at_most, known.loop-count-test.is),
+        ap (λ file. file.session.run) (sym made.is) ∙ inv.1,
+        subst (λ it. Loading name known.borrow-read-2.new.session.calls known.borrow-read-2.new.descriptor it)
+          (sym placed_is) moved)
+
+  pub fetch-returns-in-Err : needs.fetch-returns-in-Err-goal {𝓁}
+  fetch-returns-in-Err known =
+      let inv = known.loop-count.invariant in
+      let name = known.args.name.now in
+      let contents = known.loop-count.contents in
+      let count = known.loop-count.count in
+      let old = known.loop-count.file in
+      let (call, isread, made, _, answer) = known.read.ensures.reads in
+      let (n, failed) = was_error (λ it. it) call.result answer known.in-Err-read.is in
+      let (close, isclose, over, _) = known.close.ensures.value in
+      let session_is : known.borrow-read-2.new.session ≡ after old.session call = ap (λ file. file.session) (sym made.is) in
+      let same_descriptor : known.borrow-read-2.new.descriptor ≡ old.descriptor = ap (λ file. file.descriptor) (sym made.is) in
+      let fetched =
+        Fetched.failed old.session.calls old.descriptor (take count contents) _ n call close inv.2 isread failed
+          (subst (λ d. IsClose d close) same_descriptor isclose) in
+      record {
+        plain = record {
+          room =
+              ap length known.end-contents ∙ known.borrow-split_at_mut.length ∙ known.loop-count.contents-keeps_length
+              ∙ known.requires.plain.1;
+        };
+        io =
+            fetched_from_now_on known.this-call.ends (after known.borrow-read-2.new.session close) name none
+              (old.session.calls ++ [ call, close ])
+              (ap (λ it. it.run) session_is ∙ inv.1) over.0
+              (ap (λ it. it.calls ++ [ close ]) session_is ∙ append_assoc old.session.calls [ call ] [ close ])
+              fetched;
+      }
+
+  pub fetch-returns : needs.fetch-returns-goal {𝓁}
+  fetch-returns known =
+      let inv = known.loop-count.invariant in
+      let name = known.args.name.now in
+      let contents = known.loop-count.contents in
+      let count = known.loop-count.count in
+      let old = known.loop-count.file in
+      let long : length contents ≡ largest = known.loop-count.contents-keeps_length ∙ known.requires.plain.1 in
+      let (close, isclose, over, _) = known.close-2.ensures.value in
+      let final = after known.after-loop-count.file.session close in
+      let plain : length known.args.contents.new ≡ largest =
+        ap length known.end-contents ∙ known.after-loop-count.contents-keeps_length ∙ long in
+      elim known.after-loop-count.branch [
+        | inl way ↦
+            let (call, isread, made, _, answer) = way.read.ensures.reads in
+            let succeeded : call.result ≡ pos 0 =
+              was_ok (λ it. it) call.result answer way.in-Ok-read.is ∙ ap pos way.in_0.is in
+            let file_is : known.after-loop-count.file ≡ record old { session = after old.session call } =
+              way.file-is ∙ sym made.is in
+            let session_is : known.after-loop-count.file.session ≡ after old.session call =
+              ap (λ file. file.session) file_is in
+            let taken : length (take count contents) ≡ count =
+              length_take_is count contents (omega only (long, way.loop-count-test.is)) in
+            let front_is : way.split_at_mut-free.result.0.new ≡ take count contents =
+              way.end-value-field-0 ∙ way.split_at_mut-free.ensures.front in
+            let kept : take count known.args.contents.new ≡ take count contents =
+              ap (take count) (known.end-contents ∙ way.contents-is ∙ way.split_at_mut-free.ensures.writes_back
+                ∙ ap (◌++ way.split_at_mut-free.result.1.new) front_is)
+              ∙ take_front_is count (take count contents) way.split_at_mut-free.result.1.new taken in
+            let fetched =
+              whole old.session.calls old.descriptor (take count contents) _ call close inv.2 isread succeeded
+                (subst (λ d. IsClose d close) (ap (λ file. file.descriptor) file_is) isclose) in
+            record {
+              plain = record { room = plain };
+              io =
+                  subst (λ it. FetchedFromNowOn known.this-call.ends name (some it)) (sym kept)
+                    (fetched_from_now_on known.this-call.ends final name (some (take count contents))
+                      (old.session.calls ++ [ call, close ])
+                      (ap (λ it. it.run) session_is ∙ inv.1) over.0
+                      (ap (λ it. it.calls ++ [ close ]) session_is ∙ append_assoc old.session.calls [ call ] [ close ])
+                      fetched);
+            }
+        | inr way ↦
+            let file_is : known.after-loop-count.file ≡ old = way.file-is in
+            let full_length : length (take count contents) ≡ largest =
+              length_take_is count contents (omega only (long, inv.0)) ∙ omega only (inv.0, way.loop-count-test.is) in
+            let kept : take count known.args.contents.new ≡ take count contents =
+              ap (take count) (known.end-contents ∙ way.contents-is) in
+            let fetched =
+              full old.session.calls old.descriptor (take count contents) close inv.2 full_length
+                (subst (λ d. IsClose d close) (ap (λ file. file.descriptor) file_is) isclose) in
+            record {
+              plain = record { room = plain };
+              io =
+                  subst (λ it. FetchedFromNowOn known.this-call.ends name (some it)) (sym kept)
+                    (fetched_from_now_on known.this-call.ends final name (some (take count contents))
+                      (old.session.calls ++ [ close ])
+                      (ap (λ it. it.session.run) file_is ∙ inv.1) over.0
+                      (ap (λ it. it.session.calls ++ [ close ]) file_is)
+                      fetched);
+            }
+      ]
+
+-- ---- 接続 1 本と、待ち受け
+
+mod _ {𝓁} where
+  pub converse-fetch-found-requires : needs.converse-fetch-found-requires-goal {𝓁}
+  converse-fetch-found-requires generics known =
+      let size = known.in-Some.field-0 in
+      let place = known.borrow-receive-2.new in
+      let connection = known.borrow-receive.new in
+      let (_, same_run, _, made) = known.receive-size.ensures.same in
+      let (_, hearing, is_ready_input) = subst (λ it. Came it connection place) known.in-Some.is known.receive-size.ensures.came in
+      let name = known.in-Some-wanted.field-0.0.now in
+      let with_body = known.in-Some-wanted.field-0.1 in
+      let request = known.split_at-request.ensures.front in
+      let asked : wanted (take size place) ≡ some (name, with_body) =
+        ap wanted (sym request) ∙ sym known.wanted.ensures.value
+        ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) known.in-Some-wanted.is in
+      record {
+        plain = (is_allowed (take size place) name with_body asked, known.deref_mut-contents.range-length);
+        io = λ now is_now.
+            let (later, joined) =
+              made now (subst (λ run. MayBe run now) (sym (same_run ∙ known.requires.io.1.0)) is_now) in
+            (connection.session.id, connection.descriptor, connection.session.calls, later, take size place,
+              with_body, joined, hearing, is_ready_input, asked);
+      }
+
+  pub converse-send-requires-clause-answers : needs.converse-send-requires-clause-answers-goal {𝓁}
+  converse-send-requires-clause-answers generics known =
+      let size = known.in-Some.field-0 in
+      let place = known.borrow-receive-2.new in
+      let connection = known.borrow-receive.new in
+      let (_, same_run, _, _) = known.receive-size.ensures.same in
+      let (_, hearing, is_ready_input) = subst (λ it. Came it connection place) known.in-Some.is known.receive-size.ensures.came in
+      let request = known.split_at-request.ensures.front in
+      let input = take size place in
+      let to_this_call : (now : Log) → MayBe connection.session.run now → MayBe known.this-call.ends now =
+        λ now is_now. subst (λ run. MayBe run now) (same_run ∙ known.requires.io.1.0) is_now in
+      (input, ready connection.session.calls connection.descriptor hearing is_ready_input,
+        elim known.match-wanted.branch [
+          | inl way ↦
+              let name = way.in-Some-wanted.field-0.0.now in
+              let with_body = way.in-Some-wanted.field-0.1 in
+              let asked : wanted input ≡ some (name, with_body) =
+                ap wanted (sym request) ∙ sym known.wanted.ensures.value
+                ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) way.in-Some-wanted.is in
+              let contents_is : way.deref-contents.result.now ≡ way.deref_mut-contents.result.new =
+                way.deref-contents.ensures.value ∙ way.deref_mut-contents.ensures.unnamed-2 in
+              let response_is :
+                  known.match-wanted.response.now
+                  ≡ file_response false input name with_body
+                      (found_in way.fetch-found.result way.deref_mut-contents.result.new) =
+                ap (λ it. it.now) way.response-is ∙ way.file_response-response.ensures.value
+                ∙ (λ i. file_response false (request i) name with_body (found_in way.fetch-found.result (contents_is i))) in
+              λ now is_now.
+                let (file, fetched) = way.fetch-found.ensures.io now (to_this_call now is_now) in
+                subst (λ it. Responds now input it) (sym response_is)
+                  (from_file name with_body file _ asked fetched)
+          | inr way ↦
+              let none_wanted : wanted input ≡ none =
+                ap wanted (sym request) ∙ sym known.wanted.ensures.value
+                ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) way.in-None-wanted.is in
+              let response_is : known.match-wanted.response.now ≡ respond false input =
+                ap (λ it. it.now) way.response-is ∙ way.respond-response.ensures.value ∙ ap (respond false) request in
+              λ now _. subst (λ it. Responds now input it) (sym response_is) (fixed none_wanted)
+        ])
+
+  pub main-accept-requires : needs.main-accept-requires-goal {𝓁}
+  main-accept-requires known = record {
+    plain = tt;
+    io = (may_begin,
+        may_do (ghost_for Serving) Serving (means_it Serving)
+          (next (progress known.this-call.ends known.loop-connection.io)) _
+          λ call it now _ kept _. (kept.1, accepts _ it));
+  }
+
+  pub main-accept-always : needs.main-accept-always-goal {𝓁}
+  main-accept-always _ = within_claim (ghost_for Serving) Serving (means_it Serving)
+
+  pub main-converse-requires : needs.main-converse-requires-goal {𝓁}
+  main-converse-requires known =
+      let file = known.in-Ok.field-0 in
+      let ((call, isaccept, made, found, _), _) = known.accept.ensures.io in
+      let session = next (progress known.this-call.ends known.loop-connection.io) in
+      let (is_answer, is_session) = opened_ok (after session call) file call.result (found ∙ ap if_ok known.in-Ok.is) in
+      record {
+        plain = record {
+          fresh =
+              subst (λ it. Hearing it.calls file.descriptor []) is_session
+                (accepted call _ file.descriptor isaccept is_answer);
+        };
+        io = (means_it Serving, (ap (λ it. it.run) (sym is_session), subst HasMade is_session made));
+      }

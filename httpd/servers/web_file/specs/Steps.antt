@@ -1,0 +1,50 @@
+-- 内部の関数の約束。読まなくてよい
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.web_file.specs.Rules use FetchedIn, Hearing, IsReady, Responds, Saying, Wants, most
+from Rattle.std.specs.System.Fs.Clauses use OpenFile
+from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
+from RattleDescriptions.Io.Sessions use Log
+from native.List use length, take
+from std.List use List, [], ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- 受け取ったものを置く場所の大きさ。4095 bytes 届いたあとに、もう 1 回読める
+abbrev pub room : ℕ
+room = most + 512
+
+-- `size` bytes のあとに `arrived` を置いた
+abbrev pub Keeps : (size : ℕ) (arrived before after : List ℕ) → Type 0
+Keeps size arrived before after =
+    (length after ≡ length before) × (take (size + length arrived) after ≡ take size before ++ arrived)
+
+-- 同じ file のままで、ここまでの履歴は記録に残っている
+abbrev pub IsSame : (before after : OpenFile) → Type 0
+IsSame before after =
+    (after.descriptor ≡ before.descriptor) × (after.session.run ≡ before.session.run)
+    × (after.session.id ≡ before.session.id) × HasMade after.session
+
+-- 受信の結果。`some` なら、`place` の先頭の `size` bytes がそろったリクエストで、ほかには何も読んでいない
+abbrev pub Came : Option ℕ → (connection : OpenFile) (place : List ℕ) → Type 0
+Came (some size) connection place =
+    (size ≤ room) × Hearing connection.session.calls connection.descriptor (take size place) × IsReady (take size place)
+Came none _ _ = Unit {0}
+
+-- このあとのどの時点でも
+abbrev pub FromNowOn : Run → (Fact : Log → Type 0) → Type 0
+FromNowOn run Fact = (now : Log) → MayBe run now → Fact now
+
+abbrev pub WantedFromNowOn : Run → (name : List ℕ) → Type 0
+WantedFromNowOn run name = FromNowOn run λ now. Wants now name
+
+abbrev pub FetchedFromNowOn : Run → (name : List ℕ) (found : Option (List ℕ)) → Type 0
+FetchedFromNowOn run name found = FromNowOn run λ now. (file : ℕ) × FetchedIn now file name found
+
+abbrev pub HasRun : Run → Session → Type 0
+HasRun run session = (session.run ≡ run) × HasMade session
+
+-- いま `response` を送り始めてよい
+abbrev pub Answers : (connection : OpenFile) (response : List ℕ) → Type 0
+Answers connection response =
+    (input : List ℕ) × Saying input connection.session.calls connection.descriptor []
+    × FromNowOn connection.session.run λ now. Responds now input response

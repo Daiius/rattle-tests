@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.web_file.crate.given use converse-given, fetch-given, main-given, receive-given, send-given
+from Rattle.web_file.specs use Hearing, room
+from Rattle.web_file.specs.Rules use Loading, Responds, Saying, Serving
+from Rattle.files.specs use largest
+from Rattle.std.specs.Lemmas.Fs use ghost_for
+from Rattle.web_file.specs.Steps use FromNowOn
+from std.List use List
+from RattleDescriptions.Io.Known use HasMade
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.List use length, take
+from std.Path use ◌≡◌
+
+abbrev pub receive {𝓁} : (generics : _) → receive-given {𝓁, _} generics
+receive _ = record {
+  loop-size = λ now.
+      (now.size ≤ room) × (length now.place.old ≡ room)
+      × (now.connection.old.descriptor ≡ now.args.connection.old.descriptor)
+      × (now.connection.old.session.run ≡ now.args.connection.old.session.run)
+      × (now.connection.old.session.id ≡ now.args.connection.old.session.id)
+      × HasMade now.connection.old.session
+      × Hearing now.connection.old.session.calls now.connection.old.descriptor (take now.size now.place.old);
+}
+
+abbrev pub send {𝓁} : (generics : _) → send-given {𝓁, _} generics
+send _ = record {
+  loop-start = λ now.
+      (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
+      × (now.connection.old.descriptor ≡ now.args.connection.old.descriptor)
+      × (now.connection.old.session.run ≡ now.args.connection.old.session.run)
+      × (input : List ℕ) × Saying input now.connection.old.session.calls now.connection.old.descriptor (take now.start now.response.now)
+      × FromNowOn now.connection.old.session.run (λ log. Responds log input now.response.now);
+}
+
+abbrev pub fetch {𝓁} : fetch-given {𝓁, _}
+fetch = record {
+  File-ghosts = record { allows = ghost_for Serving };
+  loop-count = λ now.
+      (now.count ≤ largest) × (now.file.session.run ≡ now.this-call.ends)
+      × Loading now.args.name.now now.file.session.calls now.file.descriptor (take now.count now.contents.old);
+}
+
+abbrev pub converse {𝓁} : (generics : _) → converse-given {𝓁} generics
+converse _ = record {}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  File-ghosts = record { allows = ghost_for Serving };
+  loop-connection = λ _. Unit {0};
+}

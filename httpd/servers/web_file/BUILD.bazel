@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "web_file",
+    deps = [
+        "//httpd/parts/answers",
+        "//httpd/parts/files",
+        "//httpd/parts/request",
+        "@rattle//library/std",
+    ],
+)

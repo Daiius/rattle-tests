@@ -1,0 +1,38 @@
+-- file を開いた結果と、session の履歴の読み方。
+from Prim.Native.Nat use ℕ
+from Rattle.files.specs use path_of, text
+from Rattle.web_file.specs.Rules use Fetched
+from Rattle.web_file.specs.Steps use FetchedFromNowOn
+from RattleDenotation.Platform use Exchange
+from Rattle.std.specs.System.Fs.Clauses use OpenFile, file_for
+from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.Option use Option, none, some
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- 開けたなら、answer はその descriptor で、session は開いた call までの履歴
+pub opened_ok : (session : Session) (file : OpenFile) (answer : ℤ) → file_for session answer ≡ some file
+    → (answer ≡ pos file.descriptor) × (session ≡ file.session)
+opened_ok session file (pos d) is =
+    let same : record { descriptor = d; session = session } ≡ file =
+      ap (λ (it : Option OpenFile). elim it [ some x ↦ x | none ↦ file ]) is in
+    (ap (λ (it : OpenFile). pos it.descriptor) same, ap (λ (it : OpenFile). it.session) same)
+opened_ok _ _ (negsuc _) is = absurd (cc only is)
+
+pub not_opened : (session : Session) (answer : ℤ) → file_for session answer ≡ none → (n : ℕ) × (answer ≡ negsuc n)
+not_opened _ (pos _) is = absurd (cc only is)
+not_opened _ (negsuc n) _ = (n, refl)
+
+-- `public/` + 名前 + 0 と組み立てた path
+pub built : (name front middle : List ℕ) → middle ≡ front ++ name → front ≡ text "public/" → middle ++ [ 0 ] ≡ path_of name
+built name front middle is_middle is_front =
+    ap (◌++ [ 0 ]) (is_middle ∙ ap (◌++ name) is_front) ∙ append_assoc (text "public/") name [ 0 ]
+
+-- 閉じたあとのどの時点でも、この session の履歴は `name` を読み終えて閉じたところから始まる
+pub fetched_from_now_on : (run : Run) (session : Session) (name : List ℕ) (found : Option (List ℕ))
+    (calls : List Exchange) → session.run ≡ run → HasMade session → session.calls ≡ calls
+    → Fetched name calls found → FetchedFromNowOn run name found
+fetched_from_now_on run session name found calls same made same_calls fetched now is_now =
+    let (later, joined) = made now (subst (λ it. MayBe it now) (sym same) is_now) in
+    (session.id, (session.calls, later, joined, subst (λ it. Fetched name it found) (sym same_calls) fetched))

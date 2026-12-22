@@ -1,0 +1,167 @@
+//! 127.0.0.1:18085 で待ち受け、HTTP のリクエストに、決まったページか `public/` の中の file を返す server。
+//!
+//! 接続も file も std の `File` で、`read`・`write` を直接呼ぶ。接続は 1 本ずつ順に処理し、どの応答のあとも閉じる。
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![targets("x86_64-linux")]
+
+use answers::{file_response, is_ready, respond, wanted};
+use files::{LARGEST, PAGE, append};
+use std::fs::File;
+use std::fs::logged::{Logged, accept, open_with};
+use std::os::linux;
+
+/// リクエストの大きさの上限
+const MOST: usize = 4096;
+/// 1 回の read で受け取る大きさ
+const CHUNK: usize = 512;
+/// 受け取ったものを置く場所の大きさ
+const ROOM: usize = MOST + CHUNK;
+/// SOCK_CLOEXEC
+const ACCEPT_FLAGS: u32 = 0x80000;
+/// O_RDONLY + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC
+const OPEN_FLAGS: u32 = 0xa0900;
+/// AF_INET、ポート 18085、127.0.0.1
+const ADDRESS: [u8; 16] = [2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// 待ち受ける socket。失敗したら `None` で、作りかけのものは process の終わりまで残す。
+fn prepare() -> Option<u32>
+    always io { specs.Kept specs.Serving io.log }
+{
+    let answer = linux::socket(2, 0x80001, 0);
+    if answer < 0 {
+        return None;
+    }
+    let listener = answer as u32;
+    if linux::setsockopt_reuseaddr(listener, 1, 2, Some(&[1, 0, 0, 0]), 4) < 0 {
+        return None;
+    }
+    if linux::bind(listener, Some(&ADDRESS), 16) < 0 {
+        return None;
+    }
+    if linux::listen(listener, 128) < 0 {
+        return None;
+    }
+    Some(listener)
+}
+
+/// `place` の `size` bytes 目からに、`arrived` を置く。
+fn keep(place: &mut [u8], size: usize, arrived: &[u8])
+    requires { size + length arrived.now ≤ length place.old }
+    ensures { specs.Keeps size arrived.now place.old place.new }
+{
+    let (_before, after) = place.split_at_mut(size);
+    let (front, _rest) = after.split_at_mut(arrived.len());
+    front.copy_from_slice(arrived);
+}
+
+/// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさを返す。
+/// そろう前に相手が閉じたか、読めなくなったら `None`。
+fn receive(connection: &mut File, place: &mut [u8]) -> Option<usize>
+    requires claim { specs.IsClaim File-ghosts.allows }
+    requires fresh { specs.Hearing connection.old.session.calls connection.old.descriptor [] }
+    requires made { specs.HasMade connection.old.session }
+    requires room { length place.old ≡ specs.room }
+    ensures same { specs.IsSame connection.old connection.new }
+    ensures room { length place.new ≡ specs.room }
+    ensures came { specs.Came result connection.new place.new }
+{
+    let mut size = 0;
+    while size < MOST && !is_ready(place.split_at(size).0) {
+        let mut chunk = [0; CHUNK];
+        let count = match connection.read(&mut chunk) {
+            Ok(count) => count,
+            Err(_) => return None,
+        };
+        if count == 0 {
+            return None;
+        }
+        keep(place, size, chunk.split_at(count).0);
+        size += count;
+    }
+    Some(size)
+}
+
+/// `public/` の中の file を開き、読み、閉じる。開けないか、読めなければ `None`。
+fn fetch(name: &[u8], contents: &mut [u8]) -> Option<usize>
+    requires { (specs.is_file_name name.now ≡ true) × (length contents.old ≡ specs.largest) }
+    requires io { specs.WantedFromNowOn this-call.ends name.now }
+    always io { specs.Kept specs.Serving io.log }
+    ensures room { length contents.new ≡ specs.largest }
+    ensures io { specs.FetchedFromNowOn this-call.ends name.now (specs.found_in result contents.new) }
+{
+    let mut path = [0; 128];
+    let size = append(&mut path, 0, b"public/");
+    let size = append(&mut path, size, name);
+    let size = append(&mut path, size, &[0]);
+    let Ok(mut file) = open_with(path.split_at(size).0, OPEN_FLAGS, 0) else {
+        return None;
+    };
+    let mut count = 0;
+    while count < LARGEST {
+        let (_, free) = contents.split_at_mut(count);
+        match file.read(free) {
+            Ok(0) => break,
+            Ok(more) => count += more,
+            Err(_) => {
+                let _ = file.close();
+                return None;
+            }
+        }
+    }
+    let _ = file.close();
+    Some(count)
+}
+
+/// 応答を最後まで送る。途中で進めなくなったらやめる。
+fn send(connection: &mut File, response: &[u8])
+    requires claim { specs.IsClaim File-ghosts.allows }
+    requires answers { specs.Answers connection.old response.now }
+{
+    let mut start = 0;
+    while start < response.len() {
+        let (_, rest) = response.split_at(start);
+        match connection.write(rest) {
+            Ok(0) => return,
+            Ok(count) => start += count,
+            Err(_) => return,
+        }
+    }
+}
+
+/// 接続 1 本に応答する。`connection` の drop が、接続を閉じる。
+fn converse(mut connection: File)
+    requires fresh { specs.Hearing connection.session.calls connection.descriptor [] }
+    requires io { specs.IsClaim File-ghosts.allows × specs.HasRun this-call.ends connection.session }
+    always io { specs.Kept specs.Serving io.log }
+{
+    let mut input = [0; ROOM];
+    let Some(size) = receive(&mut connection, &mut input) else {
+        return;
+    };
+    let request = input.split_at(size).0;
+    let mut place = [0; 101];
+    let mut contents = Box::new([0; LARGEST]);
+    let mut page = Box::new([0; PAGE]);
+    let response = match wanted(request, &mut place) {
+        Some((name, with_body)) => {
+            let found = fetch(name, &mut *contents);
+            file_response(false, &mut *page, request, name, &*contents, found, with_body)
+        }
+        None => respond(false, request),
+    };
+    send(&mut connection, response);
+}
+
+fn main() -> u8
+    always io { specs.Kept specs.Serving io.log }
+{
+    let Some(listener) = prepare() else {
+        return 1;
+    };
+    loop {
+        if let Ok(connection) = accept(listener, ACCEPT_FLAGS) {
+            converse(connection);
+        }
+    }
+}

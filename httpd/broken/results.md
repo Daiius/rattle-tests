@@ -1286,6 +1286,103 @@ error: `is_value` has goals that its tactic doesn't prove
 goal loop-byte-preserved, line 147 : is_value.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterator
 ```
 
+## web_file_answers_early
+
+source: `4fce957c6ab84a87`、Rattle: `ce255415e`
+
+```
+error: record `needs.receive-known-6` has no field `if-size-lt4096`
+error: record `needs.receive-known-15` has no field `if-size-lt4096`
+error: `receive` has goals that its tactic doesn't prove
+goal returns-clause-came, line 85 : ⟦specs.Came result connection.new place.new⟧ where connection = args.connection, place = args.place, result = option-Option-
+```
+
+## web_file_any_address
+
+source: `7400001d3dc40e33`、Rattle: `ce255415e`
+
+```
+error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always-as-written {𝓁} record {} before.before.setsockopt_reuseaddr.io now (before.before.a
+```
+
+## web_file_claims_keep_alive
+
+source: `6904c5176688a420`、Rattle: `ce255415e`
+
+```
+error: as printed, the two types first differ where one has `true` (expected), right after `respond`, and the other has `false` (found)
+```
+
+## web_file_cuts_large_file
+
+source: `bd0e53124a7b27b4`、Rattle: `ce255415e`
+
+```
+error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
+```
+
+## web_file_follows_symlinks
+
+source: `548c795508ed4c44`、Rattle: `ce255415e`
+
+```
+error: as printed, the two types first differ where one has `(fetch {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} 
+error: as printed, the two types differ only where one has `657664` (expected), right after `IsOpenWith`, and the other has `526592` (found)
+```
+
+## web_file_head_with_body
+
+source: `64e7ca1d90a09385`、Rattle: `ce255415e`
+
+```
+error: computed as far as they go, the two values differ only where one has `way.in-Some-wanted.field-0.1` (found) and the other has `true` (required)
+```
+
+## web_file_opens_unasked
+
+source: `311e5310afbdf7dd`、Rattle: `ce255415e`
+
+```
+error: expected type `true ≡ true`, but this has type `is_file_name known.in-Some-wanted.field-0.0.now ≡ true`
+error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
+error: as printed, the two types first differ where one has `way.in-Some-wanted.field-0.0.now` (expected), right after `… now) (known.receive-size.ensures.same.
+```
+
+## web_file_reads_after_ready
+
+source: `d3a300546aa6d36f`、Rattle: `ce255415e`
+
+```
+error: expected type `is_ready (take known.loop-size.size known.loop-size.place) ≡ false`, but this has type `is_ready (take 0 known.loop-size.place) ≡ false`
+```
+
+## web_file_sends_from_start
+
+source: `fefdf9faa49c914b`、Rattle: `ce255415e`
+
+```
+error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
+error: as printed, the two types differ only where one has `drop 0 known.args.response.now ≡ ?3 this_target generics known` (expected), right after `take known.
+error: computed as far as they go, the two values differ only where one has `known.args.response.now` (found) and the other has `(drop known.loop-start.start kn
+```
+
+## web_file_trusts_failed_read
+
+source: `c19b4df411ef3b5f`、Rattle: `ce255415e`
+
+```
+error: as printed, the two types first differ where one has `(at_return {𝓁} known.this-call).ends` (expected), right after `FetchedFromNowOn`, and the other has
+```
+
+## web_file_writable
+
+source: `1e96b1492dc60424`、Rattle: `ce255415e`
+
+```
+error: as printed, the two types first differ where one has `(fetch {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} 
+error: as printed, the two types differ only where one has `657664` (expected), right after `IsOpenWith`, and the other has `657666` (found)
+```
+
 ## wrong_length
 
 source: `19c0dc8ed254c3cc`、Rattle: `3237c1496`
