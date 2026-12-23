@@ -9,7 +9,7 @@ use Rattle.web_file.crate.needs as needs
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.answers.specs use file_response, is_ready, respond, wanted
 from Rattle.files.specs use found_in
-from RattleGenerated.Prelude use None, Some
+from RattleGenerated.Prelude use Err, None, Ok, Some
 from Rattle.web_file.crate.proofs.Pieces use length_take_is, placed, take_after, take_front_is, take_more
 from Rattle.web_file.crate.proofs.Files use built, fetched_from_now_on, not_opened, opened_ok
 from Rattle.web_file.specs.Rules use
@@ -96,9 +96,12 @@ mod _ {𝓁} where
   receive-loop-size-init generics known =
       (omega, known.requires.room, refl, refl, refl, known.requires.made, known.requires.fresh)
 
-  pub receive-read-requires : needs.receive-read-requires-goal {𝓁}
+  pub receive-read-requires-clause-not_empty : needs.receive-read-requires-clause-not_empty-goal {𝓁}
   unfolding native.List.replicate
-  receive-read-requires generics known =
+  receive-read-requires-clause-not_empty generics known = omega
+
+  pub receive-read-requires-clause-allowed : needs.receive-read-requires-clause-allowed-goal {𝓁}
+  receive-read-requires-clause-allowed generics known =
       let inv = known.loop-size.invariant in
       let place = known.loop-size.place in
       let size = known.loop-size.size in
@@ -107,13 +110,9 @@ mod _ {𝓁} where
       let unready : is_ready (take size place) ≡ false =
         sym (ap is_ready known.split_at.ensures.front) ∙ sym known.is_ready.ensures.value
         ∙ known.if-not-is_ready.is in
-      record {
-        not_empty = omega;
-        allowed =
-            may_hear generics.File-ghosts.allows known.requires.claim known.loop-size.connection.session
-              known.loop-size.connection.descriptor _ (take size place) inv.6 unready
-              (omega only (few, known.if-size-lt4096.is));
-      }
+      may_hear generics.File-ghosts.allows known.requires.claim known.loop-size.connection.file.session
+        known.loop-size.connection.file.descriptor _ (take size place) inv.6 unready
+        (omega only (few, known.if-size-lt4096.is))
 
   pub receive-loop-size-preserved : needs.receive-loop-size-preserved-goal {𝓁}
   receive-loop-size-preserved generics known =
@@ -138,7 +137,7 @@ mod _ {𝓁} where
         ap (λ n. take n known.borrow-keep.new) (known.size.is ∙ ap (size +◌) (sym arrived_length))
         ∙ known.keep.ensures.value.1 ∙ ap (take size place ++◌) arrived_is in
       let base =
-        heard known.loop-size.connection.session.calls known.loop-size.connection.descriptor
+        heard known.loop-size.connection.file.session.calls known.loop-size.connection.file.descriptor
           (take size place) _ (count - 1) call inv.6 isread (succeeded ∙ ap pos is_suc) in
       let moved = subst (λ file. Hearing file.session.calls file.descriptor (take size place ++ bytes_read call)) made.is base in
       (omega only (known.size.is, known.if-size-lt4096.is, at_most),
@@ -148,8 +147,8 @@ mod _ {𝓁} where
         ap (λ file. file.session.id) (sym made.is) ∙ inv.4,
         subst (λ file. HasMade file.session) made.is made.is_logged,
         subst
-          (λ input. Hearing known.borrow-read-then-not-is_ready.new.session.calls
-            known.borrow-read-then-not-is_ready.new.descriptor input)
+          (λ input. Hearing known.borrow-read-then-not-is_ready.new.file.session.calls
+            known.borrow-read-then-not-is_ready.new.file.descriptor input)
           (sym placed_is) moved)
 
 -- ---- 接続に書く
@@ -171,20 +170,21 @@ mod _ {𝓁} (ghost : Ghost {𝓁}) (means : Means ghost Serving) where
                 responds now is_now, joined))
 
 mod _ {𝓁} where
-  pub send-write-requires : needs.send-write-requires-goal {𝓁}
-  send-write-requires generics known =
+  pub send-write-requires-clause-not_empty : needs.send-write-requires-clause-not_empty-goal {𝓁}
+  send-write-requires-clause-not_empty generics known =
+      let response = known.args.response.now in
+      let start = known.loop-start.start in
+      let short : start < length response = omega only (known.loop-start-test.is, known.len.ensures.value) in
+      omega only (ap length known.split_at-rest.ensures.rest ∙ length-drop start response, short)
+
+  pub send-write-requires-clause-allowed : needs.send-write-requires-clause-allowed-goal {𝓁}
+  send-write-requires-clause-allowed generics known =
       let inv = known.loop-start.invariant in
       let response = known.args.response.now in
       let start = known.loop-start.start in
-      let rest_is = known.split_at-rest.ensures.rest in
-      let short : start < length response = omega only (known.loop-start-test.is, known.len.ensures.value) in
-      record {
-        not_empty = omega only (ap length rest_is ∙ length-drop start response, short);
-        allowed =
-            may_say generics.File-ghosts.allows known.requires.claim known.loop-start.connection.session
-              known.loop-start.connection.descriptor inv.4 (take start response) _ [] response inv.5 inv.6
-              (ap (take start response ++◌) (append-nil _ ∙ rest_is) ∙ take-drop start response);
-      }
+      may_say generics.File-ghosts.allows known.requires.claim known.loop-start.connection.file.session
+        known.loop-start.connection.file.descriptor inv.4 (take start response) _ [] response inv.5 inv.6
+        (ap (take start response ++◌) (append-nil _ ∙ known.split_at-rest.ensures.rest) ∙ take-drop start response)
 
   pub send-loop-start-preserved : needs.send-loop-start-preserved-goal {𝓁}
   send-loop-start-preserved generics known =
@@ -205,7 +205,7 @@ mod _ {𝓁} where
         ap (take start response ++◌) written_is ∙ sym (take_more start count response)
         ∙ ap (λ n. take n response) (sym known.start.is) in
       let base =
-        said known.loop-start.connection.session.calls known.loop-start.connection.descriptor
+        said known.loop-start.connection.file.session.calls known.loop-start.connection.file.descriptor
           (take start response) rest call inv.5 iswrite in
       let moved =
         subst (λ file. Saying inv.4 file.session.calls file.descriptor (take start response ++ bytes_written call))
@@ -216,7 +216,7 @@ mod _ {𝓁} where
         ap (λ file. file.session.run) (sym made.is) ∙ inv.3,
         inv.4,
         subst
-          (λ sent. Saying inv.4 known.borrow-write.new.session.calls known.borrow-write.new.descriptor sent)
+          (λ sent. Saying inv.4 known.borrow-write.new.file.session.calls known.borrow-write.new.file.descriptor sent)
           taken moved,
         subst (λ run. FromNowOn run (λ log. Responds log inv.4 response)) (ap (λ file. file.session.run) made.is) inv.6)
 
@@ -446,7 +446,7 @@ mod _ {𝓁} where
   converse-fetch-found-requires generics known =
       let size = known.in-Some.field-0 in
       let place = known.borrow-receive-2.new in
-      let connection = known.borrow-receive.new in
+      let connection = known.borrow-receive.new.file in
       let (_, same_run, _, made) = known.receive-size.ensures.same in
       let (_, hearing, is_ready_input) = subst (λ it. Came it connection place) known.in-Some.is known.receive-size.ensures.came in
       let name = known.in-Some-wanted.field-0.0.now in
@@ -468,7 +468,7 @@ mod _ {𝓁} where
   converse-send-requires-clause-answers generics known =
       let size = known.in-Some.field-0 in
       let place = known.borrow-receive-2.new in
-      let connection = known.borrow-receive.new in
+      let connection = known.borrow-receive.new.file in
       let (_, same_run, _, _) = known.receive-size.ensures.same in
       let (_, hearing, is_ready_input) = subst (λ it. Came it connection place) known.in-Some.is known.receive-size.ensures.came in
       let request = known.split_at-request.ensures.front in
@@ -518,10 +518,12 @@ mod _ {𝓁} where
 
   pub main-converse-requires : needs.main-converse-requires-goal {𝓁}
   main-converse-requires known =
-      let file = known.in-Ok.field-0 in
+      let file = known.in-Ok.field-0.file in
       let ((call, isaccept, made, found, _), _) = known.accept.ensures.io in
       let session = next (progress known.this-call.ends known.loop-connection.io) in
-      let (is_answer, is_session) = opened_ok (after session call) file call.result (found ∙ ap if_ok known.in-Ok.is) in
+      -- `Connection` の中の file が、いま受け付けたもの
+      let given = found ∙ ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) known.in-Ok.is in
+      let (is_answer, is_session) = opened_ok (after session call) file call.result given in
       record {
         plain = record {
           fresh =

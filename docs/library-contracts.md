@@ -114,11 +114,12 @@ error: only `core`, `alloc`, `os` and `std` can declare this
 
 `../rattle` を持ち主が管理する fork にし、std に次のものを足した。中身は `../rattle/FORK.md` に記録してある。
 
-- `fs::logged::accept`。accept した接続を、履歴（session）を持つ `File` として返す。案 A そのものである。
+- `net::logged::accept`。accept した接続を、履歴（session）を持つ `Connection` として返す。案 A にあたる。
+  最初は `File` のまま返していたが、動作の違う file と接続を型で区別できないので、`File` を包む別の型に改めた。
 - `socket`・`bind`・`epoll_wait` などを、`File` の約束（`Kept`）の下でも呼べるようにした。
 - `fs::logged::open_with`。flags を指定して開く。`OpenOptionsExt::custom_flags` に契約がなく、`O_NOFOLLOW` を付けたことを証明できなかったため。
 
-これで、接続も file も同じ `File` の session の言葉で書ける（`httpd/servers/web_file/`）。
+これで、接続も file も同じ session の言葉で書ける（`httpd/servers/web_file/`）。
 「この接続に書いたのは、別の session が開いて読み終えた file の中身」のような、session をまたぐ約束も、同じ log の上で書けた。
 
 ## `extend ensures` を見送った理由（2026-12-23）
@@ -149,7 +150,7 @@ error: only `core`, `alloc`, `os` and `std` can declare this
 
 | 扱うもの | 使うもの |
 |---|---|
-| fd を持つ資源（file、socket） | `File`（fork の std の `fs::logged`）。session の言葉で書く |
+| fd を持つ資源（file、socket） | file は `File`（`fs::logged`）、接続は `Connection`（fork の `net::logged`）。どちらも session の言葉で書く |
 | それ以外の system call（時計、epoll、timerfd など） | `std::os::linux::*` を自分の crate で包む。約 290 個がすべて公開され、io の契約を持つ |
 | memory、thread、lock | std の API（`Vec`、`thread`、`Mutex` など）。std が内部の状態と一緒に管理している |
 | `#[unconfined]` | 約束の要らない外側だけに使う。`main` に付けると、program 全体について何も約束できなくなる |

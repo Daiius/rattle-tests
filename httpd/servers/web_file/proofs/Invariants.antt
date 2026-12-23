@@ -16,21 +16,21 @@ abbrev pub receive {𝓁} : (generics : _) → receive-given {𝓁, _} generics
 receive _ = record {
   loop-size = λ now.
       (now.size ≤ room) × (length now.place.old ≡ room)
-      × (now.connection.old.descriptor ≡ now.args.connection.old.descriptor)
-      × (now.connection.old.session.run ≡ now.args.connection.old.session.run)
-      × (now.connection.old.session.id ≡ now.args.connection.old.session.id)
-      × HasMade now.connection.old.session
-      × Hearing now.connection.old.session.calls now.connection.old.descriptor (take now.size now.place.old);
+      × (now.connection.old.file.descriptor ≡ now.args.connection.old.file.descriptor)
+      × (now.connection.old.file.session.run ≡ now.args.connection.old.file.session.run)
+      × (now.connection.old.file.session.id ≡ now.args.connection.old.file.session.id)
+      × HasMade now.connection.old.file.session
+      × Hearing now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.size now.place.old);
 }
 
 abbrev pub send {𝓁} : (generics : _) → send-given {𝓁, _} generics
 send _ = record {
   loop-start = λ now.
       (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
-      × (now.connection.old.descriptor ≡ now.args.connection.old.descriptor)
-      × (now.connection.old.session.run ≡ now.args.connection.old.session.run)
-      × (input : List ℕ) × Saying input now.connection.old.session.calls now.connection.old.descriptor (take now.start now.response.now)
-      × FromNowOn now.connection.old.session.run (λ log. Responds log input now.response.now);
+      × (now.connection.old.file.descriptor ≡ now.args.connection.old.file.descriptor)
+      × (now.connection.old.file.session.run ≡ now.args.connection.old.file.session.run)
+      × (input : List ℕ) × Saying input now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.start now.response.now)
+      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input now.response.now);
 }
 
 abbrev pub fetch {𝓁} : fetch-given {𝓁, _}

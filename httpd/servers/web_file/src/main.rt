@@ -1,14 +1,14 @@
 //! 127.0.0.1:18085 で待ち受け、HTTP のリクエストに、決まったページか `public/` の中の file を返す server。
 //!
-//! 接続も file も std の `File` で、`read`・`write` を直接呼ぶ。接続は 1 本ずつ順に処理し、どの応答のあとも閉じる。
+//! 接続は std の `Connection`、file は `File` で、どちらも `read` などを直接呼ぶ。接続は 1 本ずつ順に処理し、どの応答のあとも閉じる。
 //! 何を約束しているかは `specs/Lib.antt` にある。
 
 #![targets("x86_64-linux")]
 
 use answers::{file_response, is_ready, respond, wanted};
 use files::{LARGEST, PAGE, append};
-use std::fs::File;
-use std::fs::logged::{Logged, accept, open_with};
+use std::fs::logged::{Logged, open_with};
+use std::net::logged::{Connection, accept};
 use std::os::linux;
 
 /// リクエストの大きさの上限
@@ -57,14 +57,14 @@ fn keep(place: &mut [u8], size: usize, arrived: &[u8])
 
 /// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさを返す。
 /// そろう前に相手が閉じたか、読めなくなったら `None`。
-fn receive(connection: &mut File, place: &mut [u8]) -> Option<usize>
+fn receive(connection: &mut Connection, place: &mut [u8]) -> Option<usize>
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires fresh { specs.Hearing connection.old.session.calls connection.old.descriptor [] }
-    requires made { specs.HasMade connection.old.session }
+    requires fresh { specs.Hearing connection.old.file.session.calls connection.old.file.descriptor [] }
+    requires made { specs.HasMade connection.old.file.session }
     requires room { length place.old ≡ specs.room }
-    ensures same { specs.IsSame connection.old connection.new }
+    ensures same { specs.IsSame connection.old.file connection.new.file }
     ensures room { length place.new ≡ specs.room }
-    ensures came { specs.Came result connection.new place.new }
+    ensures came { specs.Came result connection.new.file place.new }
 {
     let mut size = 0;
     while size < MOST && !is_ready(place.split_at(size).0) {
@@ -114,9 +114,9 @@ fn fetch(name: &[u8], contents: &mut [u8]) -> Option<usize>
 }
 
 /// 応答を最後まで送る。途中で進めなくなったらやめる。
-fn send(connection: &mut File, response: &[u8])
+fn send(connection: &mut Connection, response: &[u8])
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires answers { specs.Answers connection.old response.now }
+    requires answers { specs.Answers connection.old.file response.now }
 {
     let mut start = 0;
     while start < response.len() {
@@ -130,9 +130,9 @@ fn send(connection: &mut File, response: &[u8])
 }
 
 /// 接続 1 本に応答する。`connection` の drop が、接続を閉じる。
-fn converse(mut connection: File)
-    requires fresh { specs.Hearing connection.session.calls connection.descriptor [] }
-    requires io { specs.IsClaim File-ghosts.allows × specs.HasRun this-call.ends connection.session }
+fn converse(mut connection: Connection)
+    requires fresh { specs.Hearing connection.file.session.calls connection.file.descriptor [] }
+    requires io { specs.IsClaim File-ghosts.allows × specs.HasRun this-call.ends connection.file.session }
     always io { specs.Kept specs.Serving io.log }
 {
     let mut input = [0; ROOM];

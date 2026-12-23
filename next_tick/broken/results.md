@@ -4,7 +4,7 @@ check.sh が書き出す（手で直さない）。
 
 ## bad_caller
 
-source: `4a2c2a30cad8eb00`、Rattle: `df89cfd5c`
+source: `4a2c2a30cad8eb00`、Rattle: `2d3c0cca9`
 
 ```
 error: `main` has goals that its tactic doesn't prove
@@ -13,7 +13,7 @@ goal next_tick-wait-requires-clause-unnamed-1, line 57 : ⟦now_millis + 2 * max
 
 ## false_claim
 
-source: `ec0400df0f503c77`、Rattle: `df89cfd5c`
+source: `ec0400df0f503c77`、Rattle: `2d3c0cca9`
 
 ```
 error: `next_tick` has goals that its tactic doesn't prove
@@ -22,7 +22,7 @@ goal returns-clause-bounded, line 52 : ⟦result.1 ≤ now_millis + max tick_mil
 
 ## no_clock_back
 
-source: `ce738df1934ce8cb`、Rattle: `df89cfd5c`
+source: `ce738df1934ce8cb`、Rattle: `2d3c0cca9`
 
 ```
 error: `next_tick` has goals that its tactic doesn't prove
@@ -34,7 +34,7 @@ goal returns-clause-long_only_to_avoid, line 51 : ⟦(result.1 ≤ now_millis + 
 
 ## off_by_one
 
-source: `6a937ec4e22a8a52`、Rattle: `df89cfd5c`
+source: `6a937ec4e22a8a52`、Rattle: `2d3c0cca9`
 
 ```
 error: `next_tick` has goals that its tactic doesn't prove
@@ -43,7 +43,7 @@ goal returns-clause-later, line 52 : ⟦now_millis < result.1⟧ where now_milli
 
 ## repeats
 
-source: `f8b0ac5122de934b`、Rattle: `df89cfd5c`
+source: `f8b0ac5122de934b`、Rattle: `2d3c0cca9`
 
 ```
 error: `next_tick` has goals that its tactic doesn't prove
@@ -52,7 +52,7 @@ goal returns-clause-no_repeat, line 52 : ⟦last_millis ≢ Some result.1⟧ whe
 
 ## step2
 
-source: `1c239f1341608d8c`、Rattle: `df89cfd5c`
+source: `1c239f1341608d8c`、Rattle: `2d3c0cca9`
 
 ```
 error: `next_boundary_after` has goals that its tactic doesn't prove

@@ -12,7 +12,7 @@
 | `no_heap_parts/` | `server/` と同じ | `server/` の判定部分に、ヒープ禁止の制限を付けた版 |
 | `listener/` | 127.0.0.1:18081 | 1 本ずつ順番に処理し、応答のたびに閉じる |
 | `epoll/` | 127.0.0.1:18082 | 1 スレッドで 32 本まで並行して処理する。keep-alive、アクセスログ、正常な終了がある |
-| `web_file/` | 127.0.0.1:18085 | 1 本ずつ処理する試作。接続も file も std の `File` として扱う。**fork した Rattle の std が要る**（下の節） |
+| `web_file/` | 127.0.0.1:18085 | 1 本ずつ処理する試作。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
 
 ### ライブラリ（`parts/`）
 
@@ -355,15 +355,15 @@ signal を block するのだけを任せて、読むための signalfd は自�
 - 終わり方: 頼まれても終わらない、頼まれていないのに終わる、処理中の接続を残して終わる、やめたあとも受け付ける
 - ログ: 1 文字しか書かない、2 行書く、client へ送る、送信の途中で切れたものを残す、改行や ESC をそのまま書く、ヘッダーまで書く
 
-## `servers/web_file/`: 接続も file も std の `File` として扱う版（試作）
+## `servers/web_file/`: 接続も file も、std の型の履歴で証明する版（試作）
 
 127.0.0.1:18085 で待ち受け、接続を 1 本ずつ処理する（1 接続 1 リクエスト、`Connection: close`、**timeout なし**）。
 手で動かすときは、`public/` のある場所で `../bazel-bin/httpd/servers/web_file/web_file`。
 
 ほかの版は、接続を file descriptor の番号で持ち、「どの接続で何を呼んだか」を自分の記録の言葉で書いていた。
-この版は、fork した Rattle の `std::fs::logged::accept` が返す `File` を使う。`File` は、その接続への呼び出しだけの履歴（session）を持つので、
-約束は「この session の履歴は、こういう呼び出しの並びである」と書ける。file を開くのも同じ `File` で、
-`O_NOFOLLOW` を付けて開くために、fork で公開した `open_with` を使う（公式の std では、`custom_flags` に契約がなく、付けた flag を証明できない）。
+この版は、fork した Rattle の `std::net::logged::accept` が返す `Connection` を使う。中に `File` を持つ別の型で、その接続への呼び出しだけの履歴（session）を持つので、
+約束は「この session の履歴は、こういう呼び出しの並びである」と書ける。file の `File` も同じ言葉で書けるが、型は別なので、接続と取り違えると型 error になる。
+file は `O_NOFOLLOW` を付けて開くので、fork で公開した `open_with` を使う（公式の std では、`custom_flags` に契約がなく、付けた flag を証明できない）。
 
 約束は `servers/web_file/specs/Rules.antt`。結論は `Serving`（どの時点でも、全体の呼び出しが `IsNext` の並びになっている）。
 
