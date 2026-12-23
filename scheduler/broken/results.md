@@ -4,7 +4,7 @@ check.sh が書き出す（手で直さない）。
 
 ## mismatch
 
-source: `a8c0c46c83f941f7`、Rattle: `c909ea2a1`
+source: `a8c0c46c83f941f7`、Rattle: `759291183`
 
 ```
 error: `wake` has goals that its tactic doesn't prove
