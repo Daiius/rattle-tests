@@ -4,7 +4,7 @@ check.sh が書き出す（手で直さない）。
 
 ## sneaky_write
 
-source: `78c369d1708b540b`、Rattle: `0700f8c44`
+source: `78c369d1708b540b`、Rattle: `c909ea2a1`
 
 ```
 error: computed as far as they go, the two sides are `Path Bool (all is_read known.write.io) true` (left) and `Path Bool (all is_read known.io.old) true` (right
