@@ -5,10 +5,10 @@ from Rattle.answers.specs use file_response, is_ready, respond, wanted
 from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
-from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
+from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
 from Rattle.std.specs.System.Io use bytes_read, bytes_written
 from RattleDenotation.Platform use Exchange, SystemRequest
-from RattleDescriptions.Io.Sessions use Log, history, no_calls, then_call
+from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos
 from native.List use length
 from std.Bool use Bool, false, true
@@ -23,9 +23,9 @@ from std.Path use ◌≡◌
 abbrev pub address : List ℕ
 address = [ 2, 0, 18085 / 256, 18085 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
 
--- 接続を受け付けるときの flags。SOCK_CLOEXEC
+-- 接続を受け付けるときの flags。SOCK_CLOEXEC + SOCK_NONBLOCK
 abbrev pub accept_flags : ℕ
-accept_flags = 0x80000
+accept_flags = 0x80800
 
 -- file を開くときの flags。O_RDONLY（書き込めない） + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC。
 -- 名前は 1 階層だけ（`/` を含まない）なので、`public/` の外へ出るには `public/<name>` 自体が symlink である必要があり、
@@ -46,10 +46,11 @@ IsReady input = (is_ready input ≡ true) ⊎ (most ≤ length input)
 abbrev pub OpensFile : (name : List ℕ) → Exchange → Type 0
 OpensFile name = IsOpenWith open_flags 0 (path_of name)
 
--- 開いて、読んでいる途中。`contents` はこれまでに読んだ全部。どの read も 1 byte 以上を返していて、合わせて `largest` bytes まで
+-- 開いて、読んでいる途中。最初の `a_start` は system call ではなく、「この session は、このあと file を開く」という印。
+-- `contents` はこれまでに読んだ全部。どの read も 1 byte 以上を返していて、合わせて `largest` bytes まで
 pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) → Type 0 where
   opened : (call : Exchange) (descriptor : ℕ) → OpensFile name call → call.result ≡ pos descriptor
-      → Loading name [ call ] descriptor []
+      → Loading name [ a_start, call ] descriptor []
   loaded : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) (size count : ℕ) (call : Exchange)
       → Loading name calls descriptor contents
       → IsRead descriptor size call → call.result ≡ pos (suc count) → length contents + size ≤ largest
@@ -58,7 +59,7 @@ pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) 
 -- 読み終えて、閉じた。**`some` なら、file の終わり（read が 0 を返す）か、上限まで読んだ。** 途中までの中身を全体として返すことはない
 pub data Fetched (name : List ℕ) : (calls : List Exchange) (found : Option (List ℕ)) → Type 0 where
   no_file : (call : Exchange) (error : ℕ) → OpensFile name call → call.result ≡ negsuc error
-      → Fetched name [ call ] none
+      → Fetched name [ a_start, call ] none
   whole : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) (size : ℕ) (last close : Exchange)
       → Loading name calls descriptor contents
       → IsRead descriptor size last → last.result ≡ pos 0 → IsClose descriptor close
@@ -78,7 +79,12 @@ FetchedIn log file name found =
 
 -- ---- 接続の session
 
--- 受け付けて、リクエストを読んでいる途中。`input` はこれまでに届いた全部。どの read も 1 byte 以上を返している
+-- まだ何も届いていない（EAGAIN、番号は 11）。`negsuc n` は `-(n + 1)` のこと
+abbrev pub IsNothingYet : Exchange → Type 0
+IsNothingYet call = call.result ≡ negsuc 10
+
+-- 受け付けて、リクエストを読んでいる途中。`input` はこれまでに届いた全部。
+-- どの read も 1 byte 以上を返したか、まだ何も届いていなかった。**ほかの理由で失敗したあとや、相手が閉じたあとは、もう読まない**
 pub data Hearing : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → Type 0 where
   accepted : (call : Exchange) (listener descriptor : ℕ) → IsAccept listener accept_flags call
       → call.result ≡ pos descriptor
@@ -87,6 +93,10 @@ pub data Hearing : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ)
       → Hearing calls descriptor input
       → IsRead descriptor size call → call.result ≡ pos (suc count)
       → Hearing (calls ++ [ call ]) descriptor (input ++ bytes_read call)
+  waited : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (size : ℕ) (call : Exchange)
+      → Hearing calls descriptor input
+      → IsRead descriptor size call → IsNothingYet call
+      → Hearing (calls ++ [ call ]) descriptor input
 
 -- リクエストがそろい、応答を書いている途中。`sent` は、これまでに送った全部
 pub data Saying (input : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (sent : List ℕ) → Type 0 where
@@ -132,14 +142,19 @@ MaySay log calls descriptor bytes =
 
 -- 接続にも file にも関わらない call。待ち受けるのは `address` だけ
 pub data IsSetup : SystemRequest → Type 0 where
-  creates : IsSetup (record { name = "socket"; arguments = [ 2, 0x80001, 0 ]; sent = [] })
+  creates : IsSetup (record { name = "socket"; arguments = [ 2, 0x80801, 0 ]; sent = [] })
   reuses : (listener : ℕ)
       → IsSetup (record { name = "setsockopt_reuseaddr"; arguments = [ listener, 1, 2, 1, 4 ]; sent = [ [ 1, 0, 0, 0 ] ] })
   binds : (listener : ℕ) → IsSetup (record { name = "bind"; arguments = [ listener, 1, 16 ]; sent = [ address ] })
   listens : (listener : ℕ) → IsSetup (record { name = "listen"; arguments = [ listener, 128 ]; sent = [] })
+  watches : IsSetup (record { name = "epoll_create1"; arguments = [ 0x80000 ]; sent = [] })
+  adds : (epoll file : ℕ) (event : List ℕ)
+      → IsSetup (record { name = "epoll_ctl_add"; arguments = [ epoll, 1, file, 1 ]; sent = [ event ] })
+  waits : (epoll limit : ℕ) → IsSetup (record { name = "epoll_wait"; arguments = [ epoll, 33, limit ]; sent = [] })
 
 pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
   sets_up : IsSetup call.request → IsNext earlier call session
+  begins : IsStart call → IsNext earlier call session
   accepts : (listener : ℕ) → IsAccept listener accept_flags call → IsNext earlier call session
   opens : (name : List ℕ) → OpensFile name call → Wants earlier name → IsNext earlier call session
   hears : (descriptor size : ℕ) → IsRead descriptor size call → MayHear (history session earlier) descriptor

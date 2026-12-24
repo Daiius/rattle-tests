@@ -1286,20 +1286,29 @@ error: `is_value` has goals that its tactic doesn't prove
 goal loop-byte-preserved, line 147 : is_value.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterator
 ```
 
+## web_file_accepts_blocking
+
+source: `377f3c1d5392522d`、Rattle: `6aa89d2e0`
+
+```
+error: as printed, the two types first differ where one has `(main {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} S
+error: as printed, the two types differ only where one has `accept_flags` (expected), right after `IsAccept known.in-Some.field-0.0`, and the other has `524288`
+```
+
 ## web_file_answers_early
 
-source: `4f9f382c80b01a88`、Rattle: `09ddcc369`
+source: `d5af5a6369eba5db`、Rattle: `6aa89d2e0`
 
 ```
 error: record `needs.receive-known-6` has no field `if-size-lt4096`
-error: record `needs.receive-known-15` has no field `if-size-lt4096`
+error: record `needs.receive-known-19` has no field `if-size-lt4096`
 error: `receive` has goals that its tactic doesn't prove
-goal returns-clause-came, line 85 : ⟦specs.Came result connection.new.file place.new⟧ where connection = args.connection, place = args.place, result = option-Op
+goal returns, line 139 : (receive-clauses generics.File-ghosts args.connection args.place).ensures (option-Option-make-Some ℕ loop-size.size)
 ```
 
 ## web_file_any_address
 
-source: `1af0c1efe98e98a8`、Rattle: `09ddcc369`
+source: `331c09ac075f20c9`、Rattle: `6aa89d2e0`
 
 ```
 error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always-as-written {𝓁} record {} before.before.setsockopt_reuseaddr.io now (before.before.a
@@ -1307,7 +1316,7 @@ error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always
 
 ## web_file_claims_keep_alive
 
-source: `9f951b0f0c8372db`、Rattle: `09ddcc369`
+source: `25178539dfb06d48`、Rattle: `6aa89d2e0`
 
 ```
 error: as printed, the two types first differ where one has `true` (expected), right after `respond`, and the other has `false` (found)
@@ -1315,7 +1324,7 @@ error: as printed, the two types first differ where one has `true` (expected), r
 
 ## web_file_cuts_large_file
 
-source: `f6b6122c9fb0372c`、Rattle: `09ddcc369`
+source: `efc9ee6591cc22b4`、Rattle: `6aa89d2e0`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -1323,16 +1332,16 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_file_follows_symlinks
 
-source: `a1fd6780a5a9e0d0`、Rattle: `09ddcc369`
+source: `c3bcba594f76d2a7`、Rattle: `6aa89d2e0`
 
 ```
-error: as printed, the two types first differ where one has `(fetch {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} 
+error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
 error: as printed, the two types differ only where one has `657664` (expected), right after `IsOpenWith`, and the other has `526592` (found)
 ```
 
 ## web_file_head_with_body
 
-source: `f74d69c14d6bc03f`、Rattle: `09ddcc369`
+source: `1231bc647a75a98b`、Rattle: `6aa89d2e0`
 
 ```
 error: computed as far as they go, the two values differ only where one has `way.in-Some-wanted.field-0.1` (found) and the other has `true` (required)
@@ -1340,25 +1349,33 @@ error: computed as far as they go, the two values differ only where one has `way
 
 ## web_file_opens_unasked
 
-source: `8f1b5916a0d3f885`、Rattle: `09ddcc369`
+source: `264903f62089d1b6`、Rattle: `6aa89d2e0`
 
 ```
-error: expected type `true ≡ true`, but this has type `is_file_name known.in-Some-wanted.field-0.0.now ≡ true`
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
-error: as printed, the two types first differ where one has `way.in-Some-wanted.field-0.0.now` (expected), right after `… now) (known.receive-size.ensures.same.
+error: as printed, the two types first differ where one has `way.in-Some-wanted.field-0.0.now` (expected), right after `… known.await-size.ensures.lower.same.1 
 ```
 
 ## web_file_reads_after_ready
 
-source: `78ea5b76ca7fb16a`、Rattle: `09ddcc369`
+source: `78b4a9c800551167`、Rattle: `6aa89d2e0`
 
 ```
 error: expected type `is_ready (take known.loop-size.size known.loop-size.place) ≡ false`, but this has type `is_ready (take 0 known.loop-size.place) ≡ false`
 ```
 
+## web_file_retries_failed_read
+
+source: `20c038d5cf2d5456`、Rattle: `6aa89d2e0`
+
+```
+error: `is_nothing_yet` has goals that its tactic doesn't prove
+goal returns, line 106 : ⟦result ≡ true → error.now ≡ 11⟧ where error = args.error, result = after-if-eq.value
+```
+
 ## web_file_sends_from_start
 
-source: `164909e17623ff98`、Rattle: `09ddcc369`
+source: `9c52eb081e7638a1`、Rattle: `6aa89d2e0`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1368,18 +1385,18 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_trusts_failed_read
 
-source: `900a676107367aa9`、Rattle: `09ddcc369`
+source: `5973a24c39935e76`、Rattle: `6aa89d2e0`
 
 ```
-error: as printed, the two types first differ where one has `(at_return {𝓁} known.this-call).ends` (expected), right after `FetchedFromNowOn`, and the other has
+error: computed as far as they go, the two types differ only where one has `(Some (take known.loop-count.count known.args.contents.new))` (expected) and the oth
 ```
 
 ## web_file_writable
 
-source: `b658a977b68285a2`、Rattle: `09ddcc369`
+source: `57d235f79f75728e`、Rattle: `6aa89d2e0`
 
 ```
-error: as printed, the two types first differ where one has `(fetch {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} 
+error: computed as far as they go, the two types differ only where one has `657666` (expected) and the other has `657664` (found)
 error: as printed, the two types differ only where one has `657664` (expected), right after `IsOpenWith`, and the other has `657666` (found)
 ```
 

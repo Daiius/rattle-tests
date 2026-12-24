@@ -12,4 +12,4 @@ pub from Rattle.files.specs use found_in, is_file_name, largest
 pub from RattleDescriptions.Io.Known use HasMade
 pub from Rattle.web_file.specs.Rules use Hearing, IsClaim, Kept, Serving
 pub from Rattle.web_file.specs.Steps use
-    Answers, Came, FetchedFromNowOn, HasRun, IsSame, Keeps, WantedFromNowOn, room
+    Answers, Came, FetchedFromNowOn, HasBegun, IsSame, Keeps, WantedFromNowOn, room

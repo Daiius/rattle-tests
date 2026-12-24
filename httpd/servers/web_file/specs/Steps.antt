@@ -3,9 +3,9 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.web_file.specs.Rules use FetchedIn, Hearing, IsReady, Responds, Saying, Wants, most
 from Rattle.std.specs.System.Fs.Clauses use OpenFile
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
-from RattleDescriptions.Io.Sessions use Log
+from RattleDescriptions.Io.Sessions use Log, a_start
 from native.List use length, take
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -40,8 +40,9 @@ WantedFromNowOn run name = FromNowOn run λ now. Wants now name
 abbrev pub FetchedFromNowOn : Run → (name : List ℕ) (found : Option (List ℕ)) → Type 0
 FetchedFromNowOn run name found = FromNowOn run λ now. (file : ℕ) × FetchedIn now file name found
 
-abbrev pub HasRun : Run → Session → Type 0
-HasRun run session = (session.run ≡ run) × HasMade session
+-- 始めただけで、まだ何もしていない session
+abbrev pub HasBegun : Session → Type 0
+HasBegun session = session.calls ≡ [ a_start ]
 
 -- いま `response` を送り始めてよい
 abbrev pub Answers : (connection : OpenFile) (response : List ℕ) → Type 0

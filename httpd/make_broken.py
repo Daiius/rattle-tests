@@ -344,8 +344,8 @@ WEB_FILE = {
     "reads_after_ready": ("そろったかどうかを、届いた分ではなく空の列で調べる。そろったあとも読み続ける。",
                           "while size < MOST && !is_ready(place.split_at(size).0) {",
                           "while size < MOST && !is_ready(place.split_at(0).0) {"),
-    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(name, &mut *contents);",
-                      "let found = fetch(b\"hello.html\", &mut *contents);"),
+    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(session, name, &mut *contents);",
+                      "let found = fetch(session, b\"hello.html\", &mut *contents);"),
     "head_with_body": ("HEAD にも本文を返す。", "file_response(false, &mut *page, request, name, &*contents, found, with_body)",
                        "file_response(false, &mut *page, request, name, &*contents, found, true)"),
     "trusts_failed_read": ("読めなくなったところまでを、file の全体として返す。",
@@ -357,6 +357,10 @@ WEB_FILE = {
                          "let (_, rest) = response.split_at(0);"),
     "claims_keep_alive": ("決まったページで、接続を続けると伝える。実際には閉じる。", "None => respond(false, request),",
                           "None => respond(true, request),"),
+    "retries_failed_read": ("接続からの read がどんな error でも、「まだ届いていない」とみなして読み続ける。",
+                            "    error.raw_os_error() == Some(NOTHING_YET as i32)", "    error.raw_os_error() == Some(NOTHING_YET as i32) || true"),
+    "accepts_blocking": ("SOCK_NONBLOCK を付けずに受け付ける。1 本の接続を待つ間、ほかの全部が止まる。",
+                         "const ACCEPT_FLAGS: u32 = 0x80800;", "const ACCEPT_FLAGS: u32 = 0x80000;"),
 }
 
 

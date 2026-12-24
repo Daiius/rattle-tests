@@ -1,5 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.web_file.contracts use converse-future-Hidden, receive-future-Hidden, send-future-Hidden
 from Rattle.web_file.crate.given use converse-given, fetch-given, main-given, receive-given, send-given
 from Rattle.web_file.specs use Hearing, room
 from Rattle.web_file.specs.Rules use Loading, Responds, Saying, Serving
@@ -33,19 +34,22 @@ send _ = record {
       × FromNowOn now.connection.old.file.session.run (λ log. Responds log input now.response.now);
 }
 
-abbrev pub fetch {𝓁} : fetch-given {𝓁, _}
-fetch = record {
-  File-ghosts = record { allows = ghost_for Serving };
+abbrev pub fetch {𝓁} : (generics : _) → fetch-given {𝓁, _} generics
+fetch generics = record {
+  File-ghosts = record { allows = generics.FileSession-ghosts.allows };
   loop-count = λ now.
-      (now.count ≤ largest) × (now.file.session.run ≡ now.this-call.ends)
+      (now.count ≤ largest) × (now.file.session.run ≡ now.args.session.run)
       × Loading now.args.name.now now.file.session.calls now.file.descriptor (take now.count now.contents.old);
 }
 
-abbrev pub converse {𝓁} : (generics : _) → converse-given {𝓁} generics
+abbrev pub converse {𝓁} : ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send-future : send-future-Hidden {𝓁}⦄
+    → (generics : _) → converse-given {𝓁} generics
 converse _ = record {}
 
-abbrev pub main {𝓁} : main-given {𝓁, _}
+abbrev pub main {𝓁} : ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ → main-given {𝓁, _}
 main = record {
   File-ghosts = record { allows = ghost_for Serving };
-  loop-connection = λ _. Unit {0};
+  FileSession-ghosts = record { allows = ghost_for Serving };
+  loop-in_a_hurry = λ _. Unit {0};
+  loop-number = λ _. Unit {0};
 }
