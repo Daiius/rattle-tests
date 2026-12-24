@@ -24,7 +24,7 @@ def connect(small=False):
     s = socket.socket(); s.settimeout(10)
     if small: s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
     s.connect(("127.0.0.1", 18085)); return s
-def request(path): return f"GET {path} HTTP/1.1\r\nHost: a\r\n\r\n".encode()
+def request(path): return f"GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n".encode()
 def rest(s):
     got = b""
     while more := s.recv(65536): got += more

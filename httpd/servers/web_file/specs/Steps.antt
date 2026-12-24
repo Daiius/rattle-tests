@@ -1,11 +1,10 @@
 -- 内部の関数の約束。読まなくてよい
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.web_file.specs.Rules use FetchedIn, HasHeard, Reads, Responds, Wants, accept_flags, is_late, most
-from Rattle.std.specs.System.Fs.Clauses use IsAccept, Made, OpenFile
+from Rattle.web_file.specs.Rules use Between, FetchedIn, HasHeard, MayStay, Reads, Responds, Wants, is_late, most
+from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock
 from Rattle.std.specs.System.Time use reading
 from RattleDenotation.Platform use Exchange
-from RattleIntegers.Integer use pos
 from std.Bool use Bool
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start
@@ -29,11 +28,9 @@ IsSame before after =
     (after.descriptor ≡ before.descriptor) × (after.session.run ≡ before.session.run)
     × (after.session.id ≡ before.session.id) × HasMade after.session
 
--- いま受け付けたばかり
-abbrev pub IsNew : OpenFile → Type 0
-IsNew connection =
-    (listener : ℕ) × (call : Exchange) × (connection.session.calls ≡ [ call ]) × IsAccept listener accept_flags call
-    × (call.result ≡ pos connection.descriptor)
+-- リクエストを読み始めてよい
+abbrev pub IsBetween : OpenFile → Type 0
+IsBetween connection = Between connection.session.calls connection.descriptor
 
 -- 時計を読み、`started` から時間切れになったかを答える。`none` なら読めなかった
 abbrev pub Checks : (started : ℕ) (before after : OpenFile) → Option Bool → Type 0
@@ -61,8 +58,14 @@ FetchedFromNowOn run name found = FromNowOn run λ now. (file : ℕ) × FetchedI
 abbrev pub HasBegun : Session → Type 0
 HasBegun session = session.calls ≡ [ a_start ]
 
+-- どれも、同じ run の中で始めただけの session
+abbrev pub AllBegun : Run → List Session → Type 0
+AllBegun _ [] = Unit {0}
+AllBegun run (session ∷ rest) = HasBegun session × (session.run ≡ run) × AllBegun run rest
+
 -- いま `response` を送り始めてよい
-abbrev pub Answers : (connection : OpenFile) (response : List ℕ) → Type 0
-Answers connection response =
+abbrev pub Answers : (stays : Bool) (connection : OpenFile) (response : List ℕ) → Type 0
+Answers stays connection response =
     (late : Bool) × (input : List ℕ) × HasHeard connection.session.calls connection.descriptor input late
-    × FromNowOn connection.session.run λ now. Responds now input late response
+    × MayStay stays late input
+    × FromNowOn connection.session.run λ now. Responds now input stays late response

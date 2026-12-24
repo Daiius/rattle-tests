@@ -8,9 +8,10 @@ from std.Option use Option
 from Rattle.web_file.specs.Rules use Hearing, Loading, Responds, Saying, Serving
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
-from Rattle.web_file.specs.Steps use FromNowOn, IsSame
+from Rattle.web_file.specs.Steps use AllBegun, FromNowOn, IsBetween, IsSame
+from RattleDescriptions.Io.Known use HasMade
 from std.List use List
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ℕ, ◌≤◌
 from native.List use length, take
 from std.Path use ◌≡◌
 
@@ -29,9 +30,10 @@ send _ = record {
   loop-start = λ now.
       (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
       × (late : Bool) × (input : List ℕ) × (last : Option ℕ)
-      × Saying late input now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
+      × Saying now.stays late input now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
           (take now.start now.response.now)
-      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input late now.response.now);
+      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input now.stays late now.response.now)
+      × IsSame now.args.connection.old.file now.connection.old.file;
 }
 
 abbrev pub fetch {𝓁} : (generics : _) → fetch-given {𝓁, _} generics
@@ -43,8 +45,13 @@ fetch generics = record {
 }
 
 abbrev pub converse {𝓁} : ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send-future : send-future-Hidden {𝓁}⦄
-    → (generics : _) → converse-given {𝓁} generics
-converse _ = record {}
+    → (generics : _) → converse-given {𝓁, _} generics
+converse _ = record {
+  loop-session = λ now.
+      IsBetween now.connection.file × HasMade now.connection.file.session
+      × AllBegun now.connection.file.session.run now.session-iterator
+      × (now.served + length now.session-iterator ≤ 100);
+}
 
 abbrev pub main {𝓁} : ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ → main-given {𝓁, _}
 main = record {
@@ -52,4 +59,5 @@ main = record {
   FileSession-ghosts = record { allows = ghost_for Serving };
   loop-in_a_hurry = λ _. Unit {0};
   loop-number = λ _. Unit {0};
+  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request);
 }

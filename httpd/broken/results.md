@@ -1288,7 +1288,7 @@ goal loop-byte-preserved, line 147 : is_value.loop-byte { this-call = this-call;
 
 ## web_file_accepts_blocking
 
-source: `33b5041df9a46ae0`、Rattle: `f3536f265`
+source: `281ce34783d30da4`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `(main {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} S
@@ -1297,16 +1297,24 @@ error: as printed, the two types differ only where one has `accept_flags` (expec
 
 ## web_file_answers_early
 
-source: `33606ce752c11c96`、Rattle: `f3536f265`
+source: `b7c284fca9ba6959`、Rattle: `f3536f265`
 
 ```
 error: `receive` has goals that its tactic doesn't prove
-goal returns-then-count-eq0, line 156 : (receive-clauses generics.File-ghosts args.connection args.place).ensures (option-Option-make-Some (TupleOf (cons ℕ (con
+goal returns-then-count-eq0, line 166 : (receive-clauses generics.File-ghosts args.connection args.place args.yields args.crowded).ensures (option-Option-make-S
+```
+
+## web_file_answers_silence
+
+source: `384cdc719ffa3d4f`、Rattle: `f3536f265`
+
+```
+error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
 ```
 
 ## web_file_any_address
 
-source: `d6305b59c570bcde`、Rattle: `f3536f265`
+source: `8cf94044957a354e`、Rattle: `f3536f265`
 
 ```
 error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always-as-written {𝓁} record {} before.before.setsockopt_reuseaddr.io now (before.before.a
@@ -1314,15 +1322,15 @@ error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always
 
 ## web_file_claims_keep_alive
 
-source: `f6074df738049b81`、Rattle: `f3536f265`
+source: `115c77e6b986d061`、Rattle: `f3536f265`
 
 ```
-error: as printed, the two types first differ where one has `true` (expected), right after `respond`, and the other has `false` (found)
+error: as printed, the two types first differ where one has `persists known.split_at-request.result.0.now` (expected), at the start, and the other has `true` (f
 ```
 
 ## web_file_cuts_large_file
 
-source: `e03fcfa243960e42`、Rattle: `f3536f265`
+source: `6b06d96eb292449b`、Rattle: `f3536f265`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -1330,7 +1338,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_file_follows_symlinks
 
-source: `707cfad0287ea63d`、Rattle: `f3536f265`
+source: `2468ce98cb33386e`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
@@ -1339,7 +1347,7 @@ error: as printed, the two types differ only where one has `657664` (expected), 
 
 ## web_file_forgets_late
 
-source: `fb8155778ebddcef`、Rattle: `f3536f265`
+source: `3463dc4d7e82f5a8`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found)
@@ -1347,7 +1355,7 @@ error: computed as far as they go, the two types differ only where one has `fals
 
 ## web_file_head_with_body
 
-source: `2751efa2ca586ecd`、Rattle: `f3536f265`
+source: `4affd13be514fbdc`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two values differ only where one has `way.in-Some-wanted.field-0.1` (found) and the other has `true` (required)
@@ -1355,16 +1363,16 @@ error: computed as far as they go, the two values differ only where one has `way
 
 ## web_file_ignores_clock
 
-source: `43efb37e93b1d0da`、Rattle: `f3536f265`
+source: `2ee2678a7c3d4170`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 120 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
+goal returns, line 123 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
 ```
 
 ## web_file_late_as_bad
 
-source: `e3a434e2cea71a1b`、Rattle: `f3536f265`
+source: `09466625f5a714b8`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two indices differ only where one has `56 ∷ 32 ∷ 82 ∷ 101 ∷ 113 ∷ 117 ∷ 101 ∷ 115 ∷ 116 ∷ 32 ∷ 84 ∷ 105 ∷ 109 ∷ 1…[1523 b
@@ -1372,25 +1380,25 @@ error: computed as far as they go, the two indices differ only where one has `56
 
 ## web_file_long_time_limit
 
-source: `aa7e9a3451773b6c`、Rattle: `f3536f265`
+source: `223c3fd73cf2109a`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 120 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
+goal returns, line 123 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
 ```
 
 ## web_file_opens_unasked
 
-source: `9270ad384c07d38b`、Rattle: `f3536f265`
+source: `7fc8e88c70fdb633`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
-error: as printed, the two types first differ where one has `way.in-Some-wanted.field-0.0.now` (expected), right after `… known.await-size.ensures.lower.same.1 
+error: as printed, the two types first differ where one has `way.in-Some-wanted.field-0.0.now` (expected), right after `… ) known.in-Some.is known.next.ensures.
 ```
 
 ## web_file_reads_after_ready
 
-source: `6d242b4ad293739c`、Rattle: `f3536f265`
+source: `428d9836cd3f489e`、Rattle: `f3536f265`
 
 ```
 error: expected type `is_ready (take known.loop-size.size known.loop-size.place) ≡ false`, but this has type `is_ready (take 0 known.loop-size.place) ≡ false`
@@ -1399,36 +1407,42 @@ error: expected type `is_ready (take known.loop-size.size known.loop-size.place)
 
 ## web_file_reads_when_late
 
-source: `f0d5d5ac3ee1f8c3`、Rattle: `f3536f265`
+source: `837a88e9bbead376`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types differ only where one has `false` (expected), right after `… ) known.in-Some.is known.is_late.ensures.value).0) ≡`, and the oth
-error: `needs.receive-returns-then-is_late-goal`: module `Rattle.web_file_reads_when_late.crate.needs` has no `receive-returns-then-is_late-goal` that can be na
-error: `receive` has goals that its tactic doesn't prove
-goal returns-else-is_late, line 141 : (receive-clauses generics.File-ghosts args.connection args.place).ensures (option-Option-make-Some (TupleOf (cons ℕ (cons 
+error: as printed, the two types differ only where one has `true` (expected), right after `… ) known.in-Some.is known.is_late.ensures.value).0) ≡`, and the othe
 ```
 
 ## web_file_restarts_clock
 
-source: `d26970cde56ea50b`、Rattle: `f3536f265`
+source: `4a21f28b5e61ee7a`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 120 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
+goal returns, line 123 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
 ```
 
 ## web_file_retries_failed_read
 
-source: `05d5761e18f059c3`、Rattle: `f3536f265`
+source: `5d70f347429ff9b0`、Rattle: `f3536f265`
 
 ```
 error: `is_nothing_yet` has goals that its tactic doesn't prove
-goal returns, line 109 : ⟦result ≡ true → error.now ≡ 11⟧ where error = args.error, result = after-if-eq.value
+goal returns, line 112 : ⟦result ≡ true → error.now ≡ 11⟧ where error = args.error, result = after-if-eq.value
+```
+
+## web_file_says_close_then_stays
+
+source: `2bf40dcd7fb41f00`、Rattle: `f3536f265`
+
+```
+error: as printed, the two types first differ where one has `false` (expected), right after `respond`, and the other has `known.after-if-not-late.stays` (found)
 ```
 
 ## web_file_sends_from_start
 
-source: `8cff12c019b1093d`、Rattle: `f3536f265`
+source: `397b5b7ff45c1eb0`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1438,24 +1452,42 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_sends_when_late
 
-source: `f06dea4968881fed`、Rattle: `f3536f265`
+source: `9a38dfaf88893545`、Rattle: `f3536f265`
 
 ```
 error: expected type `beq known.in-Some.field-0 false ≡ true`, but this has type `Equal {𝓁} Bool (beq known.in-Some.field-0 true) true`
 ```
 
+## web_file_stays_after_close
+
+source: `f8167bae2b0205bb`、Rattle: `f3536f265`
+
+```
+error: `converse` has goals that its tactic doesn't prove
+goal loop-session-preserved, line 249 : (converse generics).loop-session { this-call = this-call; args = args; connection = borrow-send.new; crowded = args.crow
+```
+
+## web_file_stays_after_cut
+
+source: `17b632898de9edb2`、Rattle: `f3536f265`
+
+```
+error: `send` has goals that its tactic doesn't prove
+goal returns-else-is_late, line 220 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures args.stays
+```
+
 ## web_file_trusts_broken_clock
 
-source: `9573e69d22089852`、Rattle: `f3536f265`
+source: `25f4095433a3cf67`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 120 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
+goal returns, line 123 : ⟦specs.Checks (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started = arg
 ```
 
 ## web_file_trusts_failed_read
 
-source: `ad620a8d10605490`、Rattle: `f3536f265`
+source: `e5e271df6613c357`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `(Some (take known.loop-count.count known.args.contents.new))` (expected) and the oth
@@ -1463,7 +1495,7 @@ error: computed as far as they go, the two types differ only where one has `(Som
 
 ## web_file_writable
 
-source: `ae7e0aef791f1e0d`、Rattle: `f3536f265`
+source: `4f844258a934173c`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `657666` (expected) and the other has `657664` (found)
