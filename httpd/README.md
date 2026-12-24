@@ -40,6 +40,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 
 ### そのほか
 
+- `examples/` リクエストの例の一覧と、文法・parser・別の実装との突き合わせ（下の節）
 - `broken/` わざと壊した版。`../check.sh httpd` が、すべて拒否されることも確かめる
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
@@ -108,6 +109,36 @@ servers/web_file ─→ answers ─→ files ─→ request
 `broken/request_*` は、読み取りをわざと壊した 22 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
+
+## `examples/`: 文法そのものの書き間違いを探す
+
+「parser は文法のとおり」は証明してあるが、**文法を書き間違えていても、その証明は通る**。そこで、証明の外から確かめる。
+
+`examples/requests.txt` に、リクエストの例 90 件と正しい答えを書いた。答えは、コードの動きからではなく RFC から書く。
+RFC では許されるか、受け取る側に任されているが、ここでは断るものは `strict` として区別する。この一覧を 3 通りに使う。
+
+| 確かめること | 方法 |
+|---|---|
+| 文法（`Request`）が、一覧の答えのとおりに読む・断る | `examples/make.py` が一覧から `proofs/Requests.antt` を作り、AnTT が計算する。`../check.sh httpd` で検査される |
+| 動かした parser が、一覧の答えのとおりに答える | `examples/try.py` |
+| 別の HTTP parser（Node.js の `llhttp`）と、同じ読み方をする | `examples/try.py`。一覧の例を 1 byte ずつ変えたものと、部品から組み立てたもの、合わせて約 26 万件 |
+
+```sh
+tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が要る。数秒で終わる
+```
+
+結果（2026-12-24、llhttp 9.5.0、3 通りの seed）:
+
+- 一覧は 90 件とも答えのとおりだった。文法の誤りは見つかっていない。
+- **両方が受け付けて、method・request target・全体の長さのどれかが違ったものは 0 件**だった。
+- 片方だけが受け付けたものは、すべて理由が分かっている（`Host` を調べる、`Transfer-Encoding` を断る、llhttp が知らないメソッドを通す、など）。
+  種類は `try.py` の `why_stricter`・`why_looser` にあり、当てはまらない違いが 1 つでもあれば失敗する。
+- parser をわざと壊した 8 種類は、どれも見つかった。`Host` が 2 つあるものを通す誤りは、llhttp も通すので、一覧だけが見つけた。
+
+分からないこと:
+
+- llhttp と同じ所を同じように間違えていて、一覧にもないもの。
+- 前段に置く proxy が llhttp と違う読み方をする場合。比べた相手は 1 つだけである。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 

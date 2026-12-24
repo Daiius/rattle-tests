@@ -1,0 +1,105 @@
+# HTTP リクエストの例と、正しい答え。答えはコードの動きからではなく、RFC 9110・9112 と、あえて断ると決めたことから書く。
+#   yes METHOD TARGET N   正しい。N は宣言された本文の長さ
+#   no                    RFC に合わない
+#   strict                RFC では許されるか、「断るか、直して読むか」が受け取る側に任されているが、ここではあえて断る
+# 形は `名前 | 答え | 入力`。入力では \r \n \t \0 \\ \xHH を使える。この一覧から `make.py` が証明を作り、`try.py` が parser を動かす。
+
+# ---- 1 行目
+minimal | yes GET / 0 | GET / HTTP/1.1\r\nHost: a\r\n\r\n
+query | yes GET /a?b=c&d 0 | GET /a?b=c&d HTTP/1.1\r\nHost: a\r\n\r\n
+escaped_target | yes GET /%2e%2e/x 0 | GET /%2e%2e/x HTTP/1.1\r\nHost: a\r\n\r\n
+unknown_method | yes PURGE / 0 | PURGE / HTTP/1.1\r\nHost: a\r\n\r\n
+dash_method | yes M-SEARCH / 0 | M-SEARCH / HTTP/1.1\r\nHost: a\r\n\r\n
+lower_method | strict | get / HTTP/1.1\r\nHost: a\r\n\r\n
+digit_method | strict | GET2 / HTTP/1.1\r\nHost: a\r\n\r\n
+empty | no | 
+no_method | no |  / HTTP/1.1\r\nHost: a\r\n\r\n
+bad_method | no | G@T / HTTP/1.1\r\nHost: a\r\n\r\n
+no_target | no | GET  HTTP/1.1\r\nHost: a\r\n\r\n
+two_spaces | strict | GET  / HTTP/1.1\r\nHost: a\r\n\r\n
+two_spaces_after | strict | GET /  HTTP/1.1\r\nHost: a\r\n\r\n
+tab_for_space | strict | GET\t/ HTTP/1.1\r\nHost: a\r\n\r\n
+space_in_target | no | GET /a b HTTP/1.1\r\nHost: a\r\n\r\n
+zero_in_target | no | GET /a\0b HTTP/1.1\r\nHost: a\r\n\r\n
+delete_in_target | no | GET /a\x7fb HTTP/1.1\r\nHost: a\r\n\r\n
+high_in_target | no | GET /\xe6\x9c\xac HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_target | strict | GET http://a/ HTTP/1.1\r\nHost: a\r\n\r\n
+star_target | strict | OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n
+authority_target | strict | CONNECT a:443 HTTP/1.1\r\nHost: a:443\r\n\r\n
+version_10 | strict | GET / HTTP/1.0\r\nHost: a\r\n\r\n
+version_12 | strict | GET / HTTP/1.2\r\nHost: a\r\n\r\n
+version_20 | no | GET / HTTP/2.0\r\nHost: a\r\n\r\n
+version_long | no | GET / HTTP/1.10\r\nHost: a\r\n\r\n
+version_lower | no | GET / http/1.1\r\nHost: a\r\n\r\n
+version_none | no | GET /\r\nHost: a\r\n\r\n
+space_after_version | strict | GET / HTTP/1.1 \r\nHost: a\r\n\r\n
+line_feed_first_line | strict | GET / HTTP/1.1\nHost: a\r\n\r\n
+blank_line_before | strict | \r\nGET / HTTP/1.1\r\nHost: a\r\n\r\n
+
+# ---- ヘッダーの形
+no_space_after_colon | yes GET / 0 | GET / HTTP/1.1\r\nHost:a\r\n\r\n
+blanks_around_value | yes GET / 0 | GET / HTTP/1.1\r\nHost: \t a \t\r\n\r\n
+empty_value | yes GET / 0 | GET / HTTP/1.1\r\nHost: a\r\nX:\r\n\r\n
+odd_name | yes GET / 0 | GET / HTTP/1.1\r\nHost: a\r\n!#$%&'*+-.^_`|~: b\r\n\r\n
+high_in_value | yes GET / 0 | GET / HTTP/1.1\r\nHost: a\r\nX: \xe6\x9c\xac\xff\r\n\r\n
+colon_in_value | yes GET / 0 | GET / HTTP/1.1\r\nHost: a\r\nX: b:c\r\n\r\n
+space_before_colon | no | GET / HTTP/1.1\r\nHost: a\r\nX : b\r\n\r\n
+space_in_name | no | GET / HTTP/1.1\r\nHost: a\r\nX Y: b\r\n\r\n
+empty_name | no | GET / HTTP/1.1\r\nHost: a\r\n: b\r\n\r\n
+no_colon | no | GET / HTTP/1.1\r\nHost: a\r\nX\r\n\r\n
+high_in_name | no | GET / HTTP/1.1\r\nHost: a\r\nX\xe9: b\r\n\r\n
+folded | strict | GET / HTTP/1.1\r\nHost: a\r\nX: b\r\n c\r\n\r\n
+space_before_first | strict | GET / HTTP/1.1\r\n Host: a\r\n\r\n
+zero_in_value | strict | GET / HTTP/1.1\r\nHost: a\r\nX: b\0c\r\n\r\n
+control_in_value | strict | GET / HTTP/1.1\r\nHost: a\r\nX: b\x01c\r\n\r\n
+delete_in_value | strict | GET / HTTP/1.1\r\nHost: a\r\nX: b\x7fc\r\n\r\n
+return_in_value | strict | GET / HTTP/1.1\r\nHost: a\r\nX: b\rc\r\n\r\n
+line_feed_only | strict | GET / HTTP/1.1\r\nHost: a\r\nX: b\n\r\n
+line_feed_at_end | strict | GET / HTTP/1.1\r\nHost: a\r\n\n
+two_returns | strict | GET / HTTP/1.1\r\nHost: a\r\r\n\r\n
+unfinished | no | GET / HTTP/1.1\r\nHost: a\r\n
+unfinished_line | no | GET / HTTP/1.1\r\nHost: a
+unfinished_blank | no | GET / HTTP/1.1\r\nHost: a\r\n\r
+
+# ---- Host
+no_host | no | GET / HTTP/1.1\r\n\r\n
+two_hosts | no | GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n
+two_hosts_same | no | GET / HTTP/1.1\r\nHost: a\r\nhOST: a\r\n\r\n
+upper_host | yes GET / 0 | GET / HTTP/1.1\r\nHOST: a\r\n\r\n
+host_port | yes GET / 0 | GET / HTTP/1.1\r\nHost: example.com:8080\r\n\r\n
+host_ipv6 | yes GET / 0 | GET / HTTP/1.1\r\nHost: [::1]:80\r\n\r\n
+host_empty | strict | GET / HTTP/1.1\r\nHost:\r\n\r\n
+host_slash | no | GET / HTTP/1.1\r\nHost: a/b\r\n\r\n
+host_at | no | GET / HTTP/1.1\r\nHost: u@a\r\n\r\n
+host_two_words | no | GET / HTTP/1.1\r\nHost: a b\r\n\r\n
+
+# ---- 本文の長さ
+body | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello
+body_partial | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhe
+body_then_more | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhelloGET / HTTP/1.1\r\n
+body_zero | yes POST / 0 | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n
+body_leading_zeros | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0005\r\n\r\nhello
+body_lower_name | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\ncontent-length:5\r\n\r\nhello
+body_huge | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1000000000000001\r\n\r\n
+length_overflow | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 18446744073709551621\r\n\r\nhello
+length_empty | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length:\r\n\r\n
+length_plus | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: +5\r\n\r\nhello
+length_minus | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: -5\r\n\r\nhello
+length_hex | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 0x5\r\n\r\nhello
+length_two_words | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5 5\r\n\r\nhello
+length_list | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5, 5\r\n\r\nhello
+length_twice_same | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello
+length_twice | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello!
+
+# ---- request smuggling で知られる形
+chunked | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
+length_and_chunked | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nG
+chunked_and_length | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\nG
+chunked_unknown | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: xchunked\r\n\r\n0\r\n\r\n
+chunked_identity | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked, identity\r\n\r\n0\r\n\r\n
+chunked_space_colon | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding : chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n
+chunked_tab_value | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:\tchunked\r\n\r\n0\r\n\r\n
+chunked_hidden_in_value | strict | POST / HTTP/1.1\r\nHost: a\r\nX: b\rTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
+chunked_after_line_feed | strict | POST / HTTP/1.1\r\nHost: a\r\nX: b\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
+length_space_colon | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length : 5\r\n\r\nhello
+length_folded | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length:\r\n 5\r\n\r\nhello
