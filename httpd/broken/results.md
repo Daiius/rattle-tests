@@ -1325,7 +1325,7 @@ goal loop-byte-preserved, line 147 : is_value.loop-byte { this-call = this-call;
 
 ## web_file_accepts_blocking
 
-source: `68e316ff40299565`、Rattle: `f3536f265`
+source: `3de62a82fd3bc69c`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `(main {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} S
@@ -1334,16 +1334,16 @@ error: as printed, the two types differ only where one has `accept_flags` (expec
 
 ## web_file_answers_early
 
-source: `a65a2e684a74adfe`、Rattle: `f3536f265`
+source: `502ef90e81d640ff`、Rattle: `f3536f265`
 
 ```
 error: `receive` has goals that its tactic doesn't prove
-goal returns-then-count-eq0, line 170 : (receive-clauses generics.File-ghosts args.connection args.place args.yields args.crowded).ensures (option-Option-make-S
+goal returns-then-count-eq0, line 172 : (receive-clauses generics.File-ghosts args.connection args.place args.yields args.crowded).ensures (option-Option-make-S
 ```
 
 ## web_file_answers_silence
 
-source: `8d4d1e3220e223be`、Rattle: `f3536f265`
+source: `cb348dfb9e606fae`、Rattle: `f3536f265`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -1351,7 +1351,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_file_any_address
 
-source: `9a45cd873f3cbce6`、Rattle: `f3536f265`
+source: `618935200ff22511`、Rattle: `f3536f265`
 
 ```
 error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always-as-written {𝓁} record {} before.before.setsockopt_reuseaddr.io now (before.before.a
@@ -1359,7 +1359,7 @@ error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always
 
 ## web_file_claims_keep_alive
 
-source: `f98aaa0f29f457d7`、Rattle: `f3536f265`
+source: `b2d9bcdd63c4cfb4`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `persists known.split_at-request.result.0.now` (expected), at the start, and the other has `true` (f
@@ -1367,7 +1367,7 @@ error: as printed, the two types first differ where one has `persists known.spli
 
 ## web_file_cuts_large_file
 
-source: `89daf226cb14b3b1`、Rattle: `f3536f265`
+source: `0a2fdea422facfc9`、Rattle: `f3536f265`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -1375,7 +1375,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_file_drains_without_end
 
-source: `39e20b3fd7f96e59`、Rattle: `f3536f265`
+source: `5407cec5d750b6a9`、Rattle: `f3536f265`
 
 ```
 error: expected type `known.loop-total.total < leftover`, but this has type `known.loop-total.total < 9437184`
@@ -1383,7 +1383,7 @@ error: expected type `known.loop-total.total < leftover`, but this has type `kno
 
 ## web_file_follows_symlinks
 
-source: `8b3ae4d6721f1178`、Rattle: `f3536f265`
+source: `3929c0948fbe474c`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
@@ -1392,15 +1392,26 @@ error: as printed, the two types differ only where one has `657664` (expected), 
 
 ## web_file_forgets_late
 
-source: `43a638343864b98d`、Rattle: `f3536f265`
+source: `77dda2c4cfbc1386`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found)
 ```
 
+## web_file_forgets_listener
+
+source: `1a498288259e5edd`、Rattle: `f3536f265`
+
+```
+error: `needs.main-epoll_ctl_mod-requires-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-requires-goal` that can be nam
+error: `needs.main-epoll_ctl_mod-always-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-always-goal` that can be named f
+error: `main` has goals that its tactic doesn't prove
+goal epoll_ctl_del-always, line 408 : AtEveryEvent (λ now. os-linux-epoll_ctl_del-io-always-as-written { } loop-number.io now this-call in-Some.field-0.1 2 in-S
+```
+
 ## web_file_head_with_body
 
-source: `cfb9089b76e66e26`、Rattle: `f3536f265`
+source: `affcd6467fa089da`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two values differ only where one has `way.in-Some-wanted.field-0.1` (found) and the other has `true` (required)
@@ -1408,16 +1419,16 @@ error: computed as far as they go, the two values differ only where one has `way
 
 ## web_file_ignores_clock
 
-source: `9c774513c6f53f3d`、Rattle: `f3536f265`
+source: `ee0884170090351e`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 127 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
+goal returns, line 129 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
 ```
 
 ## web_file_late_as_bad
 
-source: `4c23426765a5ccee`、Rattle: `f3536f265`
+source: `cc4dd4bd5d097fa8`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two indices differ only where one has `56 ∷ 32 ∷ 82 ∷ 101 ∷ 113 ∷ 117 ∷ 101 ∷ 115 ∷ 116 ∷ 32 ∷ 84 ∷ 105 ∷ 109 ∷ 1…[1523 b
@@ -1425,7 +1436,7 @@ error: computed as far as they go, the two indices differ only where one has `56
 
 ## web_file_lingers_long
 
-source: `60cde0c6f5300de4`、Rattle: `f3536f265`
+source: `5ea87e9ab050504c`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `linger_limit` (expected), right after `Checks`, and the other has `200000000000` (found)
@@ -1433,7 +1444,7 @@ error: as printed, the two types first differ where one has `linger_limit` (expe
 
 ## web_file_long_time_limit
 
-source: `065b119b4bfb2e79`、Rattle: `f3536f265`
+source: `1a0968fe8466f532`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `time_limit` (expected), right after `Checks`, and the other has `100000000000` (found)
@@ -1441,7 +1452,7 @@ error: as printed, the two types first differ where one has `time_limit` (expect
 
 ## web_file_opens_unasked
 
-source: `bf279e04c059845d`、Rattle: `f3536f265`
+source: `2e5403916b8a6feb`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
@@ -1450,7 +1461,7 @@ error: as printed, the two types first differ where one has `way.in-Some-wanted.
 
 ## web_file_reads_after_ready
 
-source: `d4c97bd8445f0f53`、Rattle: `f3536f265`
+source: `45fb07974d6c9e08`、Rattle: `f3536f265`
 
 ```
 error: expected type `is_ready (take known.loop-size.size known.loop-size.place) ≡ false`, but this has type `is_ready (take 0 known.loop-size.place) ≡ false`
@@ -1459,7 +1470,7 @@ error: expected type `is_ready (take known.loop-size.size known.loop-size.place)
 
 ## web_file_reads_when_late
 
-source: `f457d7a2f22ffd5f`、Rattle: `f3536f265`
+source: `a031280bdc9caa74`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found)
@@ -1468,25 +1479,25 @@ error: computed as far as they go, the two types differ only where one has `true
 
 ## web_file_restarts_clock
 
-source: `d4e824939de9bb58`、Rattle: `f3536f265`
+source: `99de59481a75e8f0`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 127 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
+goal returns, line 129 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
 ```
 
 ## web_file_retries_failed_read
 
-source: `f77ae7bb5ec9d25d`、Rattle: `f3536f265`
+source: `df881bada9703302`、Rattle: `f3536f265`
 
 ```
 error: `is_nothing_yet` has goals that its tactic doesn't prove
-goal returns, line 116 : ⟦result ≡ true → error.now ≡ 11⟧ where error = args.error, result = after-if-eq.value
+goal returns, line 118 : ⟦result ≡ true → error.now ≡ 11⟧ where error = args.error, result = after-if-eq.value
 ```
 
 ## web_file_says_close_then_stays
 
-source: `4f7d12c83f95489c`、Rattle: `f3536f265`
+source: `693df04d4560a297`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `false` (expected), right after `respond`, and the other has `known.after-if-not-late.stays` (found)
@@ -1494,7 +1505,7 @@ error: as printed, the two types first differ where one has `false` (expected), 
 
 ## web_file_sends_from_start
 
-source: `309842b121e8a514`、Rattle: `f3536f265`
+source: `af8dd2ec3dd8e752`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1504,7 +1515,7 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_sends_when_late
 
-source: `c71d39d1eb0df455`、Rattle: `f3536f265`
+source: `48d85cd3c79ba9be`、Rattle: `f3536f265`
 
 ```
 error: expected type `beq known.in-Some.field-0 false ≡ true`, but this has type `Equal {𝓁} Bool (beq known.in-Some.field-0 true) true`
@@ -1513,17 +1524,17 @@ error: record `needs.linger-known-17` has no field `if-is_late-eq` (did you mean
 
 ## web_file_shuts_after_cut
 
-source: `c91c969f7ec6b1a0`、Rattle: `f3536f265`
+source: `b455bb84b35d4c68`、Rattle: `f3536f265`
 
 ```
 error: `converse` has goals that its tactic doesn't prove
-goal linger-requires-clause-made, line 306 : ⟦specs.HasMade connection.old.file.session⟧ where connection = { old = borrow-send.new; new = borrow-linger.new; }
-goal linger-requires-clause-said, line 306 : ⟦specs.HasSaid false connection.old.file⟧ where connection = { old = borrow-send.new; new = borrow-linger.new; }
+goal linger-requires-clause-made, line 308 : ⟦specs.HasMade connection.old.file.session⟧ where connection = { old = borrow-send.new; new = borrow-linger.new; }
+goal linger-requires-clause-said, line 308 : ⟦specs.HasSaid false connection.old.file⟧ where connection = { old = borrow-send.new; new = borrow-linger.new; }
 ```
 
 ## web_file_shuts_both
 
-source: `6b8d7a4ee88eafaa`、Rattle: `f3536f265`
+source: `4bbd00884777d159`、Rattle: `f3536f265`
 
 ```
 error: expected type `net-logged-impl-Connection-shutdown-requires-as-written generics.File-ghosts record {} known.this-call record {old = known.args.connection
@@ -1532,7 +1543,7 @@ error: computed as far as they go, the two types differ only where one has `1` (
 
 ## web_file_stays_after_close
 
-source: `e70464cdf143e95a`、Rattle: `f3536f265`
+source: `3751c93f2bcce45f`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `true` (expected), right after `Saying`, and the other has `false` (found)
@@ -1540,25 +1551,25 @@ error: as printed, the two types first differ where one has `true` (expected), r
 
 ## web_file_stays_after_cut
 
-source: `ff6d8c8b46069674`、Rattle: `f3536f265`
+source: `729f681216f9b7dd`、Rattle: `f3536f265`
 
 ```
 error: `send` has goals that its tactic doesn't prove
-goal returns-else-is_late, line 224 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
+goal returns-else-is_late, line 226 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
 ```
 
 ## web_file_trusts_broken_clock
 
-source: `4e1f9e93bc7526e1`、Rattle: `f3536f265`
+source: `594066439329da17`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 127 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
+goal returns, line 129 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
 ```
 
 ## web_file_trusts_failed_read
 
-source: `33ad1b1b9f8e5c03`、Rattle: `f3536f265`
+source: `bb3c10448069dce4`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `(Some (take known.loop-count.count known.args.contents.new))` (expected) and the oth
@@ -1566,7 +1577,7 @@ error: computed as far as they go, the two types differ only where one has `(Som
 
 ## web_file_writable
 
-source: `470ef6b6cf87630c`、Rattle: `f3536f265`
+source: `2a2c74bb09c6f2d5`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `657666` (expected) and the other has `657664` (found)

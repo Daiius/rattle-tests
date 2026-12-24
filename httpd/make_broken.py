@@ -341,6 +341,8 @@ LISTENER_MANY = {
 
 # std の File で接続と file を扱う版。約束は session をまたいで書いてある
 WEB_FILE = {
+    "forgets_listener": ("待ち受ける socket を登録し直すつもりで、登録を消す。そのあとに来た client に気づかなくなる。",
+                         "linux::epoll_ctl_mod(epoll, 3, listener, Some(&ARRIVALS))", "linux::epoll_ctl_del(epoll, 2, listener)"),
     "follows_symlinks": ("O_NOFOLLOW を付けずに開く。`public/` の中の symlink から外の file を返してしまう。",
                          "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0x80900;"),
     "writable": ("書き込める形で file を開く。", "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0xa0902;"),
