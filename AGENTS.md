@@ -58,4 +58,5 @@ CI は、変えた crate と、それに依存する crate の証明だけを検
 ## Git の運用
 
 - commit は、動作と証明を確かめた区切りで作る。背景や設計の判断は、README か `docs/` に書く。
+- PR は merge commit で merge する（squash・rebase はしない）。
 - push と force push は、持ち主に頼まれたときだけ行う。
