@@ -173,6 +173,17 @@ fn welcome(slot: &mut Slot, listener: u32, epoll: u32, number: u8) -> Arrival
     Arrival::One
 }
 
+/// 受け付けを待って並んでいる接続があるか。待たずに答える。調べられなかったときも、あるとみなす。
+fn is_queued(listener: u32) -> bool
+    always io { specs.Own (specs.After (specs.Looking listener) io.old) io.log }
+    ensures io { specs.After (specs.Looked listener result) io.old io.new }
+{
+    let [a, b, c, d] = listener.to_le_bytes();
+    // struct pollfd。1 は POLLIN
+    let mut entry = [a, b, c, d, 1, 0, 0, 0];
+    linux::poll(&mut entry, 1, 0) != 0
+}
+
 /// 開いている接続が 1 本もないか。
 fn is_empty(slots: &[Slot; SLOTS]) -> bool
     ensures { specs.IsEmpty slots.now result }
@@ -213,7 +224,7 @@ fn main() -> u8
         let time = if again { 0 } else { 1000 };
         let count = linux::epoll_wait(epoll, &mut events, EVENTS, time);
         let news = read_news(&events, count);
-        // 前の周で受け付けきれなかった
+        // 前の周で受け付けきれなかった。まだ並んでいることは、確かめてある
         let crowded = pending;
         if news.called && !stopping {
             // SHUT_RD。待ち受けをやめ、並んでいた接続も断る。開いている接続には影響しない
@@ -227,7 +238,15 @@ fn main() -> u8
             turn(&mut slots[number], news.ready[number], stopping || crowded && trying);
             if trying && !slots[number].is_open {
                 match welcome(&mut slots[number], listener, epoll, number as u8) {
-                    Arrival::One => again = again || !slots[number].is_open,
+                    Arrival::One => {
+                        again = again || !slots[number].is_open;
+                        // 譲らせて受け付けた。もう並んでいなければ、残りには譲らせない
+                        if crowded && !is_queued(listener) {
+                            pending = false;
+                            trying = false;
+                            again = false;
+                        }
+                    }
                     Arrival::NoMore => {
                         pending = false;
                         trying = false;
@@ -239,6 +258,16 @@ fn main() -> u8
                         again = false;
                     }
                 }
+            }
+        }
+        // 最後まで accept できたので、まだ並んでいるかどうかが分からない。遊んでいる接続を閉じる前に確かめる
+        if trying {
+            if is_queued(listener) {
+                // 並んでいると分かったばかりなら、眠らずに次の周で譲らせる。もう試した周なら、譲れる接続がなかった
+                again = again || !crowded;
+            } else {
+                pending = false;
+                again = false;
             }
         }
     }

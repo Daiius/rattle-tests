@@ -1,13 +1,14 @@
 -- システムコール 1 回ずつの形。`Serving` を書くための言葉で、ここだけでは何も約束していない。
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.std.specs.System.Io use Exchange, count_of
 from Rattle.std.specs.System.Linux use request
 from Rattle.std.specs.System.Signals use as_bytes, bits
 from Rattle.std.types use signal-Signal as Signal
 from RattleIntegers.Integer use negsuc, pos
 from native.List use get_elem?, get_or
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -89,6 +90,10 @@ Reports call number =
 -- 相手のアドレスは受け取らない。SOCK_CLOEXEC | SOCK_NONBLOCK を付ける。
 abbrev pub Accepts : (listener : ℕ) → Exchange → Type 0
 Accepts listener call = call.request ≡ request "accept4_no_address" [ listener, 0, 0, 0x80800 ] []
+
+-- poll。待ち受けの socket に、受け付けを待つ接続が並んでいるかを、眠らずに調べる。POLLIN
+abbrev pub Checks : (listener : ℕ) → Exchange → Type 0
+Checks listener call = call.request ≡ request "poll" [ 1, 0 ] [ little_endian 4 listener ++ [ 1, 0, 0, 0 ] ]
 
 abbrev pub Closes : (client : ℕ) → Exchange → Type 0
 Closes client call = call.request ≡ request "close" [ client ] []

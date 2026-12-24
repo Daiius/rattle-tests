@@ -3,12 +3,13 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.connection.specs use After
 from Rattle.epoll.specs use
-    AllMatch, Between, Door, GivesWay, Hears, IsDone, IsDraining, IsEmpty, IsSorted, Keeps, Matches, MaySleep, NotIdle, Prepared, Reports, Serving, Shuts, Taken,
-    Taking, Turned, Underway, Waits, Wakes, Welcomed, called, due, is_called, is_due, is_pressing, is_shut, no_connection, not_accepted, overdue, quiet, ready,
-    refused, shut, shuts, slots, stop_mark, takes_new, turn, waited
+    AllMatch, Between, Checks, Door, GivesWay, Hears, IsDone, IsDraining, IsEmpty, IsSorted, Keeps, Looked, Looking, Matches, MaySleep, NotIdle, Prepared, Reports, Serving, Shuts, Taken,
+    Taking, Turned, Underway, Waits, Wakes, Welcomed, called, due, is_called, is_due, is_pressing, is_shut, is_unsure, no_connection, none_queued, not_accepted, overdue, queued, quiet, ready,
+    refused, shut, shuts, slots, some_queued, still_queued, stop_mark, takes_new, turn, waited
 from Rattle.epoll.crate.proofs.News use reports_or_not
 from Rattle.epoll.types use NoMore, One, Refused, Slot
 from Rattle.std.specs.System.Io use Exchange
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.List use get_elem?, get_or, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-replicate, length-set, replicate, set, set-get_or
 from std.Bool use Bool, false, or-true, true, ◌||◌
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
@@ -47,6 +48,7 @@ not_called : (stopping : Bool) (door : Door) → Shows stopping door → is_call
 not_called true _ is = ap is_called is
 not_called false quiet _ = refl
 not_called false due _ = refl
+not_called false queued _ = refl
 not_called false overdue _ = refl
 not_called false refused _ = refl
 not_called false called never = absurd (cc only never)
@@ -57,6 +59,7 @@ only_shut true _ _ _ = refl
 only_shut false shut never _ = absurd (cc only never)
 only_shut false quiet _ never = absurd (cc only never)
 only_shut false due _ never = absurd (cc only never)
+only_shut false queued _ never = absurd (cc only never)
 only_shut false overdue _ never = absurd (cc only never)
 only_shut false refused _ never = absurd (cc only never)
 only_shut false called _ never = absurd (cc only never)
@@ -66,6 +69,7 @@ late_or_shut overdue _ = inl refl
 late_or_shut shut _ = inr refl
 late_or_shut quiet never = absurd (cc only never)
 late_or_shut due never = absurd (cc only never)
+late_or_shut queued never = absurd (cc only never)
 late_or_shut refused never = absurd (cc only never)
 late_or_shut called never = absurd (cc only never)
 
@@ -77,6 +81,7 @@ pub record Standing (listener epoll : ℕ) (stopping : Bool) (all : List Slot) (
   pub none_owed : (number : ℕ) → number < slots → get_or owed number false ≡ true → ⊥
   pub remembers : Remembers door pending
   pub shows : Shows stopping door
+  pub sure : is_unsure door ≡ false
   -- 待ち受けをやめたあとなら、遊んでいるだけの接続は残っていない
   pub drained : stopping ≡ true → (number : ℕ) → number < slots → NotIdle listener epoll number (get_or at.0 number [])
   pub may_sleep : is_due door ≡ true → again ≡ false → (number : ℕ) → number < slots → IsOpenAt all number
@@ -100,6 +105,7 @@ overdue_is_due : (door : Door) → is_late door ≡ true → is_due door ≡ tru
 overdue_is_due overdue _ = refl
 overdue_is_due quiet never = absurd (cc only never)
 overdue_is_due due _ = refl
+overdue_is_due queued _ = refl
 overdue_is_due refused never = absurd (cc only never)
 overdue_is_due called never = absurd (cc only never)
 overdue_is_due shut never = absurd (cc only never)
@@ -189,7 +195,7 @@ all_full {all = all} {records = records} it is_open number few none =
 pub starts : {listener epoll : ℕ} {empty_slot : Slot} {pending again : Bool} {calls : List Exchange} → empty_slot.is_open ≡ false
     → Prepared listener epoll calls → Standing listener epoll false (replicate slots empty_slot) pending again calls
 starts {listener} {epoll} {empty_slot} {pending} {again} {calls} closed prepared = record {
-  owed = replicate slots false; door = quiet; remembers = tt; shows = refl; drained = λ is. absurd (cc only is); may_sleep = λ is. absurd (cc only is);
+  owed = replicate slots false; door = quiet; remembers = tt; shows = refl; sure = refl; drained = λ is. absurd (cc only is); may_sleep = λ is. absurd (cc only is);
   none_owed = λ number few is. absurd (cc only (is, get_or-replicate false false slots few));
   at = (replicate slots [], ready calls prepared, record {
       how_many = length-replicate slots [];
@@ -220,7 +226,7 @@ mod _ {listener epoll time : ℕ} {stopping : Bool} {all : List Slot} {pending a
   sleeps : (heard : List Bool) (next : Door) → Hears call heard → Wakes it.door call next → At listener epoll all heard next (before ++ [ call ])
   sleeps heard next hears wakes =
       let (records, between, matches) = it.at in
-      (records, waited records it.owed heard it.door next time before call between it.none_owed may (not_called stopping it.door it.shows) draining waits hears wakes, matches)
+      (records, waited records it.owed heard it.door next time before call between it.none_owed may (not_called stopping it.door it.shows) it.sure draining waits hears wakes, matches)
 
   -- 眠っている間
   pub asleep : Serving (before ++ [ call ])
@@ -235,6 +241,8 @@ mod _ {listener epoll time : ℕ} {stopping : Bool} {all : List Slot} {pending a
       some_next quiet (inr not) = (due, inr (not, inl refl))
       some_next due (inl surely) = (called, inl (refl, surely))
       some_next due (inr not) = (overdue, inr (not, refl))
+      some_next queued (inl surely) = (called, inl (refl, surely))
+      some_next queued (inr not) = (overdue, inr (not, refl))
       some_next overdue (inl surely) = (called, inl (refl, surely))
       some_next overdue (inr not) = (overdue, inr (not, refl))
       some_next refused (inl surely) = (called, inl (refl, surely))
@@ -254,6 +262,7 @@ mod _ {listener epoll time : ℕ} {stopping : Bool} {all : List Slot} {pending a
         go : (door : Door) → Shows false door → Wakes door call called
         go quiet _ = inl (refl, reports)
         go due _ = inl (refl, reports)
+        go queued _ = inl (refl, reports)
         go overdue _ = inl (refl, reports)
         go refused _ = inl (refl, reports)
         go called never = absurd (cc only never)
@@ -291,6 +300,7 @@ mod _ {listener epoll time : ℕ} {stopping : Bool} {all : List Slot} {pending a
             let surely : now_pending ≡ true = is_now ∙ ap (pending ||◌) something ∙ or-true pending in
             round due (subst (λ door. Wakes door call due) (sym is) (inr (not, inl refl))) surely (λ _. surely) (λ never. absurd (cc only never)) refl
         go due is _ _ = still (subst (λ door. Remembers door pending) is it.remembers) (subst (λ door. Wakes door call overdue) (sym is) (inr (not, refl)))
+        go queued is _ _ = still (subst (λ door. Remembers door pending) is it.remembers) (subst (λ door. Wakes door call overdue) (sym is) (inr (not, refl)))
         go overdue is _ _ = still (subst (λ door. Remembers door pending) is it.remembers) (subst (λ door. Wakes door call overdue) (sym is) (inr (not, refl)))
         go refused is _ _ = still (subst (λ door. Remembers door pending) is it.remembers) (subst (λ door. Wakes door call overdue) (sym is) (inr (not, refl)))
         go called is _ _ = absurd (cc only (subst (λ stopping. Shows stopping called) still_open (subst (Shows stopping) is it.shows)))
@@ -323,14 +333,115 @@ finishes {listener} {epoll} {all = all} {calls = calls} it surely empty =
         let (slot, is_slot) = there_is all number (omega only (few, matches.size)) in
         subst (λ is_open. Keeps listener epoll number slot is_open (get_or records number [])) (empty number few slot is_slot) (matches.each number few slot is_slot))
 
--- 1 周したら、また眠れる
-pub went_round : {listener epoll : ℕ} {flags : List Bool} {crowded stopping pending trying again : Bool} {all : List Slot} {calls : List Exchange}
-    → InRound listener epoll slots slots flags crowded stopping pending trying again all calls → Standing listener epoll stopping all pending again calls
-went_round it = record {
-  owed = it.owed; door = it.door; at = it.at; remembers = it.remembers; shows = it.shows; drained = it.drained;
-  none_owed = λ number few is. omega only (few, (it.owes number few is).0);
-  may_sleep = λ is_due calm. it.all_open (it.tries is_due) calm;
+-- 1 周して、受け付けをやめていたら、また眠れる
+pub went_round : {listener epoll number : ℕ} {flags : List Bool} {crowded stopping pending trying again : Bool} {all : List Slot} {calls : List Exchange}
+    → slots ≤ number → trying ≡ false
+    → InRound listener epoll number number flags crowded stopping pending trying again all calls → Standing listener epoll stopping all pending again calls
+went_round went_all gave_up it = record {
+  owed = it.owed; door = it.door; at = it.at; remembers = it.remembers; shows = it.shows;
+  drained = λ surely other few. it.drained surely other (omega only (few, went_all));
+  none_owed = λ other few is. omega only (few, went_all, (it.owes other few is).0);
+  may_sleep = λ is_due. absurd (cc only (it.tries is_due, gave_up));
+  sure = settled_door it.door λ is_due. absurd (cc only (it.tries is_due, gave_up));
 }
+  where
+    settled_door : (door : Door) → (is_due door ≡ true → ⊥) → is_unsure door ≡ false
+    settled_door quiet _ = refl
+    settled_door due not = absurd (not refl)
+    settled_door queued _ = refl
+    settled_door overdue _ = refl
+    settled_door refused _ = refl
+    settled_door called _ = refl
+    settled_door shut _ = refl
+
+-- 1 周しても受け付けきったか分からないので、並んでいる接続があるかを調べる
+mod _ {listener epoll number : ℕ} {flags : List Bool} {crowded stopping pending trying again : Bool} {all : List Slot} {before end : List Exchange}
+    (tried : trying ≡ true) (it : InRound listener epoll number number flags crowded stopping pending trying again all before) where
+
+  new_ones : takes_new it.door ≡ true
+  new_ones = subst (λ stopping. Shows stopping it.door) (it.no_new tried) it.shows
+
+  now_at : {next : Door} (call : Exchange) → Between listener epoll it.at.0 it.owed next (before ++ [ call ]) → At listener epoll all it.owed next (before ++ [ call ])
+  now_at _ between = (it.at.0, between, it.at.2)
+
+  -- まだ並んでいる。譲らせている途中なら、そのまま続ける
+  record Found (call : Exchange) : Type 0 where
+    next : Door
+    between : Between listener epoll it.at.0 it.owed next (before ++ [ call ])
+    remembers : Remembers next pending
+    takes : takes_new next ≡ true
+    sure : is_unsure next ≡ false
+    as_late : is_late next ≡ true → is_late it.door ≡ true
+
+  found : (call : Exchange) → Checks listener call → (call.result ≡ pos 0 → ⊥) → Found call
+  found call checks some_there = go it.door refl
+    where
+      becomes_queued : is_pressing it.door ≡ false → Found call
+      becomes_queued calm = record {
+        next = queued; between = some_queued it.at.0 it.owed it.door before call it.at.1 new_ones calm checks some_there;
+        remembers = it.still_pending tried; takes = refl; sure = refl; as_late = λ is. absurd (cc only is);
+      }
+      go : (door : Door) → it.door ≡ door → Found call
+      go overdue is = record {
+        next = overdue; between = still_queued it.at.0 it.owed before call (subst (λ door. Between listener epoll it.at.0 it.owed door before) is it.at.1) checks some_there;
+        remembers = it.still_pending tried; takes = refl; sure = refl; as_late = λ _. ap is_late is;
+      }
+      go quiet is = becomes_queued (ap is_pressing is)
+      go due is = becomes_queued (ap is_pressing is)
+      go queued is = becomes_queued (ap is_pressing is)
+      go refused is = becomes_queued (ap is_pressing is)
+      go called is = becomes_queued (ap is_pressing is)
+      go shut is = absurd (cc only (new_ones, ap takes_new is))
+
+  pub in_look : (now : List Exchange) → After (Looking listener) before now → Serving now
+  in_look now (more, next, (call, is_more, checks)) = subst Serving (ap (before ++◌) is_more ∙ next) (elim (none_or_some call.result) [
+    | inl none ↦ at_rest (now_at call (none_queued it.at.0 it.owed it.door before call it.at.1 new_ones checks none))
+    | inr some_there ↦ at_rest (now_at call (found call checks some_there).between)
+  ])
+    where
+      none_or_some : (answer : ℤ) → (answer ≡ pos 0) ⊎ (answer ≡ pos 0 → ⊥)
+      none_or_some (pos zero) = inl refl
+      none_or_some (pos (suc _)) = inr λ is. absurd (cc only is)
+      none_or_some (negsuc _) = inr λ is. absurd (cc only is)
+
+  -- 周の途中で調べた
+  pub goes_on_none : After (Looked listener false) before end → InRound listener epoll number number flags crowded stopping false false false all end
+  goes_on_none (more, next, (call, is_more, checks, none)) = record {
+    owed = it.owed; door = quiet; owes = it.owes; remembers = tt; tries = λ is. absurd (cc only is); no_new = λ is. absurd (cc only is);
+    at = subst (At listener epoll all it.owed quiet) (ap (before ++◌) is_more ∙ next) (now_at call (none_queued it.at.0 it.owed it.door before call it.at.1 new_ones checks none));
+    shows = subst (λ stopping. Shows stopping quiet) (sym (it.no_new tried)) refl; drained = λ is. absurd (cc only (is, it.no_new tried));
+    keeps_waiting = λ is. absurd (cc only is); still_pending = λ is. absurd (cc only is); all_open = λ is. absurd (cc only is);
+  }
+
+  pub goes_on_some : After (Looked listener true) before end → InRound listener epoll number number flags crowded stopping pending trying again all end
+  goes_on_some (more, next, (call, is_more, checks, some_there)) = let it_is = found call checks some_there in record {
+    owed = it.owed; door = it_is.next; owes = it.owes; remembers = it_is.remembers; tries = λ _. tried; no_new = it.no_new;
+    at = subst (At listener epoll all it.owed it_is.next) (ap (before ++◌) is_more ∙ next) (now_at call it_is.between);
+    shows = subst (λ stopping. Shows stopping it_is.next) (sym (it.no_new tried)) it_is.takes; drained = λ is. absurd (cc only (is, it.no_new tried));
+    keeps_waiting = λ late. it.keeps_waiting (it_is.as_late late); still_pending = it.still_pending; all_open = it.all_open;
+  }
+
+  settled : (went_all : slots ≤ number) {next : Door} {now_pending now_again : Bool} → At listener epoll all it.owed next end → Remembers next now_pending → takes_new next ≡ true → is_unsure next ≡ false
+      → (is_due next ≡ true → now_again ≡ false → again ≡ false) → Standing listener epoll stopping all now_pending now_again end
+  settled went_all {next} at remembers new sure same = record {
+    sure = sure;
+    owed = it.owed; door = next; at = at; remembers = remembers;
+    shows = subst (λ stopping. Shows stopping next) (sym (it.no_new tried)) new;
+    drained = λ is. absurd (cc only (is, it.no_new tried));
+    none_owed = λ other few is. omega only (few, went_all, (it.owes other few is).0);
+    may_sleep = λ is_due calm other few. it.all_open tried (same is_due calm) other (omega only (few, went_all));
+  }
+
+  pub finds_none : slots ≤ number → After (Looked listener false) before end → Standing listener epoll stopping all false false end
+  finds_none went_all (more, next, (call, is_more, checks, none)) =
+      settled went_all (subst (At listener epoll all it.owed quiet) (ap (before ++◌) is_more ∙ next)
+        (now_at call (none_queued it.at.0 it.owed it.door before call it.at.1 new_ones checks none))) tt refl refl (λ never. absurd (cc only never))
+
+  pub finds_some : slots ≤ number → {now_again : Bool} → (now_again ≡ false → again ≡ false) → After (Looked listener true) before end → Standing listener epoll stopping all pending now_again end
+  finds_some went_all calmer (more, next, (call, is_more, checks, some_there)) =
+      let it_is = found call checks some_there in
+      settled went_all (subst (At listener epoll all it.owed it_is.next) (ap (before ++◌) is_more ∙ next)
+        (now_at call it_is.between)) it_is.remembers it_is.takes it_is.sure (λ _. calmer)
 
 -- ---- slot 1 つの番
 

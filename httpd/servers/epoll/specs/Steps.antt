@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.connection.specs use Blocked, Paused, Sane
-from Rattle.epoll.specs.Calls use Accepts, Failed, Succeeded, WatchesClient, slots, stop_mark, stop_signals
+from Rattle.epoll.specs.Calls use Accepts, Checks, Failed, Succeeded, WatchesClient, slots, stop_mark, stop_signals
 from Rattle.epoll.specs.Server use Bound, Handles, HasSubscribed, Listening, NotIdle, Prepared, Resting, Subscribing, Turned, Unable, Underway, Visit, Watching
 from Rattle.epoll.types use Arrival, NoMore, One, Refused, Slot
 from Rattle.std.specs.System.Io use Exchange
@@ -67,6 +67,14 @@ Welcomed listener _ _ NoMore after more =
     (call : Exchange) × ([ call ] ≡ more) × Accepts listener call × Blocked call × (after.is_open ≡ false)
 Welcomed listener _ _ Refused after more =
     (call : Exchange) × ([ call ] ≡ more) × Accepts listener call × Failed call × (after.is_open ≡ false)
+
+-- 並んでいる接続があるかを調べている。調べ終えて、`found` と答えた。
+abbrev pub Looking : (listener : ℕ) (more : List Exchange) → Type 0
+Looking listener more = (call : Exchange) × ([ call ] ≡ more) × Checks listener call
+
+abbrev pub Looked : (listener : ℕ) (found : Bool) (more : List Exchange) → Type 0
+Looked listener true more = (call : Exchange) × ([ call ] ≡ more) × Checks listener call × (call.result ≡ pos 0 → ⊥)
+Looked listener false more = (call : Exchange) × ([ call ] ≡ more) × Checks listener call × (call.result ≡ pos 0)
 
 -- epoll_wait の答えの読み取り。`index` 番目の知らせの目印が、どの slot のものか、待ち受けのものかに振り分けてある。
 abbrev pub IsSorted : (ready : List Bool) (arrived called : Bool) (number : ℕ) → Type 0

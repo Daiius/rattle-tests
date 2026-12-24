@@ -11,7 +11,7 @@ from Rattle.connection.specs use Conversation, Earlier, Ended, IsIdle, IsWaiting
 from Rattle.epoll.specs use quiet as quiet_door
 from Rattle.epoll.specs use
     Accepts, Between, Bound, Door, Exits, IsDone, Listening, MayClose, Prepared, Preparing, Reports, Resting, Serving, Succeeded, Turned, Underway, Visit, Waits,
-    Wakes, Watching, accepting, asks, binds, blocks, called, closes, closing, creates, due, empty, is_called, is_shut, keeps, listens, no_connection, not_accepted, opens, overdue, ready, refused, registers, reuses, shut, shuts, slots,
+    Wakes, Watching, accepting, asks, binds, blocks, called, closes, closing, creates, due, empty, is_called, is_shut, keeps, listens, no_connection, none_queued, not_accepted, opens, overdue, queued, ready, refused, registers, reuses, shut, shuts, slots, some_queued, still_queued,
     stop_mark, stop_signals, subscribing, turn, visiting, waited, waiting, watches
 from Rattle.std.specs.System.Io use Exchange
 from Rattle.std.specs.System.Linux use Appends, request
@@ -36,9 +36,12 @@ from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 pub always_32 : {listener epoll : ℕ} {owed : List Bool} {door : Door} (records : List (List Exchange)) (calls : List Exchange)
     → Between listener epoll records owed door calls → length records ≡ slots
 always_32 _ _ (ready _ _) = length-replicate slots []
-always_32 _ _ (waited records _ _ _ _ _ before _ it _ _ _ _ _ _ _) = always_32 records before it
+always_32 _ _ (waited records _ _ _ _ _ before _ it _ _ _ _ _ _ _ _) = always_32 records before it
 always_32 _ _ (no_connection records _ _ before _ it _ _ _) = always_32 records before it
 always_32 _ _ (not_accepted records _ _ before _ it _ _ _) = always_32 records before it
+always_32 _ _ (none_queued records _ _ before _ it _ _ _) = always_32 records before it
+always_32 _ _ (some_queued records _ _ before _ it _ _ _ _) = always_32 records before it
+always_32 _ _ (still_queued records _ before _ it _ _) = always_32 records before it
 always_32 _ _ (shuts records _ before _ it _) = always_32 records before it
 always_32 _ _ (turn number records _ _ before _ left _ it _ _ _ _ _) = length-set records number left ∙ always_32 records before it
 
@@ -60,9 +63,12 @@ pub all_wait : {listener epoll : ℕ} {owed : List Bool} {door : Door} (records 
     → Between listener epoll records owed door calls → (number : ℕ) → number < slots
     → Resting listener epoll number (get_or records number [])
 all_wait _ _ (ready _ _) number few = subst (Resting _ _ number) (sym (get_or-replicate [] [] slots few)) empty
-all_wait _ _ (waited records _ _ _ _ _ before _ it _ _ _ _ _ _ _) number few = all_wait records before it number few
+all_wait _ _ (waited records _ _ _ _ _ before _ it _ _ _ _ _ _ _ _) number few = all_wait records before it number few
 all_wait _ _ (no_connection records _ _ before _ it _ _ _) number few = all_wait records before it number few
 all_wait _ _ (not_accepted records _ _ before _ it _ _ _) number few = all_wait records before it number few
+all_wait _ _ (none_queued records _ _ before _ it _ _ _) number few = all_wait records before it number few
+all_wait _ _ (some_queued records _ _ before _ it _ _ _ _) number few = all_wait records before it number few
+all_wait _ _ (still_queued records _ before _ it _ _) number few = all_wait records before it number few
 all_wait _ _ (shuts records _ before _ it _) number few = all_wait records before it number few
 all_wait {listener} {epoll} _ _ (turn number records _ _ before now left few it _ _ _ _ turned) other few_too = elim (same_or_not number other) [
   | inl same ↦
@@ -292,12 +298,15 @@ quiet_after before call it (o, c) =
 pub open_at_rest : {listener epoll : ℕ} {owed : List Bool} {door : Door} (records : List (List Exchange)) (calls : List Exchange)
     → Between listener epoll records owed door calls → Leaves (taken records) calls
 open_at_rest _ _ (ready calls it) = let (o, c) = prepared calls it in omega only (o, c, none_taken slots)
-open_at_rest _ _ (waited records _ _ _ _ _ before call it _ _ _ _ (is, _) _ _) =
+open_at_rest _ _ (waited records _ _ _ _ _ before call it _ _ _ _ _ (is, _) _ _) =
     quiet_after before call (open_at_rest records before it) (quiet "epoll_wait" call is refl refl)
 open_at_rest _ _ (no_connection records _ _ before call it _ accepts is) =
     quiet_after before call (open_at_rest records before it) (an_accept call (negsuc 10) accepts is)
 open_at_rest _ _ (not_accepted records _ _ before call it _ accepts (error, is)) =
     quiet_after before call (open_at_rest records before it) (an_accept call (negsuc error) accepts is)
+open_at_rest _ _ (none_queued records _ _ before call it _ checks _) = quiet_after before call (open_at_rest records before it) (quiet "poll" call checks refl refl)
+open_at_rest _ _ (some_queued records _ _ before call it _ _ checks _) = quiet_after before call (open_at_rest records before it) (quiet "poll" call checks refl refl)
+open_at_rest _ _ (still_queued records _ before call it checks _) = quiet_after before call (open_at_rest records before it) (quiet "poll" call checks refl refl)
 open_at_rest _ _ (shuts records _ before call it is) = quiet_after before call (open_at_rest records before it) (quiet "shutdown" call is refl refl)
 open_at_rest _ _ (turn number records _ _ before now left few it _ _ _ _ turned) =
     let old = get_or records number [] in
@@ -348,7 +357,7 @@ onward more (first, wait, after, is, reports) = (first, wait, after ++ more, sym
 pub only_when_asked : {listener epoll : ℕ} {owed : List Bool} (door : Door) (records : List (List Exchange)) (calls : List Exchange)
     → Between listener epoll records owed door calls → is_called door || is_shut door ≡ true → WasAsked calls
 only_when_asked _ _ _ (ready _ _) never = absurd (cc only never)
-only_when_asked _ _ _ (waited records _ _ door next _ before call it _ _ _ _ _ _ wakes) is =
+only_when_asked _ _ _ (waited records _ _ door next _ before call it _ _ _ _ _ _ _ wakes) is =
     go (λ was. onward [ call ] (only_when_asked door records before it (ap (λ door. is_called door || is_shut door) was))) door refl wakes
   where
     asked_now : ((next ≡ called) × Reports call stop_mark) → WasAsked (before ++ [ call ])
@@ -362,6 +371,8 @@ only_when_asked _ _ _ (waited records _ _ door next _ before call it _ _ _ _ _ _
     go _ quiet_door _ (inr (_, inr (same, _))) = absurd (not_so same refl)
     go _ due _ (inl it) = asked_now it
     go _ due _ (inr (_, same)) = absurd (not_so same refl)
+    go _ queued _ (inl it) = asked_now it
+    go _ queued _ (inr (_, same)) = absurd (not_so same refl)
     go _ overdue _ (inl it) = asked_now it
     go _ overdue _ (inr (_, same)) = absurd (not_so same refl)
     go _ refused _ (inl it) = asked_now it
@@ -370,6 +381,9 @@ only_when_asked _ _ _ (waited records _ _ door next _ before call it _ _ _ _ _ _
     go _ called _ (inr (_, same)) = absurd (not_so same refl)
 only_when_asked _ _ _ (no_connection _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
 only_when_asked _ _ _ (not_accepted _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+only_when_asked _ _ _ (none_queued _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+only_when_asked _ _ _ (some_queued _ _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+only_when_asked _ _ _ (still_queued _ _ _ _ _ _ _) never = absurd (cc only never)
 only_when_asked _ _ _ (shuts records _ before call it _) _ = onward [ call ] (only_when_asked called records before it refl)
 only_when_asked door _ _ (turn _ records _ _ before now _ _ it _ _ _ _ _) is = onward now (only_when_asked door records before it is)
 
