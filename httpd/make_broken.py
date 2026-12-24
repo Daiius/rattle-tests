@@ -340,7 +340,8 @@ WEB_FILE = {
     "writable": ("書き込める形で file を開く。", "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0xa0902;"),
     "any_address": ("127.0.0.1 ではなく、すべての address で待ち受ける。",
                     "[2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]", "[2, 0, 70, 165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"),
-    "answers_early": ("リクエストがそろう前に応答する。", "while size < MOST && !is_ready(", "while size < 1 && !is_ready("),
+    "answers_early": ("リクエストの途中で相手が閉じても、そろったものとして応答する。",
+                      "        if count == 0 {\n            return None;", "        if count == 0 {\n            return Some((size, false));"),
     "reads_after_ready": ("そろったかどうかを、届いた分ではなく空の列で調べる。そろったあとも読み続ける。",
                           "while size < MOST && !is_ready(place.split_at(size).0) {",
                           "while size < MOST && !is_ready(place.split_at(0).0) {"),
@@ -361,6 +362,19 @@ WEB_FILE = {
                             "    error.raw_os_error() == Some(NOTHING_YET as i32)", "    error.raw_os_error() == Some(NOTHING_YET as i32) || true"),
     "accepts_blocking": ("SOCK_NONBLOCK を付けずに受け付ける。1 本の接続を待つ間、ほかの全部が止まる。",
                          "const ACCEPT_FLAGS: u32 = 0x80800;", "const ACCEPT_FLAGS: u32 = 0x80000;"),
+    "long_time_limit": ("制限時間が 100 秒になっている。", "= 10_000_000_000;", "= 100_000_000_000;"),
+    "ignores_clock": ("時計は読むが、どの時刻でも時間内とみなす。",
+                      "Some(now.duration_since(started).as_nanos() >= TIME_LIMIT)", "Some(false)"),
+    "trusts_broken_clock": ("時計が読めなかったとき、時間内とみなす。", "        Err(_) => None,\n    }\n}\n\n/// リクエストを",
+                            "        Err(_) => Some(false),\n    }\n}\n\n/// リクエストを"),
+    "restarts_clock": ("始めの時刻ではなく、いま読んだ時刻から計る。毎回計り直すのと同じで、時間切れにならない。",
+                       "now.duration_since(started).as_nanos() >= TIME_LIMIT", "now.duration_since(now).as_nanos() >= TIME_LIMIT"),
+    "reads_when_late": ("時間内か時間切れかを取り違える。時間切れになってから読む。",
+                        "            Some(false) => {}\n            Some(true) => return Some((size, true)),",
+                        "            Some(true) => {}\n            Some(false) => return Some((size, true)),"),
+    "forgets_late": ("時間切れになったリクエストを、そろったものとして扱う。",
+                     "Some(true) => return Some((size, true)),", "Some(true) => return Some((size, false)),"),
+    "late_as_bad": ("時間切れのときに、408 ではなく 400 を返す。", "&pages::REQUEST_TIMEOUT", "&pages::BAD_REQUEST"),
 }
 
 
@@ -405,6 +419,10 @@ for kind, table in TABLES.items():
         make(kind, short, why, [(old, new)], dropped=dropped[0] if dropped else ())
 for short, (why, changes, proof_changes) in LISTENER_MANY.items():
     make("listener", short, why, changes, proof_changes)
+# 判定を逆にすると、証明で使う名前も変わる。名前の違いだけで拒否されないよう、証明の側も合わせる
+make("web_file", "sends_when_late", "時間内か時間切れかを取り違える。時間切れになってから送る。",
+     [("let Some(false) = is_late(connection, started) else", "let Some(true) = is_late(connection, started) else")],
+     [("if-is_late-eq0", "if-is_late-eq")])
 if ONLY_CHECK:
     old = [made.name for made in sorted(TARGET.iterdir())
            if files_of(made) != files_of(ROOT / "broken" / made.name)
@@ -413,4 +431,4 @@ if ONLY_CHECK:
     if old:
         sys.exit(f"broken/ が古い（{len(old)} 件。{old[0]} など）。httpd/make_broken.py で作り直す")
     sys.exit()
-print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件")
+print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件、web_file（証明も合わせるもの）1 件")

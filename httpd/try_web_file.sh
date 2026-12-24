@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# servers/web_file が、何本もの接続を並行して進めるかを確かめる。15 秒ほどで終わる。
+# servers/web_file が、何本もの接続を並行して進め、時間切れで閉じるかを確かめる。25 秒ほどで終わる。
 #   write が待たされる場合も通すため、専用の network namespace の中だけで送信 buffer を絞る。ホストの設定は変えない。
 set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/web_file/web_file
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
@@ -13,7 +13,7 @@ site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $site' EXIT
 sleep 0.5
 python3 - "$site/public/big" $pid <<'PY'
-import os, socket, sys, time
+import os, select, socket, sys, time
 failed = 0; big = open(sys.argv[1], "rb").read(); pid = sys.argv[2]
 def fds(): return len(os.listdir(f"/proc/{pid}/fd"))
 def ticks(): return sum(map(int, open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[11:13]))
@@ -54,6 +54,25 @@ used = ticks(); time.sleep(1.5); used = ticks() - used
 check("待っている間、CPU を使わない", used <= 3, f"1.5 秒で {used} tick")
 silent.pop().close(); late.settimeout(5); check("1 本空くと、33 本目に応答する", body(rest(late)) == b"hello\n")
 for s in silent + more: s.close()
-time.sleep(1.3); after = fds(); check("fd の数は元のまま", before == after, f"{before} → {after}")
+time.sleep(1.3)
+
+# 時間切れ。10 秒に達したことに気づくのは、長くても 2 秒ほどあと
+start = time.time(); half, trickle, stuck = connect(), connect(), connect(small=True)
+half.sendall(request("/small")[:9]); stuck.sendall(request("/big"))
+got = {half: b"", trickle: b""}; ended = {}; reset = set()
+while len(ended) < 2 and time.time() - start < 15:
+    for s in select.select([s for s in got if s not in ended], [], [], 0.5)[0]:
+        try: more = s.recv(65536)
+        except ConnectionResetError: more = b""; reset.add(s)  # 読まれていない byte が残っていた
+        got[s] += more
+        if not more: ended[s] = time.time() - start
+    if not got[trickle]: trickle.sendall(b"G")
+in_time = lambda s: 10 <= ended.get(s, 0) < 12.5
+check("途中で止まったリクエストに、10 秒で 408 を返して閉じる", got[half].startswith(b"HTTP/1.1 408") and in_time(half), f"{ended.get(half, 0):.1f} 秒")
+check("1 byte ずつ送り続けても、10 秒で閉じる", in_time(trickle), f"{ended.get(trickle, 0):.1f} 秒、408 は{'届いた' if got[trickle].startswith(b'HTTP/1.1 408') else '届かない'}、{'RST' if trickle in reset else 'FIN'} で終わり")
+time.sleep(max(0, start + 12.5 - time.time())); gone = fds(); count = len(body(rest(stuck)))
+check("受け取らない client への送信も、10 秒でやめて閉じる", gone == before and count < len(big), f"{count} byte で終わり")
+got, _ = ask("/small"); check("そのあとも応答する", body(got) == b"hello\n")
+time.sleep(0.2); after = fds(); check("fd の数は元のまま", before == after, f"{before} → {after}")
 sys.exit(failed)
 PY

@@ -1,15 +1,18 @@
 -- 約束の本体。どの call が許されるか
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
-from Rattle.answers.specs use file_response, is_ready, respond, wanted
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
+from Rattle.answers.specs use file_response, is_ready, request_timeout, respond, wanted
 from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
+from Rattle.std.specs.System.Fs.Control use IsClock, clock
+from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read, bytes_written
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos
+from native.Bool use leb
 from native.List use length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -79,39 +82,69 @@ FetchedIn log file name found =
 
 -- ---- 接続の session
 
+-- 時計を読んだ。読めなかったときの答えには意味がない
+abbrev pub Reads : Exchange → Type 0
+Reads call = IsClock call × (code : ℕ) × (call.result ≡ pos code)
+
+-- 受信と送信の、それぞれの制限時間。時計（CLOCK_MONOTONIC）の単位はナノ秒
+abbrev pub time_limit : ℕ
+time_limit = 10 * 10 ^ 9
+
+abbrev pub is_late : (started now : ℕ) → Bool
+is_late started now = leb time_limit (now - started)
+
 -- まだ何も届いていない（EAGAIN、番号は 11）。`negsuc n` は `-(n + 1)` のこと
 abbrev pub IsNothingYet : Exchange → Type 0
 IsNothingYet call = call.result ≡ negsuc 10
 
 -- 受け付けて、リクエストを読んでいる途中。`input` はこれまでに届いた全部。
--- どの read も 1 byte 以上を返したか、まだ何も届いていなかった。**ほかの理由で失敗したあとや、相手が閉じたあとは、もう読まない**
-pub data Hearing : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → Type 0 where
-  accepted : (call : Exchange) (listener descriptor : ℕ) → IsAccept listener accept_flags call
-      → call.result ≡ pos descriptor
-      → Hearing [ call ] descriptor []
-  heard : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (size count : ℕ) (call : Exchange)
-      → Hearing calls descriptor input
+-- どの read も 1 byte 以上を返したか、まだ何も届いていなかった。**ほかの理由で失敗したあとや、相手が閉じたあとは、もう読まない。**
+-- `started` は受信を始めた時刻。`last` は、直前の呼び出しが時計なら、その時刻。**どの read も、時計を読んだ直後にだけできる**
+pub data Hearing :
+    (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (input : List ℕ) → Type 0 where
+  accepted : (call clock : Exchange) (listener descriptor : ℕ) → IsAccept listener accept_flags call
+      → call.result ≡ pos descriptor → Reads clock
+      → Hearing [ call, clock ] descriptor (reading clock) (some (reading clock)) []
+  checked : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (input : List ℕ) (clock : Exchange)
+      → Hearing calls descriptor started last input → Reads clock
+      → Hearing (calls ++ [ clock ]) descriptor started (some (reading clock)) input
+  heard : (calls : List Exchange) (descriptor started now : ℕ) (input : List ℕ) (size count : ℕ) (call : Exchange)
+      → Hearing calls descriptor started (some now) input → is_late started now ≡ false
       → IsRead descriptor size call → call.result ≡ pos (suc count)
-      → Hearing (calls ++ [ call ]) descriptor (input ++ bytes_read call)
-  waited : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (size : ℕ) (call : Exchange)
-      → Hearing calls descriptor input
+      → Hearing (calls ++ [ call ]) descriptor started none (input ++ bytes_read call)
+  waited : (calls : List Exchange) (descriptor started now : ℕ) (input : List ℕ) (size : ℕ) (call : Exchange)
+      → Hearing calls descriptor started (some now) input → is_late started now ≡ false
       → IsRead descriptor size call → IsNothingYet call
-      → Hearing (calls ++ [ call ]) descriptor input
+      → Hearing (calls ++ [ call ]) descriptor started none input
 
--- リクエストがそろい、応答を書いている途中。`sent` は、これまでに送った全部
-pub data Saying (input : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (sent : List ℕ) → Type 0 where
-  ready : (calls : List Exchange) (descriptor : ℕ) → Hearing calls descriptor input → IsReady input
-      → Saying input calls descriptor []
-  said : (calls : List Exchange) (descriptor : ℕ) (sent bytes : List ℕ) (call : Exchange)
-      → Saying input calls descriptor sent → IsWrite descriptor bytes call
-      → Saying input (calls ++ [ call ]) descriptor (sent ++ bytes_written call)
+-- 受信を終えた。リクエストがそろったか（`late` が false）、その前に時間切れになったか（true）のどちらか
+pub data HasHeard (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) : (late : Bool) → Type 0 where
+  whole_request : (started : ℕ) (last : Option ℕ) → Hearing calls descriptor started last input → IsReady input
+      → HasHeard calls descriptor input false
+  ran_out : (started now : ℕ) → Hearing calls descriptor started (some now) input → is_late started now ≡ true
+      → HasHeard calls descriptor input true
 
--- `input` への正しい応答。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの
-pub data Responds (log : Log) (input : List ℕ) : (response : List ℕ) → Type 0 where
-  fixed : wanted input ≡ none → Responds log input (respond false input)
+-- 応答を書いている途中。`sent` は、これまでに送った全部。時間は受信と別に計り直し、**どの write も、時計を読んだ直後にだけできる**
+pub data Saying (late : Bool) (input : List ℕ) :
+    (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ) → Type 0 where
+  answering : (calls : List Exchange) (descriptor : ℕ) (clock : Exchange)
+      → HasHeard calls descriptor input late → Reads clock
+      → Saying late input (calls ++ [ clock ]) descriptor (reading clock) (some (reading clock)) []
+  timed : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ) (clock : Exchange)
+      → Saying late input calls descriptor started last sent → Reads clock
+      → Saying late input (calls ++ [ clock ]) descriptor started (some (reading clock)) sent
+  said : (calls : List Exchange) (descriptor started now : ℕ) (sent bytes : List ℕ) (call : Exchange)
+      → Saying late input calls descriptor started (some now) sent → is_late started now ≡ false
+      → IsWrite descriptor bytes call
+      → Saying late input (calls ++ [ call ]) descriptor started none (sent ++ bytes_written call)
+
+-- `input` への正しい応答。時間切れなら 408 だけ。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの
+pub data Responds (log : Log) (input : List ℕ) : (late : Bool) (response : List ℕ) → Type 0 where
+  timed_out : Responds log input true request_timeout
+  fixed : wanted input ≡ none → Responds log input false (respond false input)
   from_file : (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Option (List ℕ))
       → wanted input ≡ some (name, with_body) → FetchedIn log file name found
-      → Responds log input (file_response false input name with_body found)
+      → Responds log input false (file_response false input name with_body found)
 
 -- ---- 1 つの call が許されるか
 
@@ -119,28 +152,31 @@ pub data Responds (log : Log) (input : List ℕ) : (response : List ℕ) → Typ
 abbrev pub Wants : (log : Log) (name : List ℕ) → Type 0
 Wants log name =
     (connection descriptor : ℕ) × (calls later : List Exchange) × (input : List ℕ) × (with_body : Bool)
-    × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
+    × (calls ++ later ≡ history connection log) × HasHeard calls descriptor input false
     × (wanted input ≡ some (name, with_body))
 
--- 接続から読んでよいのは、リクエストがまだそろっていないときだけ
+-- 接続から読んでよいのは、リクエストがまだそろっておらず、直前に読んだ時計で時間内のときだけ
 abbrev pub MayHear : (calls : List Exchange) (descriptor : ℕ) → Type 0
 MayHear calls descriptor =
-    (input : List ℕ) × Hearing calls descriptor input × (is_ready input ≡ false) × (length input < most)
+    (started now : ℕ) × (input : List ℕ) × Hearing calls descriptor started (some now) input
+    × (is_late started now ≡ false) × (is_ready input ≡ false) × (length input < most)
 
 -- file から読んでよいのは、まだ続きがあるときだけ。合わせて `largest` bytes まで
 abbrev pub MayLoad : (calls : List Exchange) (descriptor size : ℕ) → Type 0
 MayLoad calls descriptor size =
     (name contents : List ℕ) × Loading name calls descriptor contents × (length contents + size ≤ largest)
 
--- **書いてよいのは、そろったリクエストへの正しい応答の、まだ送っていない部分の先頭だけ。**
+-- **書いてよいのは、正しい応答の、まだ送っていない部分の先頭だけ。** それも、直前に読んだ時計で時間内のときだけ。
 -- 応答は書くたびに選び直せるが、送った部分と合わせて 1 つの正しい応答になっている必要があるので、
 -- 送り終えた応答は、どれも 1 回の読み込みから作ったものになる
 abbrev pub MaySay : (log : Log) (calls : List Exchange) (descriptor : ℕ) (bytes : List ℕ) → Type 0
 MaySay log calls descriptor bytes =
-    (input sent response rest : List ℕ) × Saying input calls descriptor sent × Responds log input response
+    (late : Bool) × (started now : ℕ) × (input sent response rest : List ℕ)
+    × Saying late input calls descriptor started (some now) sent × (is_late started now ≡ false)
+    × Responds log input late response
     × (sent ++ (bytes ++ rest) ≡ response)
 
--- 接続にも file にも関わらない call。待ち受けるのは `address` だけ
+-- 接続にも file にも触れない call。待ち受けるのは `address` だけ
 pub data IsSetup : SystemRequest → Type 0 where
   creates : IsSetup (record { name = "socket"; arguments = [ 2, 0x80801, 0 ]; sent = [] })
   reuses : (listener : ℕ)
@@ -150,6 +186,7 @@ pub data IsSetup : SystemRequest → Type 0 where
   watches : IsSetup (record { name = "epoll_create1"; arguments = [ 0x80000 ]; sent = [] })
   adds : (epoll file : ℕ) (event : List ℕ)
       → IsSetup (record { name = "epoll_ctl_add"; arguments = [ epoll, 1, file, 1 ]; sent = [ event ] })
+  asks_clock : IsSetup (clock true)
   waits : (epoll limit : ℕ) → IsSetup (record { name = "epoll_wait"; arguments = [ epoll, 33, limit ]; sent = [] })
 
 pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where

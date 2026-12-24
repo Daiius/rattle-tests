@@ -6,7 +6,7 @@
 
 #![targets("x86_64-linux")]
 
-use answers::{file_response, is_ready, respond, wanted};
+use answers::{file_response, is_ready, pages, respond, wanted};
 use files::{LARGEST, PAGE, append};
 use std::fs::logged::{FileSession, Logged, file_session};
 use std::future::Future;
@@ -14,6 +14,7 @@ use std::io::Error;
 use std::net::logged::{Connection, accept};
 use std::os::linux;
 use std::task::{Context, Poll, Waker};
+use std::time::Instant;
 
 /// 同時に開いておく接続の数
 const SLOTS: usize = 32;
@@ -22,6 +23,8 @@ const EVENT: usize = 12;
 const EVENTS: usize = 33;
 /// 知らせがないときに待つ時間（ミリ秒）
 const PATIENCE: u32 = 1000;
+/// 受信と送信の、それぞれの制限時間（ナノ秒）
+const TIME_LIMIT: u128 = 10_000_000_000;
 /// EAGAIN。いまは読めない、書けない、受け付ける接続がない
 const NOTHING_YET: u16 = 11;
 /// リクエストの大きさの上限
@@ -103,19 +106,38 @@ fn is_nothing_yet(error: &Error) -> bool
     error.raw_os_error() == Some(NOTHING_YET as i32)
 }
 
-/// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさを返す。
-/// そろう前に相手が閉じたか、読めなくなったら `None`。
-async fn receive(connection: &mut Connection, place: &mut [u8]) -> Option<usize>
+/// 時計を読み、`started` から時間切れになったかを答える。時計が読めなければ `None`。
+fn is_late(connection: &mut Connection, started: Instant) -> Option<bool>
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires fresh { specs.Hearing connection.old.file.session.calls connection.old.file.descriptor [] }
+    ensures { specs.Checks (specs.instant started) connection.old.file connection.new.file result }
+{
+    match connection.now() {
+        Ok(now) => Some(now.duration_since(started).as_nanos() >= TIME_LIMIT),
+        Err(_) => None,
+    }
+}
+
+/// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさと、時間切れになったかを返す。
+/// そろう前に相手が閉じたか、読めなくなったら `None`。
+async fn receive(connection: &mut Connection, place: &mut [u8]) -> Option<(usize, bool)>
+    requires claim { specs.IsClaim File-ghosts.allows }
+    requires fresh { specs.IsNew connection.old.file }
     requires made { specs.HasMade connection.old.file.session }
     requires room { length place.old ≡ specs.room }
     ensures same { specs.IsSame connection.old.file connection.new.file }
     ensures room { length place.new ≡ specs.room }
     ensures came { specs.Came result connection.new.file place.new }
 {
+    let Ok(started) = connection.now() else {
+        return None;
+    };
     let mut size = 0;
     while size < MOST && !is_ready(place.split_at(size).0) {
+        match is_late(connection, started) {
+            Some(false) => {}
+            Some(true) => return Some((size, true)),
+            None => return None,
+        }
         let mut chunk = [0; CHUNK];
         let count = match connection.read(&mut chunk) {
             Ok(count) => count,
@@ -133,7 +155,7 @@ async fn receive(connection: &mut Connection, place: &mut [u8]) -> Option<usize>
         keep(place, size, chunk.split_at(count).0);
         size += count;
     }
-    Some(size)
+    Some((size, false))
 }
 
 /// `public/` の中の file を開き、読み、閉じる。開けないか、読めなければ `None`。
@@ -168,13 +190,19 @@ fn fetch(session: FileSession, name: &[u8], contents: &mut [u8]) -> Option<usize
     Some(count)
 }
 
-/// 応答を最後まで送る。途中で進めなくなったらやめる。
+/// 応答を最後まで送る。途中で進めなくなるか、時間切れになったらやめる。
 async fn send(connection: &mut Connection, response: &[u8])
     requires claim { specs.IsClaim File-ghosts.allows }
     requires answers { specs.Answers connection.old.file response.now }
 {
+    let Ok(started) = connection.now() else {
+        return;
+    };
     let mut start = 0;
     while start < response.len() {
+        let Some(false) = is_late(connection, started) else {
+            return;
+        };
         let (_, rest) = response.split_at(start);
         match connection.write(rest) {
             Ok(0) => return,
@@ -192,24 +220,28 @@ async fn send(connection: &mut Connection, response: &[u8])
 /// 接続 1 本に応答する。`connection` の drop が、接続を閉じる。`session` は、file を 1 つ開くためのもの。
 async fn converse(mut connection: Connection, session: FileSession)
     requires claim { specs.IsClaim File-ghosts.allows × specs.IsClaim FileSession-ghosts.allows }
-    requires fresh { specs.Hearing connection.file.session.calls connection.file.descriptor [] }
+    requires fresh { specs.IsNew connection.file }
     requires made { specs.HasMade connection.file.session }
     requires begun { specs.HasBegun session × (session.run ≡ connection.file.session.run) }
 {
     let mut input = [0; ROOM];
-    let Some(size) = receive(&mut connection, &mut input).await else {
+    let Some((size, late)) = receive(&mut connection, &mut input).await else {
         return;
     };
     let request = input.split_at(size).0;
     let mut place = [0; 101];
     let mut page = Box::new([0; PAGE]);
-    let response = match wanted(request, &mut place) {
-        Some((name, with_body)) => {
-            let mut contents = Box::new([0; LARGEST]);
-            let found = fetch(session, name, &mut *contents);
-            file_response(false, &mut *page, request, name, &*contents, found, with_body)
+    let response = if late {
+        &pages::REQUEST_TIMEOUT
+    } else {
+        match wanted(request, &mut place) {
+            Some((name, with_body)) => {
+                let mut contents = Box::new([0; LARGEST]);
+                let found = fetch(session, name, &mut *contents);
+                file_response(false, &mut *page, request, name, &*contents, found, with_body)
+            }
+            None => respond(false, request),
         }
-        None => respond(false, request),
     };
     send(&mut connection, response).await;
 }
@@ -231,6 +263,14 @@ fn read_news(events: &[u8; EVENTS * EVENT], count: isize) -> ([bool; SLOTS], boo
     (ready, arrived)
 }
 
+/// 1 秒以上たったか。時計が読めなかったときも `true`。
+fn has_passed(before: Option<Instant>, now: Option<Instant>) -> bool {
+    let (Some(before), Some(now)) = (before, now) else {
+        return true;
+    };
+    now.duration_since(before).as_secs() >= 1
+}
+
 fn main() -> u8
     always io { specs.Kept specs.Serving io.log }
 {
@@ -243,14 +283,22 @@ fn main() -> u8
     let mut pending = false;
     // そのうえ、いま空いている slot がある
     let mut in_a_hurry = false;
+    // 最後に全部の会話を進めた時刻
+    let mut walked = None;
     loop {
         let mut events = [0; EVENTS * EVENT];
         let count = linux::epoll_wait(epoll, &mut events, EVENTS as u32, if in_a_hurry { 0 } else { PATIENCE });
         let (ready, arrived) = read_news(&events, count);
         pending = pending || arrived;
+        // 知らせのない会話も、1 秒ごとに進める。時間切れに気づくのは会話のほう
+        let now = Instant::try_now().ok();
+        let is_time = has_passed(walked, now);
+        if is_time {
+            walked = now;
+        }
         in_a_hurry = false;
         for number in 0..SLOTS {
-            let mut has_news = ready[number];
+            let mut has_news = ready[number] || is_time;
             if pending && slots[number].is_none() {
                 match accept(listener, ACCEPT_FLAGS) {
                     Ok(connection) => {

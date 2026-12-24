@@ -2,13 +2,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.web_file.contracts use converse-future-Hidden, receive-future-Hidden, send-future-Hidden
 from Rattle.web_file.crate.given use converse-given, fetch-given, main-given, receive-given, send-given
-from Rattle.web_file.specs use Hearing, room
-from Rattle.web_file.specs.Rules use Loading, Responds, Saying, Serving
+from Rattle.web_file.specs use instant, room
+from std.Bool use Bool
+from std.Option use Option
+from Rattle.web_file.specs.Rules use Hearing, Loading, Responds, Saying, Serving
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
-from Rattle.web_file.specs.Steps use FromNowOn
+from Rattle.web_file.specs.Steps use FromNowOn, IsSame
 from std.List use List
-from RattleDescriptions.Io.Known use HasMade
 from Prim.Native.Nat use ℕ, ◌≤◌
 from native.List use length, take
 from std.Path use ◌≡◌
@@ -17,21 +18,20 @@ abbrev pub receive {𝓁} : (generics : _) → receive-given {𝓁, _} generics
 receive _ = record {
   loop-size = λ now.
       (now.size ≤ room) × (length now.place.old ≡ room)
-      × (now.connection.old.file.descriptor ≡ now.args.connection.old.file.descriptor)
-      × (now.connection.old.file.session.run ≡ now.args.connection.old.file.session.run)
-      × (now.connection.old.file.session.id ≡ now.args.connection.old.file.session.id)
-      × HasMade now.connection.old.file.session
-      × Hearing now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.size now.place.old);
+      × IsSame now.args.connection.old.file now.connection.old.file
+      × (last : Option ℕ)
+      × Hearing now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
+          (take now.size now.place.old);
 }
 
 abbrev pub send {𝓁} : (generics : _) → send-given {𝓁, _} generics
 send _ = record {
   loop-start = λ now.
       (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
-      × (now.connection.old.file.descriptor ≡ now.args.connection.old.file.descriptor)
-      × (now.connection.old.file.session.run ≡ now.args.connection.old.file.session.run)
-      × (input : List ℕ) × Saying input now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.start now.response.now)
-      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input now.response.now);
+      × (late : Bool) × (input : List ℕ) × (last : Option ℕ)
+      × Saying late input now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
+          (take now.start now.response.now)
+      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input late now.response.now);
 }
 
 abbrev pub fetch {𝓁} : (generics : _) → fetch-given {𝓁, _} generics

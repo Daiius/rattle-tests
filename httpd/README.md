@@ -46,7 +46,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
   `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive）、
-  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作）。どれも 1 分以内に終わり、並べて実行できる
+  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作と timeout）。どれも 1 分以内に終わり、並べて実行できる
 
 `server/` が何を保証するかは `servers/server/specs/Lib.antt` にある。ほかは、下のそれぞれの節に書く。
 `server/` の保証に含まれないもの: 遅い接続や大量接続、TLS、処理時間、ランタイム自身のシステムコール
@@ -388,7 +388,7 @@ signal を block するのだけを任せて、読むための signalfd は自�
 
 ## `servers/web_file/`: 接続も file も、std の型の履歴で証明する版（試作）
 
-127.0.0.1:18085 で待ち受け、1 スレッドで 32 本までの接続を並行して処理する（1 接続 1 リクエスト、`Connection: close`、**timeout なし**）。
+127.0.0.1:18085 で待ち受け、1 スレッドで 32 本までの接続を並行して処理する（1 接続 1 リクエスト、`Connection: close`、受信と送信の timeout は 10 秒ずつ）。
 手で動かすときは、`public/` のある場所で `../bazel-bin/httpd/servers/web_file/web_file`。
 
 ほかの版は、接続を file descriptor の番号で持ち、「どの接続で何を呼んだか」を自分の記録の言葉で書いていた。
@@ -398,6 +398,10 @@ file は `O_NOFOLLOW` を付けて開くので、fork で公開した `open_with
 
 接続 1 本の会話は、`converse` という 1 つの `async fn` である。socket がまだ読めない・書けない（EAGAIN）ときは `Pause` を await して、ほかの接続に譲る。
 `main` は epoll の知らせを見て、該当する会話の `poll` を呼ぶだけで、約束を守る責任はすべて会話の側にある。
+
+時間切れに気づくのも会話である。受信と送信の始めに `Connection::now()` で時計を読み、read・write の直前に毎回読み直す。
+この時計の読み取りは接続の session の履歴に入るので（fork で足した）、「直前に読んだ時刻で時間内だった」を、read や write と同じ形で証明できる。
+`main` は、知らせのない会話も 1 秒ごとに `poll` して、時計を読み直す機会を作る。
 
 file を開くところも会話の中にある。`async fn` には `ensures io` のような全体の記録についての約束を書けないので、
 `main` が接続ごとに `file_session()` で file 用の session を始めておき、会話の中で `session.open_with(..)` を呼ぶ。
@@ -410,17 +414,21 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 
 - 呼び出しは、準備（socket・bind・listen・epoll）と、accept・接続からの read・file の open と read・接続への write・close だけ。bind する address は固定。
 - 接続から読むのは、リクエストがそろう前（`is_ready` が false）で、4096 byte に届く前だけ。EAGAIN 以外の error のあとや、相手が閉じたあとは、もう読まない。
+- **受信全体の timeout は 10 秒。** どの read も、時計を読んだ直後で、受信の始めから 10 秒たっていないときだけ。10 秒に達していたら、読まずに 408 を返す。
+  送信も始めから計り直し、write について同じことが成り立つ。10 秒に達していたら、書かずに閉じる。時計が読めなければ、読み書きせずに閉じる。
 - 開く file は、**ある接続の、そろったリクエストが指している名前**の `public/` + 名前だけ（`Wants`）。読み取り専用、`O_NOFOLLOW` 付き。
-- 接続に書くのは、その接続から読んだ入力に対する、ただ 1 つの正しい応答の続きだけ（`MaySay`）。file の応答なら、その中身は
+- 接続に書くのは、時間切れなら 408、そうでなければその接続から読んだ入力に対する、ただ 1 つの正しい応答の続きだけ（`MaySay`）。file の応答なら、その中身は
   この process がその名前を開いて読み終え、閉じた結果である（`Fetched`。読めなくなった file や上限に届いた file を、全体として返さない）。
 - 応答は `parts/answers/` の `respond` か `file_response` で、listener 版と同じ。
 
 保証しないこと（listener 版との違い）:
 
-- **timeout がない。** 何も送らない接続が 32 本あれば、ほかは待たされ続ける。
+- 10 秒ちょうどに閉じること。会話が時計を読み直すのは `poll` されたときなので、2 秒ほど遅れうる。`main` が必ず `poll` することも、約束に入っていない。
+- 何も送らない接続が 32 本あれば、ほかはそれが時間切れになるまで待たされる。
 - 知らせのあった会話を必ず進めること、並んでいる接続を忘れないことは、約束に入っていない（`try_web_file.sh` で動かして確かめる）。
 - symlink をたどらないのは、最後の名前だけ。`public` という directory 自体が symlink なら、その先をたどる（`openat2` の `RESOLVE_BENEATH` を使っていない）。
 - 応答に使う file の中身は「この process が開いて読んだもの」で、「この接続のために読んだもの」とまでは結び付けていない。
-- keep-alive はない（timeout の次に足す予定）。
+- 408 が必ず届くこと。まだ読んでいない byte が残ったまま閉じると、Linux は RST を返し、client が応答を読む前に捨てることがある（lingering close をしていない）。
+- keep-alive はない（次に足す予定）。
 
-`broken/web_file_*` は、わざと壊した 13 件。
+`broken/web_file_*` は、わざと壊した 21 件。
