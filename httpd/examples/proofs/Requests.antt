@@ -1,0 +1,555 @@
+-- `make.py` が `requests.txt` から作る。手で直さない。
+-- 1 つの例につき 1 つ、文法（`Request`）が一覧の答えのとおりに読むこと、または、どう区切っても読めないことを示す。
+
+from Prim.Native.Nat use ℕ
+from Rattle.request.specs use Header, Request, text
+from Rattle.request.specs.Lemmas.Meaning use refused, sound
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl
+
+abbrev Reads : (input method target : List ℕ) (size : ℕ) → Type 0
+Reads input method target size = (headers : List Header) × (body : List ℕ) × Request input method target size headers body
+
+abbrev Refuses : (input : List ℕ) → Type 0
+Refuses input = (method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ)
+    → Request input method target size headers body → ⊥
+
+abbrev minimal_input : List ℕ
+minimal_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+minimal : Reads minimal_input (text "GET") (text "/") 27
+minimal = sound minimal_input (text "GET") (text "/") 27 refl
+
+abbrev query_input : List ℕ
+query_input = text "GET /a?b=c&d HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+query : Reads query_input (text "GET") (text "/a?b=c&d") 34
+query = sound query_input (text "GET") (text "/a?b=c&d") 34 refl
+
+abbrev escaped_target_input : List ℕ
+escaped_target_input = text "GET /%2e%2e/x HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+escaped_target : Reads escaped_target_input (text "GET") (text "/%2e%2e/x") 35
+escaped_target = sound escaped_target_input (text "GET") (text "/%2e%2e/x") 35 refl
+
+abbrev unknown_method_input : List ℕ
+unknown_method_input = text "PURGE / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+unknown_method : Reads unknown_method_input (text "PURGE") (text "/") 29
+unknown_method = sound unknown_method_input (text "PURGE") (text "/") 29 refl
+
+abbrev dash_method_input : List ℕ
+dash_method_input = text "M-SEARCH / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+dash_method : Reads dash_method_input (text "M-SEARCH") (text "/") 32
+dash_method = sound dash_method_input (text "M-SEARCH") (text "/") 32 refl
+
+abbrev lower_method_input : List ℕ
+lower_method_input = text "get / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+lower_method : Refuses lower_method_input
+lower_method = refused lower_method_input refl
+
+abbrev digit_method_input : List ℕ
+digit_method_input = text "GET2 / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+digit_method : Refuses digit_method_input
+digit_method = refused digit_method_input refl
+
+abbrev empty_input : List ℕ
+empty_input = []
+
+empty : Refuses empty_input
+empty = refused empty_input refl
+
+abbrev no_method_input : List ℕ
+no_method_input = text " / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+no_method : Refuses no_method_input
+no_method = refused no_method_input refl
+
+abbrev bad_method_input : List ℕ
+bad_method_input = text "G@T / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+bad_method : Refuses bad_method_input
+bad_method = refused bad_method_input refl
+
+abbrev no_target_input : List ℕ
+no_target_input = text "GET  HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+no_target : Refuses no_target_input
+no_target = refused no_target_input refl
+
+abbrev two_spaces_input : List ℕ
+two_spaces_input = text "GET  / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+two_spaces : Refuses two_spaces_input
+two_spaces = refused two_spaces_input refl
+
+abbrev two_spaces_after_input : List ℕ
+two_spaces_after_input = text "GET /  HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+two_spaces_after : Refuses two_spaces_after_input
+two_spaces_after = refused two_spaces_after_input refl
+
+abbrev tab_for_space_input : List ℕ
+tab_for_space_input = text "GET" ++ [ 9 ] ++ text "/ HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+tab_for_space : Refuses tab_for_space_input
+tab_for_space = refused tab_for_space_input refl
+
+abbrev space_in_target_input : List ℕ
+space_in_target_input = text "GET /a b HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+space_in_target : Refuses space_in_target_input
+space_in_target = refused space_in_target_input refl
+
+abbrev zero_in_target_input : List ℕ
+zero_in_target_input = text "GET /a" ++ [ 0 ] ++ text "b HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+zero_in_target : Refuses zero_in_target_input
+zero_in_target = refused zero_in_target_input refl
+
+abbrev delete_in_target_input : List ℕ
+delete_in_target_input = text "GET /a" ++ [ 127 ] ++ text "b HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+delete_in_target : Refuses delete_in_target_input
+delete_in_target = refused delete_in_target_input refl
+
+abbrev high_in_target_input : List ℕ
+high_in_target_input = text "GET /" ++ [ 230, 156, 172 ] ++ text " HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+high_in_target : Refuses high_in_target_input
+high_in_target = refused high_in_target_input refl
+
+abbrev absolute_target_input : List ℕ
+absolute_target_input = text "GET http://a/ HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_target : Refuses absolute_target_input
+absolute_target = refused absolute_target_input refl
+
+abbrev star_target_input : List ℕ
+star_target_input = text "OPTIONS * HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+star_target : Refuses star_target_input
+star_target = refused star_target_input refl
+
+abbrev authority_target_input : List ℕ
+authority_target_input = text "CONNECT a:443 HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a:443" ++ [ 13, 10, 13, 10 ]
+
+authority_target : Refuses authority_target_input
+authority_target = refused authority_target_input refl
+
+abbrev version_10_input : List ℕ
+version_10_input = text "GET / HTTP/1.0" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+version_10 : Refuses version_10_input
+version_10 = refused version_10_input refl
+
+abbrev version_12_input : List ℕ
+version_12_input = text "GET / HTTP/1.2" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+version_12 : Refuses version_12_input
+version_12 = refused version_12_input refl
+
+abbrev version_20_input : List ℕ
+version_20_input = text "GET / HTTP/2.0" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+version_20 : Refuses version_20_input
+version_20 = refused version_20_input refl
+
+abbrev version_long_input : List ℕ
+version_long_input = text "GET / HTTP/1.10" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+version_long : Refuses version_long_input
+version_long = refused version_long_input refl
+
+abbrev version_lower_input : List ℕ
+version_lower_input = text "GET / http/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+version_lower : Refuses version_lower_input
+version_lower = refused version_lower_input refl
+
+abbrev version_none_input : List ℕ
+version_none_input = text "GET /" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+version_none : Refuses version_none_input
+version_none = refused version_none_input refl
+
+abbrev space_after_version_input : List ℕ
+space_after_version_input = text "GET / HTTP/1.1 " ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+space_after_version : Refuses space_after_version_input
+space_after_version = refused space_after_version_input refl
+
+abbrev line_feed_first_line_input : List ℕ
+line_feed_first_line_input = text "GET / HTTP/1.1" ++ [ 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+line_feed_first_line : Refuses line_feed_first_line_input
+line_feed_first_line = refused line_feed_first_line_input refl
+
+abbrev blank_line_before_input : List ℕ
+blank_line_before_input = [ 13, 10 ] ++ text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+blank_line_before : Refuses blank_line_before_input
+blank_line_before = refused blank_line_before_input refl
+
+abbrev no_space_after_colon_input : List ℕ
+no_space_after_colon_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host:a" ++ [ 13, 10, 13, 10 ]
+
+no_space_after_colon : Reads no_space_after_colon_input (text "GET") (text "/") 26
+no_space_after_colon = sound no_space_after_colon_input (text "GET") (text "/") 26 refl
+
+abbrev blanks_around_value_input : List ℕ
+blanks_around_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: " ++ [ 9 ] ++ text " a " ++ [ 9, 13, 10, 13, 10 ]
+
+blanks_around_value : Reads blanks_around_value_input (text "GET") (text "/") 31
+blanks_around_value = sound blanks_around_value_input (text "GET") (text "/") 31 refl
+
+abbrev empty_value_input : List ℕ
+empty_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X:" ++ [ 13, 10, 13, 10 ]
+
+empty_value : Reads empty_value_input (text "GET") (text "/") 31
+empty_value = sound empty_value_input (text "GET") (text "/") 31 refl
+
+abbrev odd_name_input : List ℕ
+odd_name_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "!#$%&'*+-.^_`|~: b" ++ [ 13, 10, 13, 10 ]
+
+odd_name : Reads odd_name_input (text "GET") (text "/") 47
+odd_name = sound odd_name_input (text "GET") (text "/") 47 refl
+
+abbrev high_in_value_input : List ℕ
+high_in_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: " ++ [ 230, 156, 172, 255, 13, 10, 13, 10 ]
+
+high_in_value : Reads high_in_value_input (text "GET") (text "/") 36
+high_in_value = sound high_in_value_input (text "GET") (text "/") 36 refl
+
+abbrev colon_in_value_input : List ℕ
+colon_in_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b:c" ++ [ 13, 10, 13, 10 ]
+
+colon_in_value : Reads colon_in_value_input (text "GET") (text "/") 35
+colon_in_value = sound colon_in_value_input (text "GET") (text "/") 35 refl
+
+abbrev space_before_colon_input : List ℕ
+space_before_colon_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X : b" ++ [ 13, 10, 13, 10 ]
+
+space_before_colon : Refuses space_before_colon_input
+space_before_colon = refused space_before_colon_input refl
+
+abbrev space_in_name_input : List ℕ
+space_in_name_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X Y: b" ++ [ 13, 10, 13, 10 ]
+
+space_in_name : Refuses space_in_name_input
+space_in_name = refused space_in_name_input refl
+
+abbrev empty_name_input : List ℕ
+empty_name_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text ": b" ++ [ 13, 10, 13, 10 ]
+
+empty_name : Refuses empty_name_input
+empty_name = refused empty_name_input refl
+
+abbrev no_colon_input : List ℕ
+no_colon_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X" ++ [ 13, 10, 13, 10 ]
+
+no_colon : Refuses no_colon_input
+no_colon = refused no_colon_input refl
+
+abbrev high_in_name_input : List ℕ
+high_in_name_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X" ++ [ 233 ] ++ text ": b" ++ [ 13, 10, 13, 10 ]
+
+high_in_name : Refuses high_in_name_input
+high_in_name = refused high_in_name_input refl
+
+abbrev folded_input : List ℕ
+folded_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 13, 10 ] ++ text " c" ++ [ 13, 10, 13, 10 ]
+
+folded : Refuses folded_input
+folded = refused folded_input refl
+
+abbrev space_before_first_input : List ℕ
+space_before_first_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text " Host: a" ++ [ 13, 10, 13, 10 ]
+
+space_before_first : Refuses space_before_first_input
+space_before_first = refused space_before_first_input refl
+
+abbrev zero_in_value_input : List ℕ
+zero_in_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 0 ] ++ text "c" ++ [ 13, 10, 13, 10 ]
+
+zero_in_value : Refuses zero_in_value_input
+zero_in_value = refused zero_in_value_input refl
+
+abbrev control_in_value_input : List ℕ
+control_in_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 1 ] ++ text "c" ++ [ 13, 10, 13, 10 ]
+
+control_in_value : Refuses control_in_value_input
+control_in_value = refused control_in_value_input refl
+
+abbrev delete_in_value_input : List ℕ
+delete_in_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 127 ] ++ text "c" ++ [ 13, 10, 13, 10 ]
+
+delete_in_value : Refuses delete_in_value_input
+delete_in_value = refused delete_in_value_input refl
+
+abbrev return_in_value_input : List ℕ
+return_in_value_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 13 ] ++ text "c" ++ [ 13, 10, 13, 10 ]
+
+return_in_value : Refuses return_in_value_input
+return_in_value = refused return_in_value_input refl
+
+abbrev line_feed_only_input : List ℕ
+line_feed_only_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 10, 13, 10 ]
+
+line_feed_only : Refuses line_feed_only_input
+line_feed_only = refused line_feed_only_input refl
+
+abbrev line_feed_at_end_input : List ℕ
+line_feed_at_end_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 10 ]
+
+line_feed_at_end : Refuses line_feed_at_end_input
+line_feed_at_end = refused line_feed_at_end_input refl
+
+abbrev two_returns_input : List ℕ
+two_returns_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 13, 10, 13, 10 ]
+
+two_returns : Refuses two_returns_input
+two_returns = refused two_returns_input refl
+
+abbrev unfinished_input : List ℕ
+unfinished_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ]
+
+unfinished : Refuses unfinished_input
+unfinished = refused unfinished_input refl
+
+abbrev unfinished_line_input : List ℕ
+unfinished_line_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a"
+
+unfinished_line : Refuses unfinished_line_input
+unfinished_line = refused unfinished_line_input refl
+
+abbrev unfinished_blank_input : List ℕ
+unfinished_blank_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13 ]
+
+unfinished_blank : Refuses unfinished_blank_input
+unfinished_blank = refused unfinished_blank_input refl
+
+abbrev no_host_input : List ℕ
+no_host_input = text "GET / HTTP/1.1" ++ [ 13, 10, 13, 10 ]
+
+no_host : Refuses no_host_input
+no_host = refused no_host_input refl
+
+abbrev two_hosts_input : List ℕ
+two_hosts_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Host: b" ++ [ 13, 10, 13, 10 ]
+
+two_hosts : Refuses two_hosts_input
+two_hosts = refused two_hosts_input refl
+
+abbrev two_hosts_same_input : List ℕ
+two_hosts_same_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "hOST: a" ++ [ 13, 10, 13, 10 ]
+
+two_hosts_same : Refuses two_hosts_same_input
+two_hosts_same = refused two_hosts_same_input refl
+
+abbrev upper_host_input : List ℕ
+upper_host_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "HOST: a" ++ [ 13, 10, 13, 10 ]
+
+upper_host : Reads upper_host_input (text "GET") (text "/") 27
+upper_host = sound upper_host_input (text "GET") (text "/") 27 refl
+
+abbrev host_port_input : List ℕ
+host_port_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: example.com:8080" ++ [ 13, 10, 13, 10 ]
+
+host_port : Reads host_port_input (text "GET") (text "/") 42
+host_port = sound host_port_input (text "GET") (text "/") 42 refl
+
+abbrev host_ipv6_input : List ℕ
+host_ipv6_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: [::1]:80" ++ [ 13, 10, 13, 10 ]
+
+host_ipv6 : Reads host_ipv6_input (text "GET") (text "/") 34
+host_ipv6 = sound host_ipv6_input (text "GET") (text "/") 34 refl
+
+abbrev host_empty_input : List ℕ
+host_empty_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host:" ++ [ 13, 10, 13, 10 ]
+
+host_empty : Refuses host_empty_input
+host_empty = refused host_empty_input refl
+
+abbrev host_slash_input : List ℕ
+host_slash_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a/b" ++ [ 13, 10, 13, 10 ]
+
+host_slash : Refuses host_slash_input
+host_slash = refused host_slash_input refl
+
+abbrev host_at_input : List ℕ
+host_at_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: u@a" ++ [ 13, 10, 13, 10 ]
+
+host_at : Refuses host_at_input
+host_at = refused host_at_input refl
+
+abbrev host_two_words_input : List ℕ
+host_two_words_input = text "GET / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a b" ++ [ 13, 10, 13, 10 ]
+
+host_two_words : Refuses host_two_words_input
+host_two_words = refused host_two_words_input refl
+
+abbrev body_input : List ℕ
+body_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+body : Reads body_input (text "POST") (text "/") 52
+body = sound body_input (text "POST") (text "/") 52 refl
+
+abbrev body_partial_input : List ℕ
+body_partial_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10, 13, 10 ] ++ text "he"
+
+body_partial : Reads body_partial_input (text "POST") (text "/") 52
+body_partial = sound body_partial_input (text "POST") (text "/") 52 refl
+
+abbrev body_then_more_input : List ℕ
+body_then_more_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10, 13, 10 ] ++ text "helloGET / HTTP/1.1" ++ [ 13, 10 ]
+
+body_then_more : Reads body_then_more_input (text "POST") (text "/") 52
+body_then_more = sound body_then_more_input (text "POST") (text "/") 52 refl
+
+abbrev body_zero_input : List ℕ
+body_zero_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 0" ++ [ 13, 10, 13, 10 ]
+
+body_zero : Reads body_zero_input (text "POST") (text "/") 47
+body_zero = sound body_zero_input (text "POST") (text "/") 47 refl
+
+abbrev body_leading_zeros_input : List ℕ
+body_leading_zeros_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 0005" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+body_leading_zeros : Reads body_leading_zeros_input (text "POST") (text "/") 55
+body_leading_zeros = sound body_leading_zeros_input (text "POST") (text "/") 55 refl
+
+abbrev body_lower_name_input : List ℕ
+body_lower_name_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "content-length:5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+body_lower_name : Reads body_lower_name_input (text "POST") (text "/") 51
+body_lower_name = sound body_lower_name_input (text "POST") (text "/") 51 refl
+
+abbrev body_huge_input : List ℕ
+body_huge_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 1000000000000001" ++ [ 13, 10, 13, 10 ]
+
+body_huge : Refuses body_huge_input
+body_huge = refused body_huge_input refl
+
+abbrev length_overflow_input : List ℕ
+length_overflow_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 18446744073709551621" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_overflow : Refuses length_overflow_input
+length_overflow = refused length_overflow_input refl
+
+abbrev length_empty_input : List ℕ
+length_empty_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length:" ++ [ 13, 10, 13, 10 ]
+
+length_empty : Refuses length_empty_input
+length_empty = refused length_empty_input refl
+
+abbrev length_plus_input : List ℕ
+length_plus_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: +5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_plus : Refuses length_plus_input
+length_plus = refused length_plus_input refl
+
+abbrev length_minus_input : List ℕ
+length_minus_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: -5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_minus : Refuses length_minus_input
+length_minus = refused length_minus_input refl
+
+abbrev length_hex_input : List ℕ
+length_hex_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 0x5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_hex : Refuses length_hex_input
+length_hex = refused length_hex_input refl
+
+abbrev length_two_words_input : List ℕ
+length_two_words_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5 5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_two_words : Refuses length_two_words_input
+length_two_words = refused length_two_words_input refl
+
+abbrev length_list_input : List ℕ
+length_list_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5, 5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_list : Refuses length_list_input
+length_list = refused length_list_input refl
+
+abbrev length_twice_same_input : List ℕ
+length_twice_same_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_twice_same : Refuses length_twice_same_input
+length_twice_same = refused length_twice_same_input refl
+
+abbrev length_twice_input : List ℕ
+length_twice_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10 ] ++ text "Content-Length: 6" ++ [ 13, 10, 13, 10 ] ++ text "hello!"
+
+length_twice : Refuses length_twice_input
+length_twice = refused length_twice_input refl
+
+abbrev chunked_input : List ℕ
+chunked_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked : Refuses chunked_input
+chunked = refused chunked_input refl
+
+abbrev length_and_chunked_input : List ℕ
+length_and_chunked_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ] ++ text "G"
+
+length_and_chunked : Refuses length_and_chunked_input
+length_and_chunked = refused length_and_chunked_input refl
+
+abbrev chunked_and_length_input : List ℕ
+chunked_and_length_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ] ++ text "G"
+
+chunked_and_length : Refuses chunked_and_length_input
+chunked_and_length = refused chunked_and_length_input refl
+
+abbrev chunked_unknown_input : List ℕ
+chunked_unknown_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: xchunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_unknown : Refuses chunked_unknown_input
+chunked_unknown = refused chunked_unknown_input refl
+
+abbrev chunked_identity_input : List ℕ
+chunked_identity_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked, identity" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_identity : Refuses chunked_identity_input
+chunked_identity = refused chunked_identity_input refl
+
+abbrev chunked_space_colon_input : List ℕ
+chunked_space_colon_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding : chunked" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_space_colon : Refuses chunked_space_colon_input
+chunked_space_colon = refused chunked_space_colon_input refl
+
+abbrev chunked_tab_value_input : List ℕ
+chunked_tab_value_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding:" ++ [ 9 ] ++ text "chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_tab_value : Refuses chunked_tab_value_input
+chunked_tab_value = refused chunked_tab_value_input refl
+
+abbrev chunked_hidden_in_value_input : List ℕ
+chunked_hidden_in_value_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 13 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_hidden_in_value : Refuses chunked_hidden_in_value_input
+chunked_hidden_in_value = refused chunked_hidden_in_value_input refl
+
+abbrev chunked_after_line_feed_input : List ℕ
+chunked_after_line_feed_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_after_line_feed : Refuses chunked_after_line_feed_input
+chunked_after_line_feed = refused chunked_after_line_feed_input refl
+
+abbrev length_space_colon_input : List ℕ
+length_space_colon_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length : 5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_space_colon : Refuses length_space_colon_input
+length_space_colon = refused length_space_colon_input refl
+
+abbrev length_folded_input : List ℕ
+length_folded_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length:" ++ [ 13, 10 ] ++ text " 5" ++ [ 13, 10, 13, 10 ] ++ text "hello"
+
+length_folded : Refuses length_folded_input
+length_folded = refused length_folded_input refl

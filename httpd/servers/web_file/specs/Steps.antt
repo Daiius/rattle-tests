@@ -1,11 +1,15 @@
 -- 内部の関数の約束。読まなくてよい
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.web_file.specs.Rules use FetchedIn, Hearing, IsReady, Responds, Saying, Wants, most
-from Rattle.std.specs.System.Fs.Clauses use OpenFile
+from Rattle.web_file.specs.Rules use Between, FetchedIn, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, most
+from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
+from Rattle.std.specs.System.Fs.Control use IsClock
+from Rattle.std.specs.System.Time use reading
+from RattleDenotation.Platform use Exchange
+from std.Bool use Bool
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
-from RattleDescriptions.Io.Sessions use Log
+from RattleDescriptions.Io.Sessions use Log, a_start
 from native.List use length, take
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -24,10 +28,20 @@ IsSame before after =
     (after.descriptor ≡ before.descriptor) × (after.session.run ≡ before.session.run)
     × (after.session.id ≡ before.session.id) × HasMade after.session
 
--- 受信の結果。`some` なら、`place` の先頭の `size` bytes がそろったリクエストで、ほかには何も読んでいない
-abbrev pub Came : Option ℕ → (connection : OpenFile) (place : List ℕ) → Type 0
-Came (some size) connection place =
-    (size ≤ room) × Hearing connection.session.calls connection.descriptor (take size place) × IsReady (take size place)
+-- リクエストを読み始めてよい
+abbrev pub IsBetween : OpenFile → Type 0
+IsBetween connection = Between connection.session.calls connection.descriptor
+
+-- 時計を読み、`started` から時間切れになったかを答える。`none` なら読めなかった
+abbrev pub Checks : (limit started : ℕ) (before after : OpenFile) → Option Bool → Type 0
+Checks limit started before after (some late) =
+    (clock : Exchange) × Reads clock × Made before clock after × (late ≡ is_past limit started (reading clock))
+Checks _ _ before after none = (clock : Exchange) × IsClock clock × Made before clock after
+
+-- 受信の結果。`some` なら、`place` の先頭の `size` bytes が届いた全部で、`late` は時間切れになったか
+abbrev pub Came : Option (ℕ × Bool) → (connection : OpenFile) (place : List ℕ) → Type 0
+Came (some (size, late)) connection place =
+    (size ≤ room) × HasHeard connection.session.calls connection.descriptor (take size place) late
 Came none _ _ = Unit {0}
 
 -- このあとのどの時点でも
@@ -40,11 +54,24 @@ WantedFromNowOn run name = FromNowOn run λ now. Wants now name
 abbrev pub FetchedFromNowOn : Run → (name : List ℕ) (found : Option (List ℕ)) → Type 0
 FetchedFromNowOn run name found = FromNowOn run λ now. (file : ℕ) × FetchedIn now file name found
 
-abbrev pub HasRun : Run → Session → Type 0
-HasRun run session = (session.run ≡ run) × HasMade session
+-- 始めただけで、まだ何もしていない session
+abbrev pub HasBegun : Session → Type 0
+HasBegun session = session.calls ≡ [ a_start ]
+
+-- どれも、同じ run の中で始めただけの session
+abbrev pub AllBegun : Run → List Session → Type 0
+AllBegun _ [] = Unit {0}
+AllBegun run (session ∷ rest) = HasBegun session × (session.run ≡ run) × AllBegun run rest
+
+-- 応答を全部送り終えた
+abbrev pub HasSaid : (stays : Bool) → OpenFile → Type 0
+HasSaid stays connection =
+    (late : Bool) × (input response : List ℕ) × (started : ℕ) × (last : Option ℕ)
+    × Saying stays late input response connection.session.calls connection.descriptor started last response
 
 -- いま `response` を送り始めてよい
-abbrev pub Answers : (connection : OpenFile) (response : List ℕ) → Type 0
-Answers connection response =
-    (input : List ℕ) × Saying input connection.session.calls connection.descriptor []
-    × FromNowOn connection.session.run λ now. Responds now input response
+abbrev pub Answers : (stays : Bool) (connection : OpenFile) (response : List ℕ) → Type 0
+Answers stays connection response =
+    (late : Bool) × (input : List ℕ) × HasHeard connection.session.calls connection.descriptor input late
+    × MayStay stays late input
+    × FromNowOn connection.session.run λ now. Responds now input stays late response

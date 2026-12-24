@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# servers/web_file が、何本もの接続を並行して進め、時間切れで閉じるかを確かめる。25 秒ほどで終わる。
+#   write が待たされる場合も通すため、専用の network namespace の中だけで送信 buffer を絞る。ホストの設定は変えない。
+set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/web_file/web_file
+[ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
+if [ "${1:-}" != inside ]; then
+  unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }
+  exec timeout 60 unshare -rn "$PWD/httpd/try_web_file.sh" inside
+fi
+ip link set lo up; sysctl -qw net.ipv4.tcp_wmem="4096 4096 4096"
+site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; echo hello > $site/public/small
+(cd $site; exec $BIN) & pid=$!
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $site' EXIT
+sleep 0.5
+python3 - "$site/public/big" $pid <<'PY'
+import os, select, socket, sys, time
+failed = 0; big = open(sys.argv[1], "rb").read(); pid = sys.argv[2]
+def fds(): return len(os.listdir(f"/proc/{pid}/fd"))
+def ticks(): return sum(map(int, open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[11:13]))
+before = fds()
+def check(name, good, value=""):
+    global failed; failed |= not good; print("ok " if good else "NG ", name, "|", value)
+def connect(small=False):
+    s = socket.socket(); s.settimeout(10)
+    if small: s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+    s.connect(("127.0.0.1", 18085)); return s
+def request(path): return f"GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n".encode()
+def rest(s):
+    got = b""
+    while more := s.recv(65536): got += more
+    s.close(); return got
+def ask(path):
+    start = time.time(); s = connect(); s.sendall(request(path)); return rest(s), time.time() - start
+body = lambda answer: answer.split(b"\r\n\r\n", 1)[1]
+
+got, _ = ask("/small"); check("file を返す", got.startswith(b"HTTP/1.1 200") and body(got) == b"hello\n")
+got, _ = ask("/nothing"); check("ない file は 404", got.startswith(b"HTTP/1.1 404"))
+silent = [connect() for _ in range(20)]
+got, took = ask("/small"); check("黙った接続が 20 本あっても、すぐ応答する", body(got) == b"hello\n" and took < 0.5, f"{took:.3f} 秒")
+slow = connect(small=True); slow.sendall(request("/big")); time.sleep(0.3)
+got, took = ask("/small"); check("受け取らない client がいても、すぐ応答する", body(got) == b"hello\n" and took < 0.5, f"{took:.3f} 秒")
+got = rest(slow); check("待たされた write の続きから送り、全部そのまま届く", body(got) == big, f"{len(body(got))} byte")
+halves = [connect() for _ in range(10)]
+for s in halves: s.sendall(request("/small")[:9])
+time.sleep(0.1)
+for s in reversed(halves): s.sendall(request("/small")[9:])
+check("分かれて届くリクエストを、混ざらずに読む", all(body(rest(s)) == b"hello\n" for s in halves))
+more = [connect() for _ in range(12)]; late = connect(); late.sendall(request("/small")); time.sleep(0.3)
+late.settimeout(0.5)
+try: late.recv(1); waits = False
+except TimeoutError: waits = True
+check("32 本が埋まっている間、33 本目は待つ", waits)
+used = ticks(); time.sleep(1.5); used = ticks() - used
+check("待っている間、CPU を使わない", used <= 3, f"1.5 秒で {used} tick")
+silent.pop().close(); late.settimeout(5); check("1 本空くと、33 本目に応答する", body(rest(late)) == b"hello\n")
+for s in silent + more: s.close()
+time.sleep(1.3)
+
+# 断ったあと、残りを読み捨ててから閉じる。client は、送り終えてから応答を読む
+def refused(size, wait=0.0):
+    s = connect(); start = time.time(); reset = False; got = b""
+    try:
+        s.sendall(b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\n" % size)
+        part = b"x" * 65536; left = size
+        while left > 0: s.sendall(part[:left]); left -= len(part); time.sleep(wait)
+        s.shutdown(socket.SHUT_WR)
+    except OSError: reset = True
+    try:
+        while more := s.recv(65536): got += more
+    except OSError: reset = True
+    s.close(); return got, reset, time.time() - start
+got, reset, took = refused(1 << 20); check("1 MiB の本文を送り切った client が、413 を読める", got.startswith(b"HTTP/1.1 413") and not reset, f"{took:.2f} 秒")
+got, reset, took = refused(16 << 20); check("上限の 8 MiB を超えたら、読むのをやめて閉じる", reset, f"{took:.2f} 秒")
+s = connect(); s.sendall(b"nonsense\r\n\r\n"); start = time.time(); got = b""
+while more := s.recv(65536): got += more
+half_closed = time.time() - start; time.sleep(0.2); kept = fds()
+s.settimeout(1); start2 = time.time()
+while fds() > before and time.time() - start2 < 6: time.sleep(0.05)
+took = time.time() - start; s.close()
+check("閉じない client には、すぐ応答の終わりを伝え、2 秒で接続を手放す", got.startswith(b"HTTP/1.1 400") and half_closed < 0.1 and kept > before and 1.9 < took < 4.5, f"{took:.1f} 秒")
+
+# 時間切れ。10 秒に達したことに気づくのは、長くても 2 秒ほどあと
+start = time.time(); half, trickle, stuck = connect(), connect(), connect(small=True)
+half.sendall(request("/small")[:9]); stuck.sendall(request("/big"))
+got = {half: b"", trickle: b""}; ended = {}; reset = set()
+while len(ended) < 2 and time.time() - start < 15:
+    for s in select.select([s for s in got if s not in ended], [], [], 0.5)[0]:
+        try: more = s.recv(65536)
+        except ConnectionResetError: more = b""; reset.add(s)  # 読まれていない byte が残っていた
+        got[s] += more
+        if not more: ended[s] = time.time() - start
+    if not got[trickle]: trickle.sendall(b"G")
+in_time = lambda s: 10 <= ended.get(s, 0) < 12.5
+check("途中で止まったリクエストに、10 秒で 408 を返して閉じる", got[half].startswith(b"HTTP/1.1 408") and in_time(half), f"{ended.get(half, 0):.1f} 秒")
+check("1 byte ずつ送り続けても、10 秒で閉じる", in_time(trickle), f"{ended.get(trickle, 0):.1f} 秒、408 は{'届いた' if got[trickle].startswith(b'HTTP/1.1 408') else '届かない'}、{'RST' if trickle in reset else 'FIN'} で終わり")
+check("その 408 は届き、RST にならない", got[trickle].startswith(b"HTTP/1.1 408") and trickle not in reset)
+time.sleep(max(0, start + 12.5 - time.time())); gone = fds(); count = len(body(rest(stuck)))
+check("受け取らない client への送信も、10 秒でやめて閉じる", gone == before and count < len(big), f"{count} byte で終わり")
+got, _ = ask("/small"); check("そのあとも応答する", body(got) == b"hello\n")
+time.sleep(0.2); after = fds(); check("fd の数は元のまま", before == after, f"{before} → {after}")
+sys.exit(failed)
+PY

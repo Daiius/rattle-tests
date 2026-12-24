@@ -27,6 +27,11 @@ for script in */make_broken.py; do
   done
 done
 
+# 例の一覧と、そこから作る証明が食い違っていないか
+for top in "${tops[@]}"; do
+  case $top in httpd|httpd/examples) python3 httpd/examples/make.py --check || exit 1 ;; esac
+done
+
 good=(); bad=()
 for p in "${all[@]}"; do case "/$p/" in */broken/*) bad+=("$p") ;; *) good+=("$p") ;; esac; done
 

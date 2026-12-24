@@ -1,14 +1,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.web_file.crate.given use converse-given, fetch-given, main-given, receive-given, send-given
-from Rattle.web_file.specs use Hearing, room
-from Rattle.web_file.specs.Rules use Loading, Responds, Saying, Serving
+from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
+from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, receive-given, send-given
+from Rattle.web_file.specs use instant, room
+from std.Bool use Bool
+from std.Option use Option
+from Rattle.web_file.specs.Rules use Draining, Hearing, Loading, Responds, Saying, Serving
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
-from Rattle.web_file.specs.Steps use FromNowOn
-from std.List use List
+from Rattle.web_file.specs.Steps use AllBegun, FromNowOn, IsBetween, IsSame
 from RattleDescriptions.Io.Known use HasMade
-from Prim.Native.Nat use ℕ, ◌≤◌
+from std.List use List
+from Prim.Native.Nat use ◌+◌, ℕ, ◌≤◌
 from native.List use length, take
 from std.Path use ◌≡◌
 
@@ -16,36 +19,53 @@ abbrev pub receive {𝓁} : (generics : _) → receive-given {𝓁, _} generics
 receive _ = record {
   loop-size = λ now.
       (now.size ≤ room) × (length now.place.old ≡ room)
-      × (now.connection.old.file.descriptor ≡ now.args.connection.old.file.descriptor)
-      × (now.connection.old.file.session.run ≡ now.args.connection.old.file.session.run)
-      × (now.connection.old.file.session.id ≡ now.args.connection.old.file.session.id)
-      × HasMade now.connection.old.file.session
-      × Hearing now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.size now.place.old);
+      × IsSame now.args.connection.old.file now.connection.old.file
+      × (last : Option ℕ)
+      × Hearing now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
+          (take now.size now.place.old);
 }
 
 abbrev pub send {𝓁} : (generics : _) → send-given {𝓁, _} generics
 send _ = record {
   loop-start = λ now.
       (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
-      × (now.connection.old.file.descriptor ≡ now.args.connection.old.file.descriptor)
-      × (now.connection.old.file.session.run ≡ now.args.connection.old.file.session.run)
-      × (input : List ℕ) × Saying input now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.start now.response.now)
-      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input now.response.now);
+      × (late : Bool) × (input : List ℕ) × (last : Option ℕ)
+      × Saying now.stays late input now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
+          (take now.start now.response.now)
+      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input now.stays late now.response.now)
+      × IsSame now.args.connection.old.file now.connection.old.file;
 }
 
-abbrev pub fetch {𝓁} : fetch-given {𝓁, _}
-fetch = record {
-  File-ghosts = record { allows = ghost_for Serving };
+abbrev pub linger {𝓁} : (generics : _) → linger-given {𝓁, _} generics
+linger _ = record {
+  loop-total = λ now.
+      (length now.place.old ≡ room) × HasMade now.connection.old.file.session × (last : Option ℕ)
+      × Draining now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last now.total;
+}
+
+abbrev pub fetch {𝓁} : (generics : _) → fetch-given {𝓁, _} generics
+fetch generics = record {
+  File-ghosts = record { allows = generics.FileSession-ghosts.allows };
   loop-count = λ now.
-      (now.count ≤ largest) × (now.file.session.run ≡ now.this-call.ends)
+      (now.count ≤ largest) × (now.file.session.run ≡ now.args.session.run)
       × Loading now.args.name.now now.file.session.calls now.file.descriptor (take now.count now.contents.old);
 }
 
-abbrev pub converse {𝓁} : (generics : _) → converse-given {𝓁} generics
-converse _ = record {}
+abbrev pub converse {𝓁} : ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send-future : send-future-Hidden {𝓁}⦄
+    ⦃the-linger-future : linger-future-Hidden {𝓁}⦄
+    → (generics : _) → converse-given {𝓁, _} generics
+converse _ = record {
+  loop-session = λ now.
+      IsBetween now.connection.file × HasMade now.connection.file.session
+      × AllBegun now.connection.file.session.run now.session-iterator
+      × (now.served + length now.session-iterator ≤ 100);
+}
 
-abbrev pub main {𝓁} : main-given {𝓁, _}
+abbrev pub main {𝓁} : ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ → main-given {𝓁, _}
 main = record {
   File-ghosts = record { allows = ghost_for Serving };
-  loop-connection = λ _. Unit {0};
+  FileSession-ghosts = record { allows = ghost_for Serving };
+  loop-in_a_hurry = λ _. Unit {0};
+  loop-number = λ _. Unit {0};
+  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request);
 }

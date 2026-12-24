@@ -1,34 +1,77 @@
 //! 127.0.0.1:18085 で待ち受け、HTTP のリクエストに、決まったページか `public/` の中の file を返す server。
 //!
-//! 接続は std の `Connection`、file は `File` で、どちらも `read` などを直接呼ぶ。接続は 1 本ずつ順に処理し、どの応答のあとも閉じる。
+//! 接続は std の `Connection`、file は `File` で、どちらも `read` などを直接呼ぶ。1 つの thread で 32 本までの接続を並行して進め、
+//! 応答のあとも、続けてよければ次のリクエストを待つ（keep-alive）。`converse` が接続 1 本の会話で、ふつうの `async fn` である。`main` は、epoll が知らせた会話を進める。
 //! 何を約束しているかは `specs/Lib.antt` にある。
 
 #![targets("x86_64-linux")]
 
-use answers::{file_response, is_ready, respond, wanted};
+use answers::{file_response, is_ready, pages, persists, respond, wanted};
 use files::{LARGEST, PAGE, append};
-use std::fs::logged::{Logged, open_with};
+use std::cell::Cell;
+use std::fs::logged::{FileSession, Logged, file_session};
+use std::future::Future;
+use std::io::Error;
+use std::net::Shutdown;
 use std::net::logged::{Connection, accept};
 use std::os::linux;
+use std::task::{Context, Poll, Waker};
+use std::time::Instant;
 
+/// 同時に開いておく接続の数
+const SLOTS: usize = 32;
+/// `epoll_event` の大きさと、1 回の `epoll_wait` で受け取る数（接続の分と、待ち受ける socket の分）
+const EVENT: usize = 12;
+const EVENTS: usize = 33;
+/// 1 本の接続で応答する数の上限
+const REQUESTS: usize = 100;
+/// 知らせがないときに待つ時間（ミリ秒）
+const PATIENCE: u32 = 1000;
+/// 受信と送信の、それぞれの制限時間（ナノ秒）
+const TIME_LIMIT: u128 = 10_000_000_000;
+/// 応答したあと、残りを読み捨てる時間（ナノ秒）と大きさの上限
+const LINGER_LIMIT: u128 = 2_000_000_000;
+const LEFTOVER: usize = 8 << 20;
+/// EAGAIN。いまは読めない、書けない、受け付ける接続がない
+const NOTHING_YET: u16 = 11;
 /// リクエストの大きさの上限
 const MOST: usize = 4096;
 /// 1 回の read で受け取る大きさ
 const CHUNK: usize = 512;
 /// 受け取ったものを置く場所の大きさ
 const ROOM: usize = MOST + CHUNK;
-/// SOCK_CLOEXEC
-const ACCEPT_FLAGS: u32 = 0x80000;
+/// SOCK_CLOEXEC + SOCK_NONBLOCK
+const ACCEPT_FLAGS: u32 = 0x80800;
 /// O_RDONLY + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC
 const OPEN_FLAGS: u32 = 0xa0900;
 /// AF_INET、ポート 18085、127.0.0.1
 const ADDRESS: [u8; 16] = [2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 
-/// 待ち受ける socket。失敗したら `None` で、作りかけのものは process の終わりまで残す。
-fn prepare() -> Option<u32>
+/// 次に epoll が知らせるまで、ほかの接続に順番を譲る。
+#[derive(Drop)]
+struct Pause {
+    is_over: bool,
+}
+
+impl Future for Pause {
+    type Output = ();
+
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        if self.is_over {
+            return Poll::Ready(());
+        }
+        self.is_over = true;
+        Poll::Pending
+    }
+
+    fn finish(pin self) {}
+}
+
+/// 待ち受ける socket と epoll。失敗したら `None` で、作りかけのものは process の終わりまで残す。
+fn prepare() -> Option<(u32, u32)>
     always io { specs.Kept specs.Serving io.log }
 {
-    let answer = linux::socket(2, 0x80001, 0);
+    let answer = linux::socket(2, 0x80801, 0);
     if answer < 0 {
         return None;
     }
@@ -42,7 +85,15 @@ fn prepare() -> Option<u32>
     if linux::listen(listener, 128) < 0 {
         return None;
     }
-    Some(listener)
+    let answer = linux::epoll_create1(0x80000);
+    if answer < 0 {
+        return None;
+    }
+    let epoll = answer as u32;
+    if linux::epoll_ctl_add(epoll, 1, listener, Some(&[1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0])) < 0 {
+        return None;
+    }
+    Some((listener, epoll))
 }
 
 /// `place` の `size` bytes 目からに、`arrived` を置く。
@@ -55,23 +106,62 @@ fn keep(place: &mut [u8], size: usize, arrived: &[u8])
     front.copy_from_slice(arrived);
 }
 
-/// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさを返す。
-/// そろう前に相手が閉じたか、読めなくなったら `None`。
-fn receive(connection: &mut Connection, place: &mut [u8]) -> Option<usize>
+/// まだ何も届いていないか、もう書く場所がないだけか。
+fn is_nothing_yet(error: &Error) -> bool
+    ensures { result ≡ true → error.now ≡ 11 }
+{
+    error.raw_os_error() == Some(NOTHING_YET as i32)
+}
+
+/// 時計を読み、`started` から `limit` ナノ秒たったかを答える。時計が読めなければ `None`。
+fn is_late(connection: &mut Connection, started: Instant, limit: u128) -> Option<bool>
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires fresh { specs.Hearing connection.old.file.session.calls connection.old.file.descriptor [] }
+    ensures { specs.Checks limit (specs.instant started) connection.old.file connection.new.file result }
+{
+    match connection.now() {
+        Ok(now) => Some(now.duration_since(started).as_nanos() >= limit),
+        Err(_) => None,
+    }
+}
+
+/// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさと、時間切れになったかを返す。
+/// そろう前に相手が閉じたか、読めなくなったら `None`。1 byte も届かないまま時間切れになったときも `None`。
+/// `yields` なら、まだ 1 byte も届いていないうちに `crowded` になったときも `None` で、接続を譲る。
+async fn receive(connection: &mut Connection, place: &mut [u8], yields: bool, crowded: &Cell<bool>) -> Option<(usize, bool)>
+    requires claim { specs.IsClaim File-ghosts.allows }
+    requires between { specs.IsBetween connection.old.file }
     requires made { specs.HasMade connection.old.file.session }
     requires room { length place.old ≡ specs.room }
     ensures same { specs.IsSame connection.old.file connection.new.file }
     ensures room { length place.new ≡ specs.room }
     ensures came { specs.Came result connection.new.file place.new }
 {
+    let Ok(started) = connection.now() else {
+        return None;
+    };
     let mut size = 0;
     while size < MOST && !is_ready(place.split_at(size).0) {
+        match is_late(connection, started, TIME_LIMIT) {
+            Some(false) => {}
+            Some(true) if size > 0 => return Some((size, true)),
+            Some(true) => return None,
+            None => return None,
+        }
         let mut chunk = [0; CHUNK];
         let count = match connection.read(&mut chunk) {
             Ok(count) => count,
-            Err(_) => return None,
+            Err(error) => {
+                if !is_nothing_yet(&error) {
+                    return None;
+                }
+                if size == 0 && yields && crowded.get() {
+                    // 譲るのは 1 本でよい
+                    crowded.set(false);
+                    return None;
+                }
+                Pause { is_over: false }.await;
+                continue;
+            }
         };
         if count == 0 {
             return None;
@@ -79,22 +169,23 @@ fn receive(connection: &mut Connection, place: &mut [u8]) -> Option<usize>
         keep(place, size, chunk.split_at(count).0);
         size += count;
     }
-    Some(size)
+    Some((size, false))
 }
 
 /// `public/` の中の file を開き、読み、閉じる。開けないか、読めなければ `None`。
-fn fetch(name: &[u8], contents: &mut [u8]) -> Option<usize>
-    requires { (specs.is_file_name name.now ≡ true) × (length contents.old ≡ specs.largest) }
-    requires io { specs.WantedFromNowOn this-call.ends name.now }
-    always io { specs.Kept specs.Serving io.log }
+fn fetch(session: FileSession, name: &[u8], contents: &mut [u8]) -> Option<usize>
+    requires claim { specs.IsClaim FileSession-ghosts.allows }
+    requires begun { specs.HasBegun session }
+    requires fits { (specs.is_file_name name.now ≡ true) × (length contents.old ≡ specs.largest) }
+    requires asked { specs.WantedFromNowOn session.run name.now }
     ensures room { length contents.new ≡ specs.largest }
-    ensures io { specs.FetchedFromNowOn this-call.ends name.now (specs.found_in result contents.new) }
+    ensures read { specs.FetchedFromNowOn session.run name.now (specs.found_in result contents.new) }
 {
     let mut path = [0; 128];
     let size = append(&mut path, 0, b"public/");
     let size = append(&mut path, size, name);
     let size = append(&mut path, size, &[0]);
-    let Ok(mut file) = open_with(path.split_at(size).0, OPEN_FLAGS, 0) else {
+    let Ok(mut file) = session.open_with(path.split_at(size).0, OPEN_FLAGS, 0) else {
         return None;
     };
     let mut count = 0;
@@ -113,55 +204,200 @@ fn fetch(name: &[u8], contents: &mut [u8]) -> Option<usize>
     Some(count)
 }
 
-/// 応答を最後まで送る。途中で進めなくなったらやめる。
-fn send(connection: &mut Connection, response: &[u8])
+/// 応答を最後まで送る。途中で進めなくなるか、時間切れになったらやめる。
+/// `stays` は、応答で「続ける」と伝えるか。全部送り終えたら `true` を返す。
+async fn send(connection: &mut Connection, response: &[u8], stays: bool) -> bool
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires answers { specs.Answers connection.old.file response.now }
+    requires made { specs.HasMade connection.old.file.session }
+    requires answers { specs.Answers stays connection.old.file response.now }
+    ensures { result ≡ true → specs.IsSame connection.old.file connection.new.file × specs.HasSaid stays connection.new.file }
 {
+    let Ok(started) = connection.now() else {
+        return false;
+    };
     let mut start = 0;
     while start < response.len() {
+        let Some(false) = is_late(connection, started, TIME_LIMIT) else {
+            return false;
+        };
         let (_, rest) = response.split_at(start);
         match connection.write(rest) {
-            Ok(0) => return,
+            Ok(0) => return false,
             Ok(count) => start += count,
-            Err(_) => return,
+            Err(error) => {
+                if !is_nothing_yet(&error) {
+                    return false;
+                }
+                Pause { is_over: false }.await;
+            }
+        }
+    }
+    true
+}
+
+/// 応答を送り終えたあとに、書き込み側だけを閉じ、client が閉じるまで読み捨てる。
+/// 読み残したまま閉じると RST が届き、client が応答を読めないことがある。`place` には何が入っていてもよい。
+async fn linger(connection: &mut Connection, place: &mut [u8])
+    requires claim { specs.IsClaim File-ghosts.allows }
+    requires made { specs.HasMade connection.old.file.session }
+    requires said { specs.HasSaid false connection.old.file }
+    requires room { length place.old ≡ specs.room }
+{
+    if connection.shutdown(Shutdown::Write).is_err() {
+        return;
+    }
+    let Ok(started) = connection.now() else {
+        return;
+    };
+    let mut total: usize = 0;
+    while total < LEFTOVER {
+        let Some(false) = is_late(connection, started, LINGER_LIMIT) else {
+            return;
+        };
+        match connection.read(place) {
+            Ok(0) => return,
+            Ok(count) => total += count,
+            Err(error) => {
+                if !is_nothing_yet(&error) {
+                    return;
+                }
+                Pause { is_over: false }.await;
+            }
         }
     }
 }
 
-/// 接続 1 本に応答する。`connection` の drop が、接続を閉じる。
-fn converse(mut connection: Connection)
-    requires fresh { specs.Hearing connection.file.session.calls connection.file.descriptor [] }
-    requires io { specs.IsClaim File-ghosts.allows × specs.HasRun this-call.ends connection.file.session }
-    always io { specs.Kept specs.Serving io.log }
+/// 接続 1 本に、続けて届くリクエストに応答する。`connection` の drop が、接続を閉じる。
+/// `sessions` は、リクエスト 1 つごとに、file を 1 つ開くためのもの。使い切ったら閉じる。
+async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowded: &Cell<bool>)
+    requires claim { specs.IsClaim File-ghosts.allows × specs.IsClaim FileSession-ghosts.allows }
+    requires between { specs.IsBetween connection.file }
+    requires made { specs.HasMade connection.file.session }
+    requires begun { specs.AllBegun connection.file.session.run sessions }
+    requires few { length sessions ≤ 100 }
 {
     let mut input = [0; ROOM];
-    let Some(size) = receive(&mut connection, &mut input) else {
-        return;
-    };
-    let request = input.split_at(size).0;
-    let mut place = [0; 101];
-    let mut contents = Box::new([0; LARGEST]);
     let mut page = Box::new([0; PAGE]);
-    let response = match wanted(request, &mut place) {
-        Some((name, with_body)) => {
-            let found = fetch(name, &mut *contents);
-            file_response(false, &mut *page, request, name, &*contents, found, with_body)
+    let mut served: usize = 0;
+    for session in sessions {
+        let Some((size, late)) = receive(&mut connection, &mut input, served > 0, crowded).await else {
+            return;
+        };
+        let request = input.split_at(size).0;
+        served += 1;
+        let stays = !late && served < REQUESTS && !crowded.get() && persists(request);
+        let mut place = [0; 101];
+        let response = if late {
+            &pages::REQUEST_TIMEOUT
+        } else {
+            match wanted(request, &mut place) {
+                Some((name, with_body)) => {
+                    let mut contents = Box::new([0; LARGEST]);
+                    let found = fetch(session, name, &mut *contents);
+                    file_response(stays, &mut *page, request, name, &*contents, found, with_body)
+                }
+                None => respond(stays, request),
+            }
+        };
+        if !send(&mut connection, response, stays).await {
+            return;
         }
-        None => respond(false, request),
+        if !stays {
+            // 1 リクエスト分がちょうど届いていたのでなければ、まだ届くかもしれない
+            if late || !persists(request) {
+                linger(&mut connection, &mut input).await;
+            }
+            return;
+        }
+    }
+}
+
+/// どの接続に知らせがあるか。最後は、待ち受ける socket に知らせがあるか。
+fn read_news(events: &[u8; EVENTS * EVENT], count: isize) -> ([bool; SLOTS], bool) {
+    let mut ready = [false; SLOTS];
+    let mut arrived = false;
+    for index in 0..EVENTS {
+        if (index as isize) < count {
+            let number = events[index * EVENT + 4] as usize;
+            if number < SLOTS {
+                ready[number] = true;
+            } else {
+                arrived = true;
+            }
+        }
+    }
+    (ready, arrived)
+}
+
+/// 1 秒以上たったか。時計が読めなかったときも `true`。
+fn has_passed(before: Option<Instant>, now: Option<Instant>) -> bool {
+    let (Some(before), Some(now)) = (before, now) else {
+        return true;
     };
-    send(&mut connection, response);
+    now.duration_since(before).as_secs() >= 1
 }
 
 fn main() -> u8
     always io { specs.Kept specs.Serving io.log }
 {
-    let Some(listener) = prepare() else {
+    let Some((listener, epoll)) = prepare() else {
         return 1;
     };
+    let mut context = Context::from_waker(Waker::noop());
+    // 空いた slot がなく、まだ並んでいる接続がありそうか。次のリクエストを待つだけの会話は、これを見て終わる
+    let crowded = Cell::new(false);
+    let mut slots = [const { None }; SLOTS];
+    // まだ受け付けていない接続があるかもしれない
+    let mut pending = false;
+    // そのうえ、いま空いている slot がある
+    let mut in_a_hurry = false;
+    // 最後に全部の会話を進めた時刻
+    let mut walked = None;
     loop {
-        if let Ok(connection) = accept(listener, ACCEPT_FLAGS) {
-            converse(connection);
+        let mut events = [0; EVENTS * EVENT];
+        let count = linux::epoll_wait(epoll, &mut events, EVENTS as u32, if in_a_hurry { 0 } else { PATIENCE });
+        let (ready, arrived) = read_news(&events, count);
+        pending = pending || arrived;
+        // 知らせのない会話も、1 秒ごとに進める。時間切れに気づくのは会話のほう
+        let now = Instant::try_now().ok();
+        let mut is_time = has_passed(walked, now);
+        if is_time {
+            walked = now;
         }
+        is_time = is_time || crowded.get();
+        in_a_hurry = false;
+        let mut is_full = true;
+        for number in 0..SLOTS {
+            let mut has_news = ready[number] || is_time;
+            if pending && slots[number].is_none() {
+                match accept(listener, ACCEPT_FLAGS) {
+                    Ok(connection) => {
+                        let news = [5, 0, 0, 128, number as u8, 0, 0, 0, 0, 0, 0, 0];
+                        if linux::epoll_ctl_add(epoll, 1, connection.descriptor(), Some(&news)) == 0 {
+                            let mut sessions = Vec::new();
+                            for _request in 0..REQUESTS {
+                                sessions.push(file_session());
+                            }
+                            slots[number] = Some(Box::pin(converse(connection, sessions, &crowded)));
+                            has_news = true;
+                        }
+                    }
+                    // もうないか、いまは受け付けられない。後のほうなら、次の回にまた試す
+                    Err(error) => pending = error.0 != NOTHING_YET,
+                }
+            }
+            // 終わった会話は slot に戻さない。それで接続が閉じる
+            if has_news && let Some(mut running) = slots[number].take() {
+                if running.as_mut().poll(&mut context).is_pending() {
+                    slots[number] = Some(running);
+                } else {
+                    in_a_hurry = pending;
+                }
+            }
+            is_full = is_full && slots[number].is_some();
+        }
+        // 混み始めたら、すぐにもう 1 周して、待つだけの会話に知らせる
+        in_a_hurry = in_a_hurry || (is_full && pending && !crowded.get());
+        crowded.set(is_full && pending);
     }
 }

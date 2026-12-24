@@ -340,14 +340,15 @@ WEB_FILE = {
     "writable": ("書き込める形で file を開く。", "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0xa0902;"),
     "any_address": ("127.0.0.1 ではなく、すべての address で待ち受ける。",
                     "[2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]", "[2, 0, 70, 165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"),
-    "answers_early": ("リクエストがそろう前に応答する。", "while size < MOST && !is_ready(", "while size < 1 && !is_ready("),
+    "answers_early": ("リクエストの途中で相手が閉じても、そろったものとして応答する。",
+                      "        if count == 0 {\n            return None;", "        if count == 0 {\n            return Some((size, false));"),
     "reads_after_ready": ("そろったかどうかを、届いた分ではなく空の列で調べる。そろったあとも読み続ける。",
                           "while size < MOST && !is_ready(place.split_at(size).0) {",
                           "while size < MOST && !is_ready(place.split_at(0).0) {"),
-    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(name, &mut *contents);",
-                      "let found = fetch(b\"hello.html\", &mut *contents);"),
-    "head_with_body": ("HEAD にも本文を返す。", "file_response(false, &mut *page, request, name, &*contents, found, with_body)",
-                       "file_response(false, &mut *page, request, name, &*contents, found, true)"),
+    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(session, name, &mut *contents);",
+                      "let found = fetch(session, b\"hello.html\", &mut *contents);"),
+    "head_with_body": ("HEAD にも本文を返す。", "file_response(stays, &mut *page, request, name, &*contents, found, with_body)",
+                       "file_response(stays, &mut *page, request, name, &*contents, found, true)"),
     "trusts_failed_read": ("読めなくなったところまでを、file の全体として返す。",
                            "            Err(_) => {\n                let _ = file.close();\n                return None;",
                            "            Err(_) => {\n                let _ = file.close();\n                return Some(count);"),
@@ -355,8 +356,35 @@ WEB_FILE = {
                         "while count < LARGEST {", "while count < LARGEST - 1 {"),
     "sends_from_start": ("続きではなく、応答を最初から送り直す。", "let (_, rest) = response.split_at(start);",
                          "let (_, rest) = response.split_at(0);"),
-    "claims_keep_alive": ("決まったページで、接続を続けると伝える。実際には閉じる。", "None => respond(false, request),",
-                          "None => respond(true, request),"),
+    "claims_keep_alive": ("後ろに余分な byte があっても、client が閉じるよう頼んでも、接続を続けると伝える。",
+                          "&& persists(request);", "&& persists(b\"GET / HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n\");"),
+    "says_close_then_stays": ("続けるのに「閉じる」と伝える。", "None => respond(stays, request),", "None => respond(false, request),"),
+    "stays_after_cut": ("応答を送り終える前に時間切れになっても、次のリクエストを待つ。",
+                        "            return false;\n        };\n        let (_, rest)", "            return true;\n        };\n        let (_, rest)"),
+    "answers_silence": ("1 byte も届いていないのに、時間切れの 408 を送る。", "Some(true) if size > 0 =>", "Some(true) if size + 1 > 0 =>"),
+    "retries_failed_read": ("接続からの read がどんな error でも、「まだ届いていない」とみなして読み続ける。",
+                            "    error.raw_os_error() == Some(NOTHING_YET as i32)", "    error.raw_os_error() == Some(NOTHING_YET as i32) || true"),
+    "accepts_blocking": ("SOCK_NONBLOCK を付けずに受け付ける。1 本の接続を待つ間、ほかの全部が止まる。",
+                         "const ACCEPT_FLAGS: u32 = 0x80800;", "const ACCEPT_FLAGS: u32 = 0x80000;"),
+    "long_time_limit": ("制限時間が 100 秒になっている。", "= 10_000_000_000;", "= 100_000_000_000;"),
+    "ignores_clock": ("時計は読むが、どの時刻でも時間内とみなす。",
+                      "Some(now.duration_since(started).as_nanos() >= limit)", "Some(false)"),
+    "trusts_broken_clock": ("時計が読めなかったとき、時間内とみなす。", "        Err(_) => None,\n    }\n}\n\n/// リクエストを",
+                            "        Err(_) => Some(false),\n    }\n}\n\n/// リクエストを"),
+    "restarts_clock": ("始めの時刻ではなく、いま読んだ時刻から計る。毎回計り直すのと同じで、時間切れにならない。",
+                       "now.duration_since(started).as_nanos() >= limit", "now.duration_since(now).as_nanos() >= limit"),
+    "reads_when_late": ("時間内か時間切れかを取り違える。時間切れになってから読む。",
+                        "            Some(false) => {}\n            Some(true) if size > 0 => return Some((size, true)),\n            Some(true) => return None,",
+                        "            Some(true) => {}\n            Some(false) if size > 0 => return Some((size, true)),\n            Some(false) => return None,"),
+    "forgets_late": ("時間切れになったリクエストを、そろったものとして扱う。",
+                     "Some(true) if size > 0 => return Some((size, true)),", "Some(true) if size > 0 => return Some((size, false)),"),
+    "lingers_long": ("残りを 200 秒まで読み捨てる。", "= 2_000_000_000;", "= 200_000_000_000;"),
+    "drains_without_end": ("残りを 8 MiB より多く読み捨てる。", "const LEFTOVER: usize = 8 << 20;", "const LEFTOVER: usize = 9 << 20;"),
+    "shuts_both": ("書き込み側だけでなく、読み込み側も閉じる。読み残しの扱いを kernel に任せてしまう。", "Shutdown::Write", "Shutdown::Both"),
+    "shuts_after_cut": ("応答を送り終えていないのに書き込み側を閉じ、終わったように見せる。",
+                        "        if !send(&mut connection, response, stays).await {\n            return;",
+                        "        if !send(&mut connection, response, stays).await {\n            linger(&mut connection, &mut input).await;\n            return;"),
+    "late_as_bad": ("時間切れのときに、408 ではなく 400 を返す。", "&pages::REQUEST_TIMEOUT", "&pages::BAD_REQUEST"),
 }
 
 
@@ -401,6 +429,12 @@ for kind, table in TABLES.items():
         make(kind, short, why, [(old, new)], dropped=dropped[0] if dropped else ())
 for short, (why, changes, proof_changes) in LISTENER_MANY.items():
     make("listener", short, why, changes, proof_changes)
+# 判定を逆にすると、証明で使う名前も変わる。名前の違いだけで拒否されないよう、証明の側も合わせる
+make("web_file", "sends_when_late", "時間内か時間切れかを取り違える。時間切れになってから送る。",
+     [("let Some(false) = is_late(connection, started, TIME_LIMIT) else", "let Some(true) = is_late(connection, started, TIME_LIMIT) else")],
+     [("if-is_late-eq0", "if-is_late-eq")])
+make("web_file", "stays_after_close", "「閉じる」と伝えたときに続け、「続ける」と伝えたときに閉じる。",
+     [("        if !stays {\n", "        if stays {\n")], [("if-not-stays", "if-stays")])
 if ONLY_CHECK:
     old = [made.name for made in sorted(TARGET.iterdir())
            if files_of(made) != files_of(ROOT / "broken" / made.name)
@@ -409,4 +443,4 @@ if ONLY_CHECK:
     if old:
         sys.exit(f"broken/ が古い（{len(old)} 件。{old[0]} など）。httpd/make_broken.py で作り直す")
     sys.exit()
-print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件")
+print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件、web_file（証明も合わせるもの）2 件")

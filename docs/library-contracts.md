@@ -119,7 +119,11 @@ error: only `core`, `alloc`, `os` and `std` can declare this
 - `socket`・`bind`・`epoll_wait` などを、`File` の約束（`Kept`）の下でも呼べるようにした。
 - `fs::logged::open_with`。flags を指定して開く。`OpenOptionsExt::custom_flags` に契約がなく、`O_NOFOLLOW` を付けたことを証明できなかったため。
 
-これで、接続も file も同じ session の言葉で書ける（`httpd/servers/web_file/`）。
+- `fs::logged::file_session`（2026-12-24）。`open_with` の約束は `io` の条項なので、`async fn` の中では使えなかった（パターン 2 と同じ理由）。
+  そこで、session を始めることと開くことを分けた。session は `io` の条項を書ける `main` などで始め、`async fn` の中では
+  `session.open_with(..)` を呼ぶ。こちらの約束は、普通の `requires`・`ensures` だけで書いてある。
+
+これで、接続も file も同じ session の言葉で書ける（`httpd/servers/web_file/`。会話の全体を 1 つの `async fn` で書いている）。
 「この接続に書いたのは、別の session が開いて読み終えた file の中身」のような、session をまたぐ約束も、同じ log の上で書けた。
 
 ## `extend ensures` を見送った理由（2026-12-23）

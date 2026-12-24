@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# epoll 版が、同じ接続で続けてリクエストを受けられるかを確かめる。20 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
+# 同じ接続で続けてリクエストを受けられるかを確かめる。20 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
+#   ./try_keepalive.sh            epoll 版        ./try_keepalive.sh web_file   web_file 版
 #   専用の network namespace の中で動かすので、ほかの試験と同時に実行してよい。
-set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/epoll/epoll
+set -u; cd "$(dirname "$0")/.."; server=${1:-epoll}
+case $server in epoll) export PORT=18082 ;; web_file) export PORT=18085 ;; *) echo "epoll か web_file" >&2; exit 2 ;; esac
+export BIN=$PWD/bazel-bin/httpd/servers/$server/$server
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
-if [ "${1:-}" != inside ]; then
+if [ "${2:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }
-  exec timeout 60 unshare -rn "$PWD/httpd/try_keepalive.sh" inside
+  exec timeout 60 unshare -rn "$PWD/httpd/try_keepalive.sh" "$server" inside
 fi
 ip link set lo up
 site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; echo 'a {}' > $site/public/a.css
@@ -19,7 +22,7 @@ def fds(): return len(os.listdir(f"/proc/{pid}/fd"))
 def check(name, good, value=""):
     global failed; failed |= not good; print("ok " if good else "NG ", name, "|", value, flush=True)
 def connect():
-    s = socket.create_connection(("127.0.0.1", 18082)); s.settimeout(20); s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); return s
+    s = socket.create_connection(("127.0.0.1", int(os.environ["PORT"]))); s.settimeout(20); s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); return s
 def ask(s, path="/health", more="", method="GET", body=b""):
     s.sendall(f"{method} {path} HTTP/1.1\r\nHost: a\r\n{more}\r\n".encode() + body)
 left = {}

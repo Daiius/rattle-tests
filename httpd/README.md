@@ -12,7 +12,7 @@
 | `no_heap_parts/` | `server/` と同じ | `server/` の判定部分に、ヒープ禁止の制限を付けた版 |
 | `listener/` | 127.0.0.1:18081 | 1 本ずつ順番に処理し、応答のたびに閉じる |
 | `epoll/` | 127.0.0.1:18082 | 1 スレッドで 32 本まで並行して処理する。keep-alive、アクセスログ、正常な終了がある |
-| `web_file/` | 127.0.0.1:18085 | 1 本ずつ処理する試作。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
+| `web_file/` | 127.0.0.1:18085 | 1 スレッドで 32 本まで並行して処理する試作。keep-alive と timeout がある。接続 1 本の会話を `async fn` で書く。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
 
 ### ライブラリ（`parts/`）
 
@@ -40,12 +40,13 @@ servers/web_file ─→ answers ─→ files ─→ request
 
 ### そのほか
 
+- `examples/` リクエストの例の一覧と、文法・parser・別の実装との突き合わせ（下の節）
 - `broken/` わざと壊した版。`../check.sh httpd` が、すべて拒否されることも確かめる
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
-  `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive）、
-  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）。どれも 1 分以内に終わり、並べて実行できる
+  `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
+  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作と timeout）。どれも 1 分以内に終わり、並べて実行できる
 
 `server/` が何を保証するかは `servers/server/specs/Lib.antt` にある。ほかは、下のそれぞれの節に書く。
 `server/` の保証に含まれないもの: 遅い接続や大量接続、TLS、処理時間、ランタイム自身のシステムコール
@@ -108,6 +109,36 @@ servers/web_file ─→ answers ─→ files ─→ request
 `broken/request_*` は、読み取りをわざと壊した 22 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
+
+## `examples/`: 文法そのものの書き間違いを探す
+
+「parser は文法のとおり」は証明してあるが、**文法を書き間違えていても、その証明は通る**。そこで、証明の外から確かめる。
+
+`examples/requests.txt` に、リクエストの例 90 件と正しい答えを書いた。答えは、コードの動きからではなく RFC から書く。
+RFC では許されるか、受け取る側に任されているが、ここでは断るものは `strict` として区別する。この一覧を 3 通りに使う。
+
+| 確かめること | 方法 |
+|---|---|
+| 文法（`Request`）が、一覧の答えのとおりに読む・断る | `examples/make.py` が一覧から `proofs/Requests.antt` を作り、AnTT が計算する。`../check.sh httpd` で検査される |
+| 動かした parser が、一覧の答えのとおりに答える | `examples/try.py` |
+| 別の HTTP parser（Node.js の `llhttp`）と、同じ読み方をする | `examples/try.py`。一覧の例を 1 byte ずつ変えたものと、部品から組み立てたもの、合わせて約 26 万件 |
+
+```sh
+tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が要る。数秒で終わる
+```
+
+結果（2026-12-24、llhttp 9.5.0、3 通りの seed）:
+
+- 一覧は 90 件とも答えのとおりだった。文法の誤りは見つかっていない。
+- **両方が受け付けて、method・request target・全体の長さのどれかが違ったものは 0 件**だった。
+- 片方だけが受け付けたものは、すべて理由が分かっている（`Host` を調べる、`Transfer-Encoding` を断る、llhttp が知らないメソッドを通す、など）。
+  種類は `try.py` の `why_stricter`・`why_looser` にあり、当てはまらない違いが 1 つでもあれば失敗する。
+- parser をわざと壊した 8 種類は、どれも見つかった。`Host` が 2 つあるものを通す誤りは、llhttp も通すので、一覧だけが見つけた。
+
+分からないこと:
+
+- llhttp と同じ所を同じように間違えていて、一覧にもないもの。
+- 前段に置く proxy が llhttp と違う読み方をする場合。比べた相手は 1 つだけである。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 
@@ -357,7 +388,7 @@ signal を block するのだけを任せて、読むための signalfd は自�
 
 ## `servers/web_file/`: 接続も file も、std の型の履歴で証明する版（試作）
 
-127.0.0.1:18085 で待ち受け、接続を 1 本ずつ処理する（1 接続 1 リクエスト、`Connection: close`、**timeout なし**）。
+127.0.0.1:18085 で待ち受け、1 スレッドで 32 本までの接続を並行して処理する（keep-alive あり、受信と送信の timeout はリクエストごとに 10 秒ずつ）。
 手で動かすときは、`public/` のある場所で `../bazel-bin/httpd/servers/web_file/web_file`。
 
 ほかの版は、接続を file descriptor の番号で持ち、「どの接続で何を呼んだか」を自分の記録の言葉で書いていた。
@@ -365,22 +396,49 @@ signal を block するのだけを任せて、読むための signalfd は自�
 約束は「この session の履歴は、こういう呼び出しの並びである」と書ける。file の `File` も同じ言葉で書けるが、型は別なので、接続と取り違えると型 error になる。
 file は `O_NOFOLLOW` を付けて開くので、fork で公開した `open_with` を使う（公式の std では、`custom_flags` に契約がなく、付けた flag を証明できない）。
 
+接続 1 本の会話は、`converse` という 1 つの `async fn` である。socket がまだ読めない・書けない（EAGAIN）ときは `Pause` を await して、ほかの接続に譲る。
+`main` は epoll の知らせを見て、該当する会話の `poll` を呼ぶだけで、約束を守る責任はすべて会話の側にある。
+
+時間切れに気づくのも会話である。受信と送信の始めに `Connection::now()` で時計を読み、read・write の直前に毎回読み直す。
+この時計の読み取りは接続の session の履歴に入るので（fork で足した）、「直前に読んだ時刻で時間内だった」を、read や write と同じ形で証明できる。
+`main` は、知らせのない会話も 1 秒ごとに `poll` して、時計を読み直す機会を作る。
+
+file を開くところも会話の中にある。`async fn` には `ensures io` のような全体の記録についての約束を書けないので、
+`main` が接続ごとに `file_session()` で file 用の session を始めておき、会話の中で `session.open_with(..)` を呼ぶ。
+1 つの session で開けるのは 1 回なので、リクエストの上限と同じ 100 個を `Vec` で渡し、リクエストごとに 1 つ使う。大きさのない型なので、メモリも system call も増えない。
+こうすると、開いた結果が「この session の履歴」という普通の約束で返り、接続の read・write と同じ形で証明できる。
+file の読み取りは epoll で待てないので、読んでいる間はほかの接続も止まる（上限は `largest` bytes）。
+
 約束は `servers/web_file/specs/Rules.antt`。結論は `Serving`（どの時点でも、全体の呼び出しが `IsNext` の並びになっている）。
 
 保証すること:
 
-- 呼び出しは、準備（socket・bind・listen）と、accept・接続からの read・file の open と read・接続への write・close だけ。bind する address は固定。
-- 接続から読むのは、リクエストがそろう前（`is_ready` が false）で、4096 byte に届く前だけ。
+- 呼び出しは、準備（socket・bind・listen・epoll）と、accept・接続からの read・file の open と read・接続への write・close だけ。bind する address は固定。
+- 接続から読むのは、リクエストがそろう前（`is_ready` が false）で、4096 byte に届く前だけ。EAGAIN 以外の error のあとや、相手が閉じたあとは、もう読まない。
+- **受信全体の timeout は 10 秒。** どの read も、時計を読んだ直後で、受信の始めから 10 秒たっていないときだけ。10 秒に達していたら、読まずに 408 を返す。
+  ただし 1 byte も届いていなければ、何も送らずに閉じる（1 つ目のリクエストでも同じ。epoll 版は 1 つ目なら 408 を返す）。
+  送信も始めから計り直し、write について同じことが成り立つ。10 秒に達していたら、書かずに閉じる。時計が読めなければ、読み書きせずに閉じる。
 - 開く file は、**ある接続の、そろったリクエストが指している名前**の `public/` + 名前だけ（`Wants`）。読み取り専用、`O_NOFOLLOW` 付き。
-- 接続に書くのは、その接続から読んだ入力に対する、ただ 1 つの正しい応答の続きだけ（`MaySay`）。file の応答なら、その中身は
+- 接続に書くのは、時間切れなら 408、そうでなければその接続から読んだ入力に対する、ただ 1 つの正しい応答の続きだけ（`MaySay`）。file の応答なら、その中身は
   この process がその名前を開いて読み終え、閉じた結果である（`Fetched`。読めなくなった file や上限に届いた file を、全体として返さない）。
-- 応答は `parts/answers/` の `respond` か `file_response` で、listener 版と同じ。
+- **次のリクエストを読み始めるのは、「続ける」と伝えた応答を全部送り終えたあとだけ**（`Between`）。前のリクエストの byte は、次の応答に混ざらない。
+- 「続ける」と伝えるのは、ちょうど 1 リクエスト分だけ届いていて、時間切れでなく、`Connection` の値が続けることを妨げないときだけ（`MayStay`）。
+- 1 つのリクエストへの応答は、書き始める前に決まっていて、途中で変わらない（`Saying` の `response`）。
+- **「閉じる」と伝えた応答を送り終えたら、書き込み側だけを閉じ、残りを読み捨ててから閉じる**（lingering close、`Draining`）。断られた client が、RST で応答を失わずに済む。
+  書き込み側を閉じるのは、応答を全部送り終えたあとだけ。そのあとは何も書かず、捨てたものに応答することもない。読み捨ては 2 秒・8 MiB に達していないときだけ。
+- 応答は `parts/answers/` の `respond` か `file_response` で、epoll 版と同じ。
 
 保証しないこと（listener 版との違い）:
 
-- **timeout がない。** 何も送らない接続が 1 本あれば、ほかは待たされ続ける。
+- 10 秒ちょうどに閉じること。会話が時計を読み直すのは `poll` されたときなので、2 秒ほど遅れうる。`main` が必ず `poll` することも、約束に入っていない。
+- 何も送らない接続が 32 本あれば、ほかはそれが時間切れになるまで待たされる。
+- 知らせのあった会話を必ず進めること、並んでいる接続を忘れないことは、約束に入っていない（`try_web_file.sh` で動かして確かめる）。
 - symlink をたどらないのは、最後の名前だけ。`public` という directory 自体が symlink なら、その先をたどる（`openat2` の `RESOLVE_BENEATH` を使っていない）。
-- 応答に使う file の中身は「この process が開いて読んだもの」で、「この接続のために読んだもの」とまでは結び付けていない。1 本ずつ処理するので、実際には同じである。
-- keep-alive と並行処理はない（次の段階で足す予定）。
+- 応答に使う file の中身は「この process が開いて読んだもの」で、「この接続のために読んだもの」とまでは結び付けていない。
+- 読み捨てを必ず行うこと。約束しているのは、行うときの守り方である。ちょうど 1 リクエスト分だけ届いていて `Connection` も続ける形だったときは省く。
+  8 MiB か 2 秒を超えて送り続ける client には、これまでどおり RST が届きうる。
+- 読み捨てている間の slot。2 秒と少しの間は 1 本を占有し、混んでいても譲らない。
+- 「続ける」と伝えたあと、実際に続けること。1 本の接続で答えるのは 100 個までで、100 個目には「閉じる」と伝えるが、この数も約束に入っていない。
+- slot を譲ること。空きがないのに接続が並んでいたら、次のリクエストを待つだけの接続を 1 本閉じる。動きは epoll 版と同じで、`try_keepalive.sh web_file` で確かめる。
 
-`broken/web_file_*` は、わざと壊した 11 件。
+`broken/web_file_*` は、わざと壊した 29 件。
