@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::fs::logged::{FileSession, Logged, file_session};
 use std::future::Future;
 use std::io::Error;
+use std::net::Shutdown;
 use std::net::logged::{Connection, accept};
 use std::os::linux;
 use std::task::{Context, Poll, Waker};
@@ -28,6 +29,9 @@ const REQUESTS: usize = 100;
 const PATIENCE: u32 = 1000;
 /// 受信と送信の、それぞれの制限時間（ナノ秒）
 const TIME_LIMIT: u128 = 10_000_000_000;
+/// 応答したあと、残りを読み捨てる時間（ナノ秒）と大きさの上限
+const LINGER_LIMIT: u128 = 2_000_000_000;
+const LEFTOVER: usize = 8 << 20;
 /// EAGAIN。いまは読めない、書けない、受け付ける接続がない
 const NOTHING_YET: u16 = 11;
 /// リクエストの大きさの上限
@@ -109,13 +113,13 @@ fn is_nothing_yet(error: &Error) -> bool
     error.raw_os_error() == Some(NOTHING_YET as i32)
 }
 
-/// 時計を読み、`started` から時間切れになったかを答える。時計が読めなければ `None`。
-fn is_late(connection: &mut Connection, started: Instant) -> Option<bool>
+/// 時計を読み、`started` から `limit` ナノ秒たったかを答える。時計が読めなければ `None`。
+fn is_late(connection: &mut Connection, started: Instant, limit: u128) -> Option<bool>
     requires claim { specs.IsClaim File-ghosts.allows }
-    ensures { specs.Checks (specs.instant started) connection.old.file connection.new.file result }
+    ensures { specs.Checks limit (specs.instant started) connection.old.file connection.new.file result }
 {
     match connection.now() {
-        Ok(now) => Some(now.duration_since(started).as_nanos() >= TIME_LIMIT),
+        Ok(now) => Some(now.duration_since(started).as_nanos() >= limit),
         Err(_) => None,
     }
 }
@@ -137,7 +141,7 @@ async fn receive(connection: &mut Connection, place: &mut [u8], yields: bool, cr
     };
     let mut size = 0;
     while size < MOST && !is_ready(place.split_at(size).0) {
-        match is_late(connection, started) {
+        match is_late(connection, started, TIME_LIMIT) {
             Some(false) => {}
             Some(true) if size > 0 => return Some((size, true)),
             Some(true) => return None,
@@ -201,19 +205,19 @@ fn fetch(session: FileSession, name: &[u8], contents: &mut [u8]) -> Option<usize
 }
 
 /// 応答を最後まで送る。途中で進めなくなるか、時間切れになったらやめる。
-/// `stays` は、応答で「続ける」と伝えるか。全部送り終えて、続けてよいなら `true` を返す。
+/// `stays` は、応答で「続ける」と伝えるか。全部送り終えたら `true` を返す。
 async fn send(connection: &mut Connection, response: &[u8], stays: bool) -> bool
     requires claim { specs.IsClaim File-ghosts.allows }
     requires made { specs.HasMade connection.old.file.session }
     requires answers { specs.Answers stays connection.old.file response.now }
-    ensures { result ≡ true → specs.IsSame connection.old.file connection.new.file × specs.IsBetween connection.new.file }
+    ensures { result ≡ true → specs.IsSame connection.old.file connection.new.file × specs.HasSaid stays connection.new.file }
 {
     let Ok(started) = connection.now() else {
         return false;
     };
     let mut start = 0;
     while start < response.len() {
-        let Some(false) = is_late(connection, started) else {
+        let Some(false) = is_late(connection, started, TIME_LIMIT) else {
             return false;
         };
         let (_, rest) = response.split_at(start);
@@ -228,7 +232,39 @@ async fn send(connection: &mut Connection, response: &[u8], stays: bool) -> bool
             }
         }
     }
-    stays
+    true
+}
+
+/// 応答を送り終えたあとに、書き込み側だけを閉じ、client が閉じるまで読み捨てる。
+/// 読み残したまま閉じると RST が届き、client が応答を読めないことがある。`place` には何が入っていてもよい。
+async fn linger(connection: &mut Connection, place: &mut [u8])
+    requires claim { specs.IsClaim File-ghosts.allows }
+    requires made { specs.HasMade connection.old.file.session }
+    requires said { specs.HasSaid false connection.old.file }
+    requires room { length place.old ≡ specs.room }
+{
+    if connection.shutdown(Shutdown::Write).is_err() {
+        return;
+    }
+    let Ok(started) = connection.now() else {
+        return;
+    };
+    let mut total: usize = 0;
+    while total < LEFTOVER {
+        let Some(false) = is_late(connection, started, LINGER_LIMIT) else {
+            return;
+        };
+        match connection.read(place) {
+            Ok(0) => return,
+            Ok(count) => total += count,
+            Err(error) => {
+                if !is_nothing_yet(&error) {
+                    return;
+                }
+                Pause { is_over: false }.await;
+            }
+        }
+    }
 }
 
 /// 接続 1 本に、続けて届くリクエストに応答する。`connection` の drop が、接続を閉じる。
@@ -264,6 +300,13 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
             }
         };
         if !send(&mut connection, response, stays).await {
+            return;
+        }
+        if !stays {
+            // 1 リクエスト分がちょうど届いていたのでなければ、まだ届くかもしれない
+            if late || !persists(request) {
+                linger(&mut connection, &mut input).await;
+            }
             return;
         }
     }

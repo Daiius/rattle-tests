@@ -56,6 +56,29 @@ silent.pop().close(); late.settimeout(5); check("1 本空くと、33 本目に�
 for s in silent + more: s.close()
 time.sleep(1.3)
 
+# 断ったあと、残りを読み捨ててから閉じる。client は、送り終えてから応答を読む
+def refused(size, wait=0.0):
+    s = connect(); start = time.time(); reset = False; got = b""
+    try:
+        s.sendall(b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\n" % size)
+        part = b"x" * 65536; left = size
+        while left > 0: s.sendall(part[:left]); left -= len(part); time.sleep(wait)
+        s.shutdown(socket.SHUT_WR)
+    except OSError: reset = True
+    try:
+        while more := s.recv(65536): got += more
+    except OSError: reset = True
+    s.close(); return got, reset, time.time() - start
+got, reset, took = refused(1 << 20); check("1 MiB の本文を送り切った client が、413 を読める", got.startswith(b"HTTP/1.1 413") and not reset, f"{took:.2f} 秒")
+got, reset, took = refused(16 << 20); check("上限の 8 MiB を超えたら、読むのをやめて閉じる", reset, f"{took:.2f} 秒")
+s = connect(); s.sendall(b"nonsense\r\n\r\n"); start = time.time(); got = b""
+while more := s.recv(65536): got += more
+half_closed = time.time() - start; time.sleep(0.2); kept = fds()
+s.settimeout(1); start2 = time.time()
+while fds() > before and time.time() - start2 < 6: time.sleep(0.05)
+took = time.time() - start; s.close()
+check("閉じない client には、すぐ応答の終わりを伝え、2 秒で接続を手放す", got.startswith(b"HTTP/1.1 400") and half_closed < 0.1 and kept > before and 1.9 < took < 4.5, f"{took:.1f} 秒")
+
 # 時間切れ。10 秒に達したことに気づくのは、長くても 2 秒ほどあと
 start = time.time(); half, trickle, stuck = connect(), connect(), connect(small=True)
 half.sendall(request("/small")[:9]); stuck.sendall(request("/big"))
@@ -70,6 +93,7 @@ while len(ended) < 2 and time.time() - start < 15:
 in_time = lambda s: 10 <= ended.get(s, 0) < 12.5
 check("途中で止まったリクエストに、10 秒で 408 を返して閉じる", got[half].startswith(b"HTTP/1.1 408") and in_time(half), f"{ended.get(half, 0):.1f} 秒")
 check("1 byte ずつ送り続けても、10 秒で閉じる", in_time(trickle), f"{ended.get(trickle, 0):.1f} 秒、408 は{'届いた' if got[trickle].startswith(b'HTTP/1.1 408') else '届かない'}、{'RST' if trickle in reset else 'FIN'} で終わり")
+check("その 408 は届き、RST にならない", got[trickle].startswith(b"HTTP/1.1 408") and trickle not in reset)
 time.sleep(max(0, start + 12.5 - time.time())); gone = fds(); count = len(body(rest(stuck)))
 check("受け取らない client への送信も、10 秒でやめて閉じる", gone == before and count < len(big), f"{count} byte で終わり")
 got, _ = ask("/small"); check("そのあとも応答する", body(got) == b"hello\n")

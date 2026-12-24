@@ -1,11 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.web_file.contracts use converse-future-Hidden, receive-future-Hidden, send-future-Hidden
-from Rattle.web_file.crate.given use converse-given, fetch-given, main-given, receive-given, send-given
+from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
+from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, receive-given, send-given
 from Rattle.web_file.specs use instant, room
 from std.Bool use Bool
 from std.Option use Option
-from Rattle.web_file.specs.Rules use Hearing, Loading, Responds, Saying, Serving
+from Rattle.web_file.specs.Rules use Draining, Hearing, Loading, Responds, Saying, Serving
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
 from Rattle.web_file.specs.Steps use AllBegun, FromNowOn, IsBetween, IsSame
@@ -36,6 +36,13 @@ send _ = record {
       × IsSame now.args.connection.old.file now.connection.old.file;
 }
 
+abbrev pub linger {𝓁} : (generics : _) → linger-given {𝓁, _} generics
+linger _ = record {
+  loop-total = λ now.
+      (length now.place.old ≡ room) × HasMade now.connection.old.file.session × (last : Option ℕ)
+      × Draining now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last now.total;
+}
+
 abbrev pub fetch {𝓁} : (generics : _) → fetch-given {𝓁, _} generics
 fetch generics = record {
   File-ghosts = record { allows = generics.FileSession-ghosts.allows };
@@ -45,6 +52,7 @@ fetch generics = record {
 }
 
 abbrev pub converse {𝓁} : ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send-future : send-future-Hidden {𝓁}⦄
+    ⦃the-linger-future : linger-future-Hidden {𝓁}⦄
     → (generics : _) → converse-given {𝓁, _} generics
 converse _ = record {
   loop-session = λ now.

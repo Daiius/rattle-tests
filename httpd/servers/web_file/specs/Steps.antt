@@ -1,6 +1,6 @@
 -- 内部の関数の約束。読まなくてよい
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.web_file.specs.Rules use Between, FetchedIn, HasHeard, MayStay, Reads, Responds, Wants, is_late, most
+from Rattle.web_file.specs.Rules use Between, FetchedIn, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, most
 from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock
 from Rattle.std.specs.System.Time use reading
@@ -33,10 +33,10 @@ abbrev pub IsBetween : OpenFile → Type 0
 IsBetween connection = Between connection.session.calls connection.descriptor
 
 -- 時計を読み、`started` から時間切れになったかを答える。`none` なら読めなかった
-abbrev pub Checks : (started : ℕ) (before after : OpenFile) → Option Bool → Type 0
-Checks started before after (some late) =
-    (clock : Exchange) × Reads clock × Made before clock after × (late ≡ is_late started (reading clock))
-Checks _ before after none = (clock : Exchange) × IsClock clock × Made before clock after
+abbrev pub Checks : (limit started : ℕ) (before after : OpenFile) → Option Bool → Type 0
+Checks limit started before after (some late) =
+    (clock : Exchange) × Reads clock × Made before clock after × (late ≡ is_past limit started (reading clock))
+Checks _ _ before after none = (clock : Exchange) × IsClock clock × Made before clock after
 
 -- 受信の結果。`some` なら、`place` の先頭の `size` bytes が届いた全部で、`late` は時間切れになったか
 abbrev pub Came : Option (ℕ × Bool) → (connection : OpenFile) (place : List ℕ) → Type 0
@@ -62,6 +62,12 @@ HasBegun session = session.calls ≡ [ a_start ]
 abbrev pub AllBegun : Run → List Session → Type 0
 AllBegun _ [] = Unit {0}
 AllBegun run (session ∷ rest) = HasBegun session × (session.run ≡ run) × AllBegun run rest
+
+-- 応答を全部送り終えた
+abbrev pub HasSaid : (stays : Bool) → OpenFile → Type 0
+HasSaid stays connection =
+    (late : Bool) × (input response : List ℕ) × (started : ℕ) × (last : Option ℕ)
+    × Saying stays late input response connection.session.calls connection.descriptor started last response
 
 -- いま `response` を送り始めてよい
 abbrev pub Answers : (stays : Bool) (connection : OpenFile) (response : List ℕ) → Type 0

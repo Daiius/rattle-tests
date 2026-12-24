@@ -6,7 +6,7 @@ from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
-from Rattle.std.specs.System.Fs.Control use IsClock, clock
+from Rattle.std.specs.System.Fs.Control use IsClock, IsShutdown, clock
 from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read, bytes_written
 from RattleDenotation.Platform use Exchange, SystemRequest
@@ -90,8 +90,18 @@ Reads call = IsClock call × (code : ℕ) × (call.result ≡ pos code)
 abbrev pub time_limit : ℕ
 time_limit = 10 * 10 ^ 9
 
+-- 応答したあと、残りを読み捨てる時間と大きさの上限。2 秒と 8 MiB
+abbrev pub linger_limit : ℕ
+linger_limit = 2 * 10 ^ 9
+
+abbrev pub leftover : ℕ
+leftover = 8 * 2 ^ 20
+
+abbrev pub is_past : (limit started now : ℕ) → Bool
+is_past limit started now = leb limit (now - started)
+
 abbrev pub is_late : (started now : ℕ) → Bool
-is_late started now = leb time_limit (now - started)
+is_late = is_past time_limit
 
 -- まだ何も届いていない（EAGAIN、番号は 11）。`negsuc n` は `-(n + 1)` のこと
 abbrev pub IsNothingYet : Exchange → Type 0
@@ -157,6 +167,25 @@ mutual
         → IsWrite descriptor bytes call
         → Saying stays late input response (calls ++ [ call ]) descriptor started none (sent ++ bytes_written call)
 
+-- **「閉じる」と伝えた応答を全部送り終え、書き込み側を閉じて、残りを読み捨てている途中**（lingering close、RFC 9112 9.6 節）。
+-- 読み残したまま閉じると、client が応答を読む前に RST が届くことがある。`total` は、これまでに捨てた大きさ。
+-- ここからは `Hearing` にも `Saying` にも戻れない。つまり、捨てたものに応答することはない
+pub data Draining : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ) → Type 0 where
+  half_closed : (late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ)
+      (call clock : Exchange)
+      → Saying false late input response calls descriptor started last response
+      → IsShutdown descriptor 1 call → (code : ℕ) × (call.result ≡ pos code) → Reads clock
+      → Draining ((calls ++ [ call ]) ++ [ clock ]) descriptor (reading clock) (some (reading clock)) 0
+  clocked : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ) (clock : Exchange)
+      → Draining calls descriptor started last total → Reads clock
+      → Draining (calls ++ [ clock ]) descriptor started (some (reading clock)) total
+  drained : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total size count : ℕ) (call : Exchange)
+      → Draining calls descriptor started last total → IsRead descriptor size call → call.result ≡ pos (suc count)
+      → Draining (calls ++ [ call ]) descriptor started none (total + suc count)
+  paused : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total size : ℕ) (call : Exchange)
+      → Draining calls descriptor started last total → IsRead descriptor size call → IsNothingYet call
+      → Draining (calls ++ [ call ]) descriptor started none total
+
 -- `input` への正しい応答。時間切れなら 408 だけ。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの
 pub data Responds (log : Log) (input : List ℕ) : (stays late : Bool) (response : List ℕ) → Type 0 where
   timed_out : Responds log input false true request_timeout
@@ -194,6 +223,18 @@ MaySay log calls descriptor bytes =
     × Responds log input stays late response
     × (sent ++ (bytes ++ rest) ≡ response)
 
+-- 書き込み側を閉じてよいのは、「閉じる」と伝えた応答を全部送り終えたあとだけ
+abbrev pub MayShut : (calls : List Exchange) (descriptor : ℕ) → Type 0
+MayShut calls descriptor =
+    (late : Bool) × (input response : List ℕ) × (started : ℕ) × (last : Option ℕ)
+    × Saying false late input response calls descriptor started last response
+
+-- 読み捨ててよいのは、直前に読んだ時計で 2 秒以内で、まだ 8 MiB に達していないときだけ
+abbrev pub MayDrain : (calls : List Exchange) (descriptor : ℕ) → Type 0
+MayDrain calls descriptor =
+    (started now total : ℕ) × Draining calls descriptor started (some now) total
+    × (is_past linger_limit started now ≡ false) × (total < leftover)
+
 -- 接続にも file にも触れない call。待ち受けるのは `address` だけ
 pub data IsSetup : SystemRequest → Type 0 where
   creates : IsSetup (record { name = "socket"; arguments = [ 2, 0x80801, 0 ]; sent = [] })
@@ -218,6 +259,10 @@ pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
       → IsNext earlier call session
   says : (descriptor : ℕ) (bytes : List ℕ) → IsWrite descriptor bytes call
       → MaySay earlier (history session earlier) descriptor bytes
+      → IsNext earlier call session
+  shuts : (descriptor : ℕ) → IsShutdown descriptor 1 call → MayShut (history session earlier) descriptor
+      → IsNext earlier call session
+  drains : (descriptor size : ℕ) → IsRead descriptor size call → MayDrain (history session earlier) descriptor
       → IsNext earlier call session
   closes : (descriptor : ℕ) → IsClose descriptor call → IsNext earlier call session
 

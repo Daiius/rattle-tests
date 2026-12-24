@@ -32,7 +32,7 @@ HTTP server に一般に求められる性質（RFC 9110・9112、slowloris な�
 | HEAD は、GET の応答から本文だけを除いたもの | ✅ | ✅ | `head_like_get`。ただし 400・431 には本文が付く（メソッドが分かる前に断るため） |
 | 送信の timeout（応答を読まない client） | 🟡 | 🟡 | 受信と同じく、時計が前提 |
 | 応答が client に届くこと | ⬜ | ⬜ | 分かるのは kernel に渡したところまで |
-| 大きすぎるリクエストを断ったあと、応答を読める（lingering close） | ⬜ | ⬜ | 読み残しのまま閉じるので、client に RST が届くことがある |
+| 大きすぎるリクエストを断ったあと、応答を読める（lingering close） | ⬜ | ⬜ | 読み残しのまま閉じるので、client に RST が届くことがある。`servers/web_file/` は対応した（2 秒・8 MiB まで読み捨てる） |
 
 ## file の配信
 
