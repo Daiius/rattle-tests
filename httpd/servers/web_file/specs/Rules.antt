@@ -1,0 +1,159 @@
+-- 約束の本体。どの call が許されるか
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
+from Rattle.answers.specs use file_response, is_ready, respond, wanted
+from Rattle.files.specs use largest, path_of
+from Rattle.std.specs.Lemmas.Fs use Means
+pub from Rattle.std.specs.System.Files use Kept
+from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
+from Rattle.std.specs.System.Io use bytes_read, bytes_written
+from RattleDenotation.Platform use Exchange, SystemRequest
+from RattleDescriptions.Io.Sessions use Log, history, no_calls, then_call
+from RattleIntegers.Integer use negsuc, pos
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- 決まった値
+
+-- 待ち受ける場所は 127.0.0.1:18085 に固定。外からは届かない
+abbrev pub address : List ℕ
+address = [ 2, 0, 18085 / 256, 18085 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+-- 接続を受け付けるときの flags。SOCK_CLOEXEC
+abbrev pub accept_flags : ℕ
+accept_flags = 0x80000
+
+-- file を開くときの flags。O_RDONLY（書き込めない） + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC。
+-- 名前は 1 階層だけ（`/` を含まない）なので、`public/` の外へ出るには `public/<name>` 自体が symlink である必要があり、
+-- それは O_NOFOLLOW が断る。`public` という directory 自体が symlink なら、その先をたどる
+abbrev pub open_flags : ℕ
+open_flags = 0xa0900
+
+-- リクエストの大きさの上限。これだけ届いても終わらないヘッダーには、431 を返す
+abbrev pub most : ℕ
+most = 4096
+
+-- これだけ届けば応答してよい
+abbrev pub IsReady : (input : List ℕ) → Type 0
+IsReady input = (is_ready input ≡ true) ⊎ (most ≤ length input)
+
+-- ---- file の session
+
+abbrev pub OpensFile : (name : List ℕ) → Exchange → Type 0
+OpensFile name = IsOpenWith open_flags 0 (path_of name)
+
+-- 開いて、読んでいる途中。`contents` はこれまでに読んだ全部。どの read も 1 byte 以上を返していて、合わせて `largest` bytes まで
+pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) → Type 0 where
+  opened : (call : Exchange) (descriptor : ℕ) → OpensFile name call → call.result ≡ pos descriptor
+      → Loading name [ call ] descriptor []
+  loaded : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) (size count : ℕ) (call : Exchange)
+      → Loading name calls descriptor contents
+      → IsRead descriptor size call → call.result ≡ pos (suc count) → length contents + size ≤ largest
+      → Loading name (calls ++ [ call ]) descriptor (contents ++ bytes_read call)
+
+-- 読み終えて、閉じた。**`some` なら、file の終わり（read が 0 を返す）か、上限まで読んだ。** 途中までの中身を全体として返すことはない
+pub data Fetched (name : List ℕ) : (calls : List Exchange) (found : Option (List ℕ)) → Type 0 where
+  no_file : (call : Exchange) (error : ℕ) → OpensFile name call → call.result ≡ negsuc error
+      → Fetched name [ call ] none
+  whole : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) (size : ℕ) (last close : Exchange)
+      → Loading name calls descriptor contents
+      → IsRead descriptor size last → last.result ≡ pos 0 → IsClose descriptor close
+      → Fetched name (calls ++ [ last, close ]) (some contents)
+  full : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) (close : Exchange)
+      → Loading name calls descriptor contents → length contents ≡ largest → IsClose descriptor close
+      → Fetched name (calls ++ [ close ]) (some contents)
+  failed : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) (size error : ℕ) (last close : Exchange)
+      → Loading name calls descriptor contents
+      → IsRead descriptor size last → last.result ≡ negsuc error → IsClose descriptor close
+      → Fetched name (calls ++ [ last, close ]) none
+
+-- session `file` の履歴が、`name` を読み終えて閉じたところから始まる。log が伸びても、これは変わらない
+abbrev pub FetchedIn : (log : Log) (file : ℕ) (name : List ℕ) (found : Option (List ℕ)) → Type 0
+FetchedIn log file name found =
+    (calls : List Exchange) × (later : List Exchange) × (calls ++ later ≡ history file log) × Fetched name calls found
+
+-- ---- 接続の session
+
+-- 受け付けて、リクエストを読んでいる途中。`input` はこれまでに届いた全部。どの read も 1 byte 以上を返している
+pub data Hearing : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → Type 0 where
+  accepted : (call : Exchange) (listener descriptor : ℕ) → IsAccept listener accept_flags call
+      → call.result ≡ pos descriptor
+      → Hearing [ call ] descriptor []
+  heard : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (size count : ℕ) (call : Exchange)
+      → Hearing calls descriptor input
+      → IsRead descriptor size call → call.result ≡ pos (suc count)
+      → Hearing (calls ++ [ call ]) descriptor (input ++ bytes_read call)
+
+-- リクエストがそろい、応答を書いている途中。`sent` は、これまでに送った全部
+pub data Saying (input : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (sent : List ℕ) → Type 0 where
+  ready : (calls : List Exchange) (descriptor : ℕ) → Hearing calls descriptor input → IsReady input
+      → Saying input calls descriptor []
+  said : (calls : List Exchange) (descriptor : ℕ) (sent bytes : List ℕ) (call : Exchange)
+      → Saying input calls descriptor sent → IsWrite descriptor bytes call
+      → Saying input (calls ++ [ call ]) descriptor (sent ++ bytes_written call)
+
+-- `input` への正しい応答。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの
+pub data Responds (log : Log) (input : List ℕ) : (response : List ℕ) → Type 0 where
+  fixed : wanted input ≡ none → Responds log input (respond false input)
+  from_file : (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Option (List ℕ))
+      → wanted input ≡ some (name, with_body) → FetchedIn log file name found
+      → Responds log input (file_response false input name with_body found)
+
+-- ---- 1 つの call が許されるか
+
+-- 開いてよいのは、ある接続のそろったリクエストが `wanted` で指している名前だけ。`public/` の外は指せない（`Names.antt`）
+abbrev pub Wants : (log : Log) (name : List ℕ) → Type 0
+Wants log name =
+    (connection descriptor : ℕ) × (calls later : List Exchange) × (input : List ℕ) × (with_body : Bool)
+    × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
+    × (wanted input ≡ some (name, with_body))
+
+-- 接続から読んでよいのは、リクエストがまだそろっていないときだけ
+abbrev pub MayHear : (calls : List Exchange) (descriptor : ℕ) → Type 0
+MayHear calls descriptor =
+    (input : List ℕ) × Hearing calls descriptor input × (is_ready input ≡ false) × (length input < most)
+
+-- file から読んでよいのは、まだ続きがあるときだけ。合わせて `largest` bytes まで
+abbrev pub MayLoad : (calls : List Exchange) (descriptor size : ℕ) → Type 0
+MayLoad calls descriptor size =
+    (name contents : List ℕ) × Loading name calls descriptor contents × (length contents + size ≤ largest)
+
+-- **書いてよいのは、そろったリクエストへの正しい応答の、まだ送っていない部分の先頭だけ。**
+-- 応答は書くたびに選び直せるが、送った部分と合わせて 1 つの正しい応答になっている必要があるので、
+-- 送り終えた応答は、どれも 1 回の読み込みから作ったものになる
+abbrev pub MaySay : (log : Log) (calls : List Exchange) (descriptor : ℕ) (bytes : List ℕ) → Type 0
+MaySay log calls descriptor bytes =
+    (input sent response rest : List ℕ) × Saying input calls descriptor sent × Responds log input response
+    × (sent ++ (bytes ++ rest) ≡ response)
+
+-- 接続にも file にも関わらない call。待ち受けるのは `address` だけ
+pub data IsSetup : SystemRequest → Type 0 where
+  creates : IsSetup (record { name = "socket"; arguments = [ 2, 0x80001, 0 ]; sent = [] })
+  reuses : (listener : ℕ)
+      → IsSetup (record { name = "setsockopt_reuseaddr"; arguments = [ listener, 1, 2, 1, 4 ]; sent = [ [ 1, 0, 0, 0 ] ] })
+  binds : (listener : ℕ) → IsSetup (record { name = "bind"; arguments = [ listener, 1, 16 ]; sent = [ address ] })
+  listens : (listener : ℕ) → IsSetup (record { name = "listen"; arguments = [ listener, 128 ]; sent = [] })
+
+pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
+  sets_up : IsSetup call.request → IsNext earlier call session
+  accepts : (listener : ℕ) → IsAccept listener accept_flags call → IsNext earlier call session
+  opens : (name : List ℕ) → OpensFile name call → Wants earlier name → IsNext earlier call session
+  hears : (descriptor size : ℕ) → IsRead descriptor size call → MayHear (history session earlier) descriptor
+      → IsNext earlier call session
+  loads : (descriptor size : ℕ) → IsRead descriptor size call → MayLoad (history session earlier) descriptor size
+      → IsNext earlier call session
+  says : (descriptor : ℕ) (bytes : List ℕ) → IsWrite descriptor bytes call
+      → MaySay earlier (history session earlier) descriptor bytes
+      → IsNext earlier call session
+  closes : (descriptor : ℕ) → IsClose descriptor call → IsNext earlier call session
+
+abbrev pub Serving : Log → Type 0
+Serving no_calls = Unit {0}
+Serving (then_call earlier session call) = Serving earlier × IsNext earlier call session
+
+abbrev pub IsClaim {κ} : Ghost {κ} → Type κ
+IsClaim ghost = Means ghost Serving

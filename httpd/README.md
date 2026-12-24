@@ -12,6 +12,7 @@
 | `no_heap_parts/` | `server/` と同じ | `server/` の判定部分に、ヒープ禁止の制限を付けた版 |
 | `listener/` | 127.0.0.1:18081 | 1 本ずつ順番に処理し、応答のたびに閉じる |
 | `epoll/` | 127.0.0.1:18082 | 1 スレッドで 32 本まで並行して処理する。keep-alive、アクセスログ、正常な終了がある |
+| `web_file/` | 127.0.0.1:18085 | 1 本ずつ処理する試作。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
 
 ### ライブラリ（`parts/`）
 
@@ -32,6 +33,7 @@ servers/listener ───────────────────┐
                                     ├→ talk ─→ answers ─→ files ─→ request
 servers/epoll ─→ connection ────────┘    └───→ clock
                      └────→ journal ─→ request
+servers/web_file ─→ answers ─→ files ─→ request
 ```
 
 `../runtime/` からは、`servers/web` が `answers`・`files`・`request` を、`parts/server` が `clock` を使う。
@@ -104,7 +106,7 @@ servers/epoll ─→ connection ────────┘    └───→ c
 - `HTTP/1.0`、`http://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
 `broken/request_*` は、読み取りをわざと壊した 22 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
-`parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/` を変えたら `./make_broken.py` で作り直す。
+`parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
@@ -352,3 +354,33 @@ signal を block するのだけを任せて、読むための signalfd は自�
 - epoll: 別の slot の目印で登録する、知らせを読み違える・読み落とす、並んでいる接続を忘れて眠る、止まる socket を受け付ける、100 秒眠る
 - 終わり方: 頼まれても終わらない、頼まれていないのに終わる、処理中の接続を残して終わる、やめたあとも受け付ける
 - ログ: 1 文字しか書かない、2 行書く、client へ送る、送信の途中で切れたものを残す、改行や ESC をそのまま書く、ヘッダーまで書く
+
+## `servers/web_file/`: 接続も file も、std の型の履歴で証明する版（試作）
+
+127.0.0.1:18085 で待ち受け、接続を 1 本ずつ処理する（1 接続 1 リクエスト、`Connection: close`、**timeout なし**）。
+手で動かすときは、`public/` のある場所で `../bazel-bin/httpd/servers/web_file/web_file`。
+
+ほかの版は、接続を file descriptor の番号で持ち、「どの接続で何を呼んだか」を自分の記録の言葉で書いていた。
+この版は、fork した Rattle の `std::net::logged::accept` が返す `Connection` を使う。中に `File` を持つ別の型で、その接続への呼び出しだけの履歴（session）を持つので、
+約束は「この session の履歴は、こういう呼び出しの並びである」と書ける。file の `File` も同じ言葉で書けるが、型は別なので、接続と取り違えると型 error になる。
+file は `O_NOFOLLOW` を付けて開くので、fork で公開した `open_with` を使う（公式の std では、`custom_flags` に契約がなく、付けた flag を証明できない）。
+
+約束は `servers/web_file/specs/Rules.antt`。結論は `Serving`（どの時点でも、全体の呼び出しが `IsNext` の並びになっている）。
+
+保証すること:
+
+- 呼び出しは、準備（socket・bind・listen）と、accept・接続からの read・file の open と read・接続への write・close だけ。bind する address は固定。
+- 接続から読むのは、リクエストがそろう前（`is_ready` が false）で、4096 byte に届く前だけ。
+- 開く file は、**ある接続の、そろったリクエストが指している名前**の `public/` + 名前だけ（`Wants`）。読み取り専用、`O_NOFOLLOW` 付き。
+- 接続に書くのは、その接続から読んだ入力に対する、ただ 1 つの正しい応答の続きだけ（`MaySay`）。file の応答なら、その中身は
+  この process がその名前を開いて読み終え、閉じた結果である（`Fetched`。読めなくなった file や上限に届いた file を、全体として返さない）。
+- 応答は `parts/answers/` の `respond` か `file_response` で、listener 版と同じ。
+
+保証しないこと（listener 版との違い）:
+
+- **timeout がない。** 何も送らない接続が 1 本あれば、ほかは待たされ続ける。
+- symlink をたどらないのは、最後の名前だけ。`public` という directory 自体が symlink なら、その先をたどる（`openat2` の `RESOLVE_BENEATH` を使っていない）。
+- 応答に使う file の中身は「この process が開いて読んだもの」で、「この接続のために読んだもの」とまでは結び付けていない。1 本ずつ処理するので、実際には同じである。
+- keep-alive と並行処理はない（次の段階で足す予定）。
+
+`broken/web_file_*` は、わざと壊した 11 件。

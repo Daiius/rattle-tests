@@ -333,6 +333,32 @@ LISTENER_MANY = {
     ]),
 }
 
+# std の File で接続と file を扱う版。約束は session をまたいで書いてある
+WEB_FILE = {
+    "follows_symlinks": ("O_NOFOLLOW を付けずに開く。`public/` の中の symlink から外の file を返してしまう。",
+                         "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0x80900;"),
+    "writable": ("書き込める形で file を開く。", "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0xa0902;"),
+    "any_address": ("127.0.0.1 ではなく、すべての address で待ち受ける。",
+                    "[2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]", "[2, 0, 70, 165, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"),
+    "answers_early": ("リクエストがそろう前に応答する。", "while size < MOST && !is_ready(", "while size < 1 && !is_ready("),
+    "reads_after_ready": ("そろったかどうかを、届いた分ではなく空の列で調べる。そろったあとも読み続ける。",
+                          "while size < MOST && !is_ready(place.split_at(size).0) {",
+                          "while size < MOST && !is_ready(place.split_at(0).0) {"),
+    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(name, &mut *contents);",
+                      "let found = fetch(b\"hello.html\", &mut *contents);"),
+    "head_with_body": ("HEAD にも本文を返す。", "file_response(false, &mut *page, request, name, &*contents, found, with_body)",
+                       "file_response(false, &mut *page, request, name, &*contents, found, true)"),
+    "trusts_failed_read": ("読めなくなったところまでを、file の全体として返す。",
+                           "            Err(_) => {\n                let _ = file.close();\n                return None;",
+                           "            Err(_) => {\n                let _ = file.close();\n                return Some(count);"),
+    "cuts_large_file": ("上限より 1 byte 手前で読むのをやめ、途中までを全体として返す。",
+                        "while count < LARGEST {", "while count < LARGEST - 1 {"),
+    "sends_from_start": ("続きではなく、応答を最初から送り直す。", "let (_, rest) = response.split_at(start);",
+                         "let (_, rest) = response.split_at(0);"),
+    "claims_keep_alive": ("決まったページで、接続を続けると伝える。実際には閉じる。", "None => respond(false, request),",
+                          "None => respond(true, request),"),
+}
+
 
 def home(source):
     """写す元のフォルダー。実行ファイルは servers/、ライブラリは parts/ にある。"""
@@ -365,7 +391,7 @@ def make(source, short, why, changes, proof_changes=(), dropped=()):
 
 
 TABLES = {"request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK, "listener": LISTENER,
-          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL}
+          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 

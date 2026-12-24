@@ -38,6 +38,7 @@ image は `ci/image` に digest で書き、中身が入れ替わらないよう
 ## image を作り直す
 
 Rattle の commit を上げたときに行う。`../rattle` に、ビルド済みのコンパイラが要る。
+`../rattle` は持ち主が管理する fork なので、image には fork の source（`FORK.md` に記録した変更を含む）が入る。image は private で、CI は `github.token` で login して pull する。
 
 ```sh
 ci/build_image.sh 作業フォルダー                                      # 作る

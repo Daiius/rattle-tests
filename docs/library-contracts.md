@@ -108,4 +108,57 @@ error: only `core`, `alloc`, `os` and `std` can declare this
 4. 契約は詳しいのに形が合わないなら、パターン 2。IO をする場所を移せないかを考える。
 5. それでも足りなければ、必要な部分を写して自分の契約を付ける。元の file と commit を書き残す。
 
-標準ライブラリの手元の複製に契約を足す道もあるが、試していない。std の検査をやり直し、以後の更新にも追随することになる。
+標準ライブラリの手元の複製に契約を足す道は、このあと fork で試した（下の「その後」）。
+
+## その後: fork した std で案 A を実現した（2026-12-23）
+
+`../rattle` を持ち主が管理する fork にし、std に次のものを足した。中身は `../rattle/FORK.md` に記録してある。
+
+- `net::logged::accept`。accept した接続を、履歴（session）を持つ `Connection` として返す。案 A にあたる。
+  最初は `File` のまま返していたが、動作の違う file と接続を型で区別できないので、`File` を包む別の型に改めた。
+- `socket`・`bind`・`epoll_wait` などを、`File` の約束（`Kept`）の下でも呼べるようにした。
+- `fs::logged::open_with`。flags を指定して開く。`OpenOptionsExt::custom_flags` に契約がなく、`O_NOFOLLOW` を付けたことを証明できなかったため。
+
+これで、接続も file も同じ session の言葉で書ける（`httpd/servers/web_file/`）。
+「この接続に書いたのは、別の session が開いて読み終えた file の中身」のような、session をまたぐ約束も、同じ log の上で書けた。
+
+## `extend ensures` を見送った理由（2026-12-23）
+
+`TcpStream::read` に io の契約を外から足す場合を、std の本体をたどって調べた。
+
+| 関数 | 本体 | 呼ぶものの契約 |
+|---|---|---|
+| `TcpStream::read` | `self.0.read(buffer)` | `Socket::read`（`pub(crate)`）は io の契約なし |
+| `Socket::read` | `io::described(io::read(fd, buffer))` | `io::read` は io の契約が完全 |
+
+- 連鎖は 2〜3 段と浅い。足りないのは、下の層（`io::read`、`linux::*`）と外向きの型の間の、1〜数行の包みだけだった。
+- `#[unconfined]` が効くのは普通の契約の枠だけである。`io::read` も `#[unconfined]` だが、io の契約を別に持つ。
+
+それでも見送ったのは、次の理由による。
+
+- **本体が、ほかの crate の検査に渡らない。** 呼ぶ側に見えるのは契約だけで、本体の定義は verdict だけが読む。外から足した契約を std の本体に対して証明するには、
+  compiler と Bazel の受け渡しを変える必要がある（std の theorem は約 860 MB あり、丸ごと渡すのは重い）。
+- **型に ghost state を足せない。** extend で足せるのは関数の事実だけで、得られるのは `io::read` と同じ「program 全体の log」の言葉になる。
+  接続ごとの session のような新しい言葉は、結局 std の型を変えないと作れない。
+- **非公開の field を約束に書けない。** descriptor の番号は `TcpStream` → `Socket` → `OwnedFd` の奥にある。
+
+本体が 1 行の包みなら、自分の crate で `io::read` を呼ぶ関数を書いて契約を付けるのと、得られるものはほぼ同じである。
+
+## 資源ごとの扱い方
+
+新しい種類の資源を扱うときは、最初にどの言葉で書くかを決める。今の方針は次のとおり。
+
+| 扱うもの | 使うもの |
+|---|---|
+| fd を持つ資源（file、socket） | file は `File`（`fs::logged`）、接続は `Connection`（fork の `net::logged`）。どちらも session の言葉で書く |
+| それ以外の system call（時計、epoll、timerfd など） | `std::os::linux::*` を自分の crate で包む。約 290 個がすべて公開され、io の契約を持つ |
+| memory、thread、lock | std の API（`Vec`、`thread`、`Mutex` など）。std が内部の状態と一緒に管理している |
+| `#[unconfined]` | 約束の要らない外側だけに使う。`main` に付けると、program 全体について何も約束できなくなる |
+
+- 包むときに、std の非公開の中間層は要らない。std の外向きの型も、最後は `linux::*` を呼んでいるだけである。
+- `linux::*` にない system call（`mmap`・`clone`・`futex`・`fork`・`execve`・`wait4`・`rt_sigaction` など）は、外から呼べない。
+  利用者の crate では `#[system_call]` を宣言できないので、要るなら fork の std に足す。そのときは信じるもの（system call の signature）が増える。
+- 同じ資源を、`File` と自前の包みの両方で扱わない。`File` の約束（`Kept`）は一覧にない呼び出しを許さず、2 つの言葉は結び付かない。
+- 新しい言葉（型の ghost state）が要るときだけ fork の std を変え、`FORK.md` に記録して CI の image を作り直す。事実を足すだけなら、自分の crate で包む。
+
+まだ試していないもの: 子 process の起動、複数の thread から同じ資源への IO、外部の library（`extern` の契約は証明なしで信じる）。

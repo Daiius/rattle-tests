@@ -1,0 +1,54 @@
+-- 少しずつ読み書きしても、順番どおりにつながる。
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.std.specs.Lemmas.Io use length_joined, take-drop
+from Rattle.web_file.specs.Steps use Keeps
+from native.List use drop, length, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub take_more : (n m : ℕ) (a : List ℕ) → take (n + m) a ≡ take n a ++ take m (drop n a)
+take_more zero m a = let same : 0 + m ≡ m = omega in ap (λ k. take k a) same
+take_more (suc n) zero [] = let same : suc n + 0 ≡ suc n = omega in ap (λ k. take k []) same
+take_more (suc n) (suc m) [] = let same : suc n + suc m ≡ suc (n + suc m) = omega in ap (λ k. take k []) same
+take_more (suc n) m (x ∷ a) =
+    let same : suc n + m ≡ suc (n + m) = omega in ap (λ k. take k (x ∷ a)) same ∙ ap (x ∷◌) (take_more n m a)
+
+pub take_all : (n : ℕ) (a : List ℕ) → length a ≤ n → take n a ≡ a
+take_all zero [] _ = refl
+take_all zero (_ ∷ _) few = absurd (omega only few)
+take_all (suc _) [] _ = refl
+take_all (suc n) (x ∷ a) few = ap (x ∷◌) (take_all n a (omega only few))
+
+pub length_take_is : (n : ℕ) (a : List ℕ) → n ≤ length a → length (take n a) ≡ n
+length_take_is zero _ _ = refl
+length_take_is (suc _) [] few = absurd (omega only few)
+length_take_is (suc n) (_ ∷ a) few = ap suc (length_take_is n a (omega only few))
+
+pub split_length : (n : ℕ) (a : List ℕ) → length (take n a) + length (drop n a) ≡ length a
+split_length n a = sym (length_joined (take n a) (drop n a)) ∙ ap length (take-drop n a)
+
+pub take_front_is : (n : ℕ) (a b : List ℕ) → length a ≡ n → take n (a ++ b) ≡ a
+take_front_is zero [] _ _ = refl
+take_front_is zero (_ ∷ _) _ is = absurd (omega only is)
+take_front_is (suc _) [] _ is = absurd (omega only is)
+take_front_is (suc n) (x ∷ a) b is = ap (x ∷◌) (take_front_is n a b (omega only is))
+
+-- 途中に書き込んでも、その前は変わらない
+pub placed : (size : ℕ) (arrived before rest after : List ℕ) → size ≤ length before → length after ≡ length before
+    → after ≡ take size before ++ (arrived ++ rest) → Keeps size arrived before after
+placed size arrived before rest after few same is =
+    (same, ap (take (size + length arrived)) (is ∙ sym (append_assoc (take size before) arrived rest))
+      ∙ take_front_is (size + length arrived) (take size before ++ arrived) rest
+        (length_joined (take size before) arrived ∙ ap (◌+ length arrived) (length_take_is size before few)))
+
+pub take_take : (n m : ℕ) (a : List ℕ) → n ≤ m → take n (take m a) ≡ take n a
+take_take zero _ _ _ = refl
+take_take (suc _) zero _ few = absurd (omega only few)
+take_take (suc _) (suc _) [] _ = refl
+take_take (suc n) (suc m) (x ∷ a) few = ap (x ∷◌) (take_take n m a (omega only few))
+
+pub take_after : (a b : List ℕ) (m : ℕ) → take (length a + m) (a ++ b) ≡ a ++ take m b
+take_after [] b m = let same : 0 + m ≡ m = omega in ap (λ k. take k b) same
+take_after (x ∷ a) b m =
+    let same : length (x ∷ a) + m ≡ suc (length a + m) = omega in
+    ap (λ k. take k (x ∷ (a ++ b))) same ∙ ap (x ∷◌) (take_after a b m)

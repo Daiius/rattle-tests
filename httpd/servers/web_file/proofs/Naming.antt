@@ -1,0 +1,84 @@
+-- 配信してよい名前から作った path は、system call に渡せる形をしている。`runtime/servers/web/proofs/Naming.antt` から写した。
+-- `a_string` は std の `proofs/System/Linux/Rule.antt` から写した（std の crate の外からは使えないため）。
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.answers.specs use has_end, limit, named, path_in, same, text, wanted, wanted_by
+from Rattle.files.specs use is_file_byte, is_file_name, path_of
+from Rattle.request.specs use parse
+from Rattle.request.specs.Headers use every
+from Rattle.std.specs.Lemmas.Io use length_joined
+from Rattle.std.specs.System.Fs.Clauses use IsString
+from Rattle.std.specs.System.Linux use ends_at_first_zero, is_string
+from RattleLanguage.Options use all
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true _ is = (refl, is)
+both false _ never = absurd (cc only never)
+
+no_zero : (name : List ℕ) → every is_file_byte name ≡ true → ends_at_first_zero (name ++ [ 0 ]) ≡ true
+no_zero [] _ = refl
+no_zero (zero ∷ _) never = absurd (cc only never)
+no_zero (suc n ∷ rest) is = no_zero rest (both (is_file_byte (suc n)) _ is).1
+
+parts : (name : List ℕ) → is_file_name name ≡ true → (every is_file_byte name ≡ true) × (length name ≤ 100)
+parts [] never = absurd (cc only never)
+parts (x ∷ rest) is =
+    let (front, short) = both (not (eqb x 46) && every is_file_byte (x ∷ rest)) _ is in
+    let few : length (x ∷ rest) ≤ 100 = grind only short in
+    ((both (not (eqb x 46)) _ front).1, few)
+
+pub short_name : (name : List ℕ) → is_file_name name ≡ true → length name ≤ 100
+short_name name is = (parts name is).1
+
+pub is_a_path : (name : List ℕ) → is_file_name name ≡ true → is_string (path_of name) ≡ true
+is_a_path name is =
+    let (clean, few) = parts name is in
+    let size : length (path_of name) ≤ 4096 = omega (length_joined (text "public/" ++ name) [ 0 ], length_joined (text "public/") name, few) in
+    let fits : leb (length (path_of name)) 4096 ≡ true = grind only size in
+    (λ i. no_zero name clean i && leb (length (path_of name)) 4096) ∙ fits
+
+-- **`wanted` が言う名前は、どれも配信してよい名前である。**
+pub is_allowed : (input name : List ℕ) (with_body : Bool) → wanted input ≡ some (name, with_body) → is_file_name name ≡ true
+is_allowed input name with_body = ended (has_end input)
+  where
+    in_path : (path : List ℕ) (body : Bool) → named path body ≡ some (name, with_body) → is_file_name name ≡ true
+    in_path [] _ never = absurd (cc only never)
+    in_path (first ∷ rest) body same = go (eqb first 47) (is_file_name rest) refl same
+      where
+        go : (slash good : Bool) → is_file_name rest ≡ good → cond {A = Option (List ℕ × Bool)} (slash && good) (some (rest, body)) none ≡ some (name, with_body) → is_file_name name ≡ true
+        go false _ _ never = absurd (cc only never)
+        go true false _ never = absurd (cc only never)
+        go true true is same = let names : rest ≡ name = cc only same in ap is_file_name (sym names) ∙ is
+    by_method : (skip get head : Bool) (path : List ℕ) → cond skip none (cond get (named path true) (cond head (named path false) none)) ≡ some (name, with_body)
+        → is_file_name name ≡ true
+    by_method true _ _ _ = λ never. absurd (cc only never)
+    by_method false true _ path = in_path path true
+    by_method false false true path = in_path path false
+    by_method false false false _ = λ never. absurd (cc only never)
+    asked : (it : Option (List ℕ × List ℕ × ℕ)) → wanted_by it ≡ some (name, with_body) → is_file_name name ≡ true
+    asked none = λ never. absurd (cc only never)
+    asked (some (method, target, size)) =
+        by_method (ltb limit size || same (path_in target) (text "/health")) (same method (text "GET")) (same method (text "HEAD")) (path_in target)
+    ended : (it : Bool) → cond it (wanted_by (parse input)) none ≡ some (name, with_body) → is_file_name name ≡ true
+    ended false = λ never. absurd (cc only never)
+    ended true = asked (parse input)
+
+text_of : (bytes : List ℕ)
+    → ends_at_first_zero bytes ≡ true
+    → (text : List ℕ) × (text ++ [ 0 ] ≡ bytes) × (all (ltb 0) text ≡ true) × length text < length bytes
+text_of [] h = absurd (grind only h)
+text_of [ zero ] _ = ([], refl, refl, omega)
+text_of (zero ∷ _ ∷ _) h = absurd (grind only h)
+text_of (suc n ∷ rest) h =
+    let it = text_of rest h in (suc n ∷ it.0, ap (suc n ∷◌) it.1, grind only (it.2, all), omega only it.3)
+
+pub a_string : (bytes : List ℕ) → is_string bytes ≡ true → IsString bytes
+a_string bytes h =
+    let it = text_of bytes (grind only h) in
+    let few : length bytes ≤ 4096 = grind only h in
+    record { text = it.0; ends = it.1; no_zero = it.2; is_short = omega only (it.3, few) }
