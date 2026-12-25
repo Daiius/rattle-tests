@@ -53,12 +53,18 @@ def busy(before, after):
 
 def memory(pids):
     """常駐した大きさの最大（KiB）の合計。"""
-    sizes = [int(line.split()[1]) for pid in pids for line in open(f"/proc/{pid}/status") if line.startswith("VmHWM")]
-    return sum(sizes)
+    def largest(pid):
+        # VmHWM は小さな process では遅れて増えるので、いまの大きさを数え直したものとも比べる
+        lines = [*open(f"/proc/{pid}/status"), *open(f"/proc/{pid}/smaps_rollup")]
+        return max(int(line.split()[1]) for line in lines if line.startswith(("VmHWM:", "Rss:")))
+    return sum(largest(pid) for pid in pids)
 
 
 def start(name, site):
     port, binary = SERVERS[name]
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", port)) == 0:
+            sys.exit(f"{port} で別の server が動いている。そちらを測ってしまうので、止めてからやり直す")
     if binary is None:
         subprocess.run(["docker", "run", "-d", "--rm", "--name", CONTAINER, "--network", "host",
                         "-v", f"{ROOT}/httpd/bench/nginx.conf:/etc/nginx/nginx.conf:ro", "-v", f"{site}/public:/public:ro",
@@ -75,6 +81,8 @@ def start(name, site):
     else:
         sys.exit(f"{name} が待ち受けを始めない")
     if process:
+        if process.poll() is not None:
+            sys.exit(f"{name} が起動の途中で終わった")
         return process, [process.pid]
     listed = subprocess.run(["docker", "top", CONTAINER, "-eo", "pid"], check=True, capture_output=True, text=True).stdout
     pids = [int(line) for line in listed.split()[1:]]
