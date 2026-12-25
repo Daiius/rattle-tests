@@ -43,7 +43,8 @@ HTTP server に一般に求められる性質（RFC 9110・9112、slowloris な�
 | symlink をたどらない | 🟡 | 🟡 | 証明したのは `RESOLVE_NO_SYMLINKS`・`RESOLVE_BENEATH` を必ず渡すことまで。守るのは Linux |
 | 開いた file を 1 回ずつ閉じる（fd leak がない） | ✅ | ✅ | `balanced`、`all_closed`。読み取りに失敗したときも閉じる |
 | 返す中身は、実際に読んだ bytes そのもの | ✅ | ✅ | 途中で失敗したものを 200 で返さない |
-| 普通の file 以外（FIFO など）を避ける | ⬜ | ⬜ | web の試験で、FIFO が空の 200 になった |
+| 変わっていない file を送り直さない（`ETag`・304） | ⬜ | ⬜ | `servers/web_file/` は対応した。304 と 200 の使い分けは証明した（`IsRight`）。印は大きさと更新時刻なので、印が同じなら中身も同じことは前提 |
+| 普通の file 以外（FIFO など）を避ける | ⬜ | ⬜ | web の試験で、FIFO が空の 200 になった。`servers/web_file/` は fstat で確かめて 404 にする（`CanSend`） |
 | file の読み取りで全体が止まらない | ⬜ | ⬜ | 1 スレッドなので、disk が遅いと止まる。nginx は `aio threads` で避けられる |
 
 ## 資源の上限と公平さ

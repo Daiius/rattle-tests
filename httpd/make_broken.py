@@ -64,6 +64,14 @@ REQUEST = {
                       "!same_name(header.name, &CONNECTION) || same_name(word(header.value), &KEEP_ALIVE)", "true"),
     "first_row_only": ("`Connection` を、最初のヘッダーでしか探さない。", "        if !allows_next(header) {\n            return false;\n        }\n",
                        "        if !allows_next(header) {\n            return false;\n        }\n        if line.target.len() < row.len() {\n            return true;\n        }\n"),
+    # ---- `If-None-Match`
+    "tag_by_prefix": ("印の先頭が合っていれば、同じ印とみなす。", "    bare == tag\n", "    tag.starts_with(bare)\n"),
+    "first_tag_only": ("`,` で並んだ印の、最初の 1 つしか見ない。", "if item.len() == rest.len() {", "if item.len() <= rest.len() {"),
+    "star_among_tags": ("ほかの印と並んだ `*` も、「何でもよい」と読む。`\"a,*,b\"` という 1 つの印を取り違える。",
+                        "    bare == tag\n", '    bare == tag || it == b"*"\n'),
+    "refuses_weak": ("`W/` の付いた印を、別の印とみなす。", 'if it.starts_with(b"W/") {', 'if it.starts_with(b"w/") {'),
+    "last_row_only": ("`If-None-Match` がいくつかの行に分かれていると、最後の 1 行しか見ない。",
+                      "found = header_names(tag, header) || found;", "found = header_names(tag, header) || row.len() == 0;"),
 }
 
 FILES = {
@@ -85,7 +93,8 @@ FILES = {
                        "    unsafe { linux::close(file) };\n",
                        "    if found.is_none() {\n        return None;\n    }\n    unsafe { linux::close(file) };\n"),
     "hides_error": ("読み取りの途中で失敗したのに、そこまでを全体として返す。", "Err(_) => return None,", "Err(_) => return Some(count),"),
-    "swaps_close": ("閉じるときに黙っていて、続けるときに「閉じる」と伝える。", "    if stays {\n        b\"", "    if !stays {\n        b\""),
+    "swaps_close": ("閉じるときに黙っていて、続けるときに「閉じる」と伝える。",
+                    "    if stays {\n        b\"\\r\\nCache-Control: no-store", "    if !stays {\n        b\"\\r\\nCache-Control: no-store"),
     "trusts_short_read": ("read が頼んだ長さより短く返っただけで、file の終わりだとみなす。",
                           "            Ok(added) => count += added,\n",
                           "            Ok(added) => {\n                count += added;\n"
@@ -96,6 +105,15 @@ FILES = {
                      "} else if number < 1000 {", "} else if number <= 1000 {"),
     "guesses_html": ("知らない拡張子を HTML として返す。置いただけの file が、ブラウザで実行される。",
                      'b"application/octet-stream"', 'b"text/html; charset=utf-8"'),
+    # ---- 印（ETag）
+    "short_tag": ("印の数の、いちばん上の桁を書かない。", "    while at > 0 {\n        at -= 1;\n        digits[at]", "    while at > 1 {\n        at -= 1;\n        digits[at]"),
+    "swaps_times": ("印の中で、秒とナノ秒を入れ替える。",
+                    "append_hex(place, count, seconds);\n    let count = append_hex(place, count, nanoseconds);",
+                    "append_hex(place, count, nanoseconds);\n    let count = append_hex(place, count, seconds);"),
+    "keeps_without_asking": ("印を付けた応答を、確かめずに 1 時間使ってよいと伝える。file を変えても、古いものが見え続ける。",
+                             'b"\\r\\nCache-Control: no-cache', 'b"\\r\\nCache-Control: max-age=3600'),
+    "unmodified_as_ok": ("304 を 200 として返す。client は、空の本文を file の中身だと思う。",
+                               'b"HTTP/1.1 304 Not Modified"', 'b"HTTP/1.1 200 OK"'),
 }
 
 ANSWERS = {
@@ -353,13 +371,13 @@ WEB_FILE = {
     "reads_after_ready": ("そろったかどうかを、届いた分ではなく空の列で調べる。そろったあとも読み続ける。",
                           "while size < MOST && !is_ready(place.split_at(size).0) {",
                           "while size < MOST && !is_ready(place.split_at(0).0) {"),
-    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(session, name, &mut *contents);",
-                      "let found = fetch(session, b\"hello.html\", &mut *contents);"),
-    "head_with_body": ("HEAD にも本文を返す。", "file_response(stays, &mut *page, request, name, &*contents, found, with_body)",
-                       "file_response(stays, &mut *page, request, name, &*contents, found, true)"),
+    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(session, request, name, &mut tag, &mut *contents);",
+                      "let found = fetch(session, request, b\"hello.html\", &mut tag, &mut *contents);"),
+    "head_with_body": ("HEAD にも本文を返す。", "answer_file(stays, &mut *page, request, name, &tag, &*contents, found, with_body)",
+                       "answer_file(stays, &mut *page, request, name, &tag, &*contents, found, true)"),
     "trusts_failed_read": ("読めなくなったところまでを、file の全体として返す。",
-                           "            Err(_) => {\n                let _ = file.close();\n                return None;",
-                           "            Err(_) => {\n                let _ = file.close();\n                return Some(count);"),
+                           "            Err(_) => {\n                let _ = file.close();\n                return Found::Missing;",
+                           "            Err(_) => {\n                let _ = file.close();\n                return Found::Read(count);"),
     "cuts_large_file": ("上限より 1 byte 手前で読むのをやめ、途中までを全体として返す。",
                         "while count < LARGEST {", "while count < LARGEST - 1 {"),
     "sends_from_start": ("続きではなく、応答を最初から送り直す。", "let (_, rest) = response.split_at(start);",
@@ -393,6 +411,21 @@ WEB_FILE = {
                         "        if !send(&mut connection, response, stays).await {\n            return;",
                         "        if !send(&mut connection, response, stays).await {\n            linger(&mut connection, &mut input).await;\n            return;"),
     "late_as_bad": ("時間切れのときに、408 ではなく 400 を返す。", "&pages::REQUEST_TIMEOUT", "&pages::BAD_REQUEST"),
+    # ---- 印（ETag）と 304
+    "always_unmodified": ("client が印を持っていると言っていなくても、304 を返す。client には見せるものがない。",
+                          "if names_tag(request, tag) {",
+                          'if names_tag(b"GET / HTTP/1.1\\r\\nHost: a\\r\\nIf-None-Match: *\\r\\n\\r\\n", tag) {'),
+    "ignores_tag": ("client が同じ印を持っていても、毎回 200 で全部を送る。", "if names_tag(request, tag) {", 'if names_tag(b"", tag) {'),
+    "rounds_time": ("更新時刻をマイクロ秒に丸めて印にする。短い間に 2 回書き換えると、古い中身のまま 304 になる。",
+                    "status.mtime_nsec().cast_unsigned());", "status.mtime_nsec().cast_unsigned() / 1000 * 1000);"),
+    "forgets_size": ("印に大きさを入れない。", "write_tag(tag, bytes,", "write_tag(tag, bytes * 0,"),
+    "reads_before_tag": ("印を調べる前に読み始める。その間に変わった file の印を、古い中身に付けてしまう。",
+                         "    let Ok(status) = Logged::metadata(&mut file) else {",
+                         "    let _ = file.read(&mut *contents);\n    let Ok(status) = Logged::metadata(&mut file) else {"),
+    "tags_too_large": ("大きすぎて送れない file にも印を付ける。条件がなければ 500 なのに、`*` を送られると 304 を返す。",
+                       "if bytes >= LARGEST as u64 {", "if bytes > LARGEST as u64 {"),
+    "unread_as_read": ("304 と決めて読まなかった file を、空の file として 200 で返す。", "return Found::Unread;", "return Found::Read(0);"),
+    "stays_after_304": ("304 のときだけ、閉じるのに「続ける」と伝える。", "build_unmodified(page, tag, stays)", "build_unmodified(page, tag, true)"),
 }
 
 
@@ -443,6 +476,8 @@ make("web_file", "sends_when_late", "時間内か時間切れかを取り違え�
      [("if-is_late-eq0", "if-is_late-eq")])
 make("web_file", "stays_after_close", "「閉じる」と伝えたときに続け、「続ける」と伝えたときに閉じる。",
      [("        if !stays {\n", "        if stays {\n")], [("if-not-stays", "if-stays")])
+make("web_file", "tags_directory", "普通の file かどうかを逆に見る。directory に印を付け、`*` を送られると 304 を返す。",
+     [("if !status.is_file() {", "if status.is_file() {")], [("not-is_file", "is_file")])
 if ONLY_CHECK:
     old = [made.name for made in sorted(TARGET.iterdir())
            if files_of(made) != files_of(ROOT / "broken" / made.name)
@@ -451,4 +486,4 @@ if ONLY_CHECK:
     if old:
         sys.exit(f"broken/ が古い（{len(old)} 件。{old[0]} など）。httpd/make_broken.py で作り直す")
     sys.exit()
-print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件、web_file（証明も合わせるもの）2 件")
+print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件、web_file（証明も合わせるもの）3 件")

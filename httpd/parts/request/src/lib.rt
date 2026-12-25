@@ -35,6 +35,7 @@ const HOST: [u8; 4] = *b"Host";
 const TRANSFER_ENCODING: [u8; 17] = *b"Transfer-Encoding";
 const CONTENT_LENGTH: [u8; 14] = *b"Content-Length";
 const CONNECTION: [u8; 10] = *b"Connection";
+const IF_NONE_MATCH: [u8; 13] = *b"If-None-Match";
 const KEEP_ALIVE: [u8; 10] = *b"keep-alive";
 const LARGEST: usize = 1000000000000000;
 
@@ -421,6 +422,63 @@ pub fn stays_open(input: &[u8]) -> bool
         if !allows_next(header) {
             return false;
         }
+        rest = after(10, rest);
+    }
+}
+
+/// `If-None-Match` の項目 1 つが、その印を指しているか。
+fn is_this(tag: &[u8], item: &[u8]) -> bool
+    ensures { result ≡ specs.is_this tag.now item.now }
+{
+    let it = word(item);
+    let bare = if it.starts_with(b"W/") { it.split_at(2).1 } else { it };
+    bare == tag
+}
+
+/// `,` で区切って並んでいる中に、その印があるか。
+fn lists_tag(tag: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.lists_tag tag.now value.now }
+{
+    let mut rest = value;
+    'items: loop {
+        let item = before(44, rest);
+        if is_this(tag, item) {
+            return true;
+        }
+        if item.len() == rest.len() {
+            return false;
+        }
+        rest = after(44, rest);
+    }
+}
+
+fn header_names(tag: &[u8], header: Header<'_>) -> bool
+    ensures { result ≡ specs.header_names tag.now (header.name.now, header.value.now) }
+{
+    same_name(header.name, &IF_NONE_MATCH) && (word(header.value) == b"*" || lists_tag(tag, header.value))
+}
+
+/// client が、その印の付いた応答をもう持っていると言っているか。正しいリクエストでなければ `false`。
+pub fn names_tag(input: &[u8], tag: &[u8]) -> bool
+    ensures { result ≡ specs.names_tag input.now tag.now }
+{
+    let Some(line) = parse_line(input) else {
+        return false;
+    };
+    let mut rest = line.rest;
+    let mut found = false;
+    'rows: loop {
+        let row = before(10, rest);
+        if row.len() == rest.len() {
+            return false;
+        }
+        if row.len() == 1 && row[0] == 13 {
+            return found;
+        }
+        let Some(header) = parse_header(row) else {
+            return false;
+        };
+        found = header_names(tag, header) || found;
         rest = after(10, rest);
     }
 }

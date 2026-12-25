@@ -46,7 +46,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
   `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
-  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作と timeout）。どれも 1 分以内に終わり、並べて実行できる
+  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`）。どれも 1 分以内に終わり、並べて実行できる
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`epoll` はアクセスログを書く（捨て先は `/dev/null`）。
 
@@ -90,6 +90,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - 区切り方は、ヘッダー、本文の始まり、全体の長さも含めて 1 通りしかない（`parts/request/lemmas/Meaning.antt` の `only_one`）。
 - 後ろに何が続いても読み方は変わらない（同じファイルの `longer`）。本文が少しずつ届いても、答えは同じ。
 - どんな入力でもパニックせずに終わる。システムコールは呼ばない。
+- `names_tag` は、`If-None-Match` にその印（`ETag`）があるかを答える（`specs/Tags.antt`）。いくつかの行に分かれていても、`W/` が付いていても読む。`*` は、値の全体が `*` のときだけ「何でもよい」と読む。
 
 文法の決まり:
 
@@ -108,7 +109,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
 - `HTTP/1.0`、`http://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
-`broken/request_*` は、読み取りをわざと壊した 22 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
+`broken/request_*` は、読み取りをわざと壊した 27 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
@@ -155,6 +156,8 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 - 開けた file は、読み取りに失敗したときも含めて、ちょうど 1 回閉じる。
 - 200 の本文は、今そこで読んだ file の中身そのもの。途中で失敗したものや、65536 byte 以上のものを 200 では返さない。
 - `Content-Length` は本文の長さと一致する（`reads_back` が、書いた 10 進を読むと元の数に戻ることを示す）。
+- 印（`ETag`）を付けた応答は、`web_file` だけが使う（`specs/Tags.antt`）。印は file の大きさと更新時刻を 16 進で並べたもので、
+  **どちらかが 1 でも違えば、印も違う**（`proofs/Tags.antt` の `tells_apart`）。
 
 保証しないこと・しないと決めたこと:
 
@@ -163,9 +166,9 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 - 読んでいる途中で file が書き換わったときの一貫性。前半が古く、後半が新しいことはありうる。
 - 名前の分からない失敗の区別。権限がない、directory だった、読み取りに失敗した、はどれも 404 になり、記録も残らない。
 - 名前が正しい UTF-8 かどうか。128 以上の byte は、並びを見ずに通す（Linux の file 名はただの byte 列なので、安全性には関わらない）。
-- directory の階層、range、`ETag` などによる再検証はしない。
+- directory の階層、range は扱わない。`ETag` による再検証は `web_file` だけがする。
 
-`broken/files_*` は、わざと壊した 12 件。
+`broken/files_*` は、わざと壊した 16 件。
 
 ## `parts/answers/`: どの応答を返すか（ライブラリ）
 
@@ -429,7 +432,11 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - 1 つのリクエストへの応答は、書き始める前に決まっていて、途中で変わらない（`Saying` の `response`）。
 - **「閉じる」と伝えた応答を送り終えたら、書き込み側だけを閉じ、残りを読み捨ててから閉じる**（lingering close、`Draining`）。断られた client が、RST で応答を失わずに済む。
   書き込み側を閉じるのは、応答を全部送り終えたあとだけ。そのあとは何も書かず、捨てたものに応答することもない。読み捨ては 2 秒・8 MiB に達していないときだけ。
-- 応答は `parts/answers/` の `respond` か `file_response` で、epoll 版と同じ。
+- **file の 200 には印（`ETag`）を付け、client が同じ印を持っていれば、中身を読まずに 304 を返す。** 304 を返すのは、リクエストの `If-None-Match` に
+  いまの印があるときだけで、200 を返すのはないときだけ（`IsRight`）。印は、中身と同じ descriptor への fstat の答えで決まり（`tag_for`）、必ず中身より先に調べる（`Loading`）。
+  後から調べると、読んだあとに変わった file の印を、古い中身に付けてしまう。
+- 印を付けるのは、普通の file で、上限より小さいものだけ（`CanSend`）。directory と FIFO は 404、大きすぎる file は 500 で、どれも読まずに決め、条件が付いていても 304 にしない。
+- file 以外の応答は `parts/answers/` の `respond` で、epoll 版と同じ。file の応答は、印と `Cache-Control: no-cache`（保存してよいが、使う前に毎回確かめる）が epoll 版と違う。
 
 保証しないこと（listener 版との違い）:
 
@@ -437,6 +444,8 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - 何も送らない接続が 32 本あれば、ほかはそれが時間切れになるまで待たされる。
 - 知らせのあった会話を必ず進めること、並んでいる接続を忘れないことは、約束に入っていない（`try_web_file.sh` で動かして確かめる）。
 - symlink をたどらないのは、最後の名前だけ。`public` という directory 自体が symlink なら、その先をたどる（`openat2` の `RESOLVE_BENEATH` を使っていない）。
+- **印が同じなら中身も同じこと。** 大きさも更新時刻も変えずに中身を変えれば、304 で古いものが見え続ける。更新時刻は後から戻せるし、
+  kernel が刻む時刻の細かさより短い間に 2 回書き換えると、同じになることがある。RFC の言う strong な印ではそれが起きないはずで、ここは nginx と同じく割り切った。
 - 応答に使う file の中身は「この process が開いて読んだもの」で、「この接続のために読んだもの」とまでは結び付けていない。
 - 読み捨てを必ず行うこと。約束しているのは、行うときの守り方である。ちょうど 1 リクエスト分だけ届いていて `Connection` も続ける形だったときは省く。
   8 MiB か 2 秒を超えて送り続ける client には、これまでどおり RST が届きうる。
@@ -445,4 +454,4 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - slot を譲ること。空きがないのに接続が並んでいたら、次のリクエストを待つだけの接続を 1 本閉じる。
   最後の slot が埋まったときは、待ち受ける socket を epoll に登録し直し（`epoll_ctl_mod`）、並んでいると知らせがあったときだけ閉じる。どちらも `try_keepalive.sh web_file` で確かめる。
 
-`broken/web_file_*` は、わざと壊した 30 件。
+`broken/web_file_*` は、わざと壊した 39 件。

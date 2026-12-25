@@ -3,8 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.request.crate.given use
-    all_blank-given, before-given, content_length-given, is_host-given, is_method-given, is_name-given, is_target-given, is_value-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
+    all_blank-given, before-given, content_length-given, is_host-given, is_method-given, is_name-given, is_target-given, is_value-given, lists_tag-given, names_tag-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
     word_length-given
+from Rattle.request.specs.Tags use any_is, any_names, items
 from Rattle.request.specs.Fields use is_blank, is_digit, is_host_byte, largest, number, until_blank
 from Rattle.request.specs.Fields use skip_blanks as skipped
 from Rattle.request.specs.Grammar use is_method_byte, is_visible
@@ -104,5 +105,20 @@ read_headers = record {
 abbrev pub stays_open {𝓁} : stays_open-given {𝓁, _}
 stays_open = record {
   rows = λ now. all_allow (parse_headers now.line.rest.now) ≡ all_allow (parse_headers now.rest.now);
+  rows-measure = λ now. length now.rest;
+}
+
+-- ここまでの項目は、どれもその印ではなかった
+abbrev pub lists_tag {𝓁} : lists_tag-given {𝓁, _}
+lists_tag = record {
+  items = λ now. any_is now.tag.now (items now.value.now) ≡ any_is now.tag.now (items now.rest.now);
+  items-measure = λ now. length now.rest;
+}
+
+-- 答えは、ここまでに見つかったかどうかと、残りのヘッダーだけで決まる
+abbrev pub names_tag {𝓁} : names_tag-given {𝓁, _}
+names_tag = record {
+  rows = λ now.
+      any_names now.tag.now false (parse_headers now.line.rest.now) ≡ any_names now.tag.now now.found (parse_headers now.rest.now);
   rows-measure = λ now. length now.rest;
 }

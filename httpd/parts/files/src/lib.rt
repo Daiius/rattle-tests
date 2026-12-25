@@ -118,6 +118,19 @@ fn after_size(stays: bool) -> &'static [u8]
     }
 }
 
+/// 200 の始まりから、`Content-Length` の値までを書く。
+fn append_start(page: &mut [u8], name: &[u8], size: usize) -> usize
+    requires { (length page.old ≡ 66048) × size ≤ 65536 }
+    ensures short { result ≤ 200 }
+    ensures same_length { length page.new ≡ length page.old }
+    ensures adds { take result page.new ≡ ((specs.before_kind ++ specs.kind_of name.now) ++ specs.before_size) ++ specs.decimal size }
+{
+    let count = append(page, 0, b"HTTP/1.1 200 OK\r\nContent-Type: ");
+    let count = append(page, count, kind_of(name));
+    let count = append(page, count, b"\r\nContent-Length: ");
+    append_decimal(page, count, size)
+}
+
 /// 応答を `page` の先頭に組み立て、その長さを返す。HEAD なら `with_body` を `false` にする。
 /// `stays` が `false` なら、応答のあとに閉じると伝える。
 pub fn build(page: &mut [u8], name: &[u8], contents: &[u8], with_body: bool, stays: bool) -> usize
@@ -125,12 +138,96 @@ pub fn build(page: &mut [u8], name: &[u8], contents: &[u8], with_body: bool, sta
     ensures fits { result ≤ length page.new }
     ensures value { take result page.new ≡ specs.file_page name.now contents.now with_body stays }
 {
-    let count = append(page, 0, b"HTTP/1.1 200 OK\r\nContent-Type: ");
-    let count = append(page, count, kind_of(name));
-    let count = append(page, count, b"\r\nContent-Length: ");
-    let count = append_decimal(page, count, contents.len());
+    let count = append_start(page, name, contents.len());
     let count = append(page, count, after_size(stays));
     if with_body { append(page, count, contents) } else { count }
+}
+
+/// 印の長さ。`"` で囲んだ 16 進 48 桁
+pub const TAG: usize = 50;
+
+/// 16 進の数字 1 つ。
+fn digit(value: u8) -> u8
+    requires { value < 16 }
+    ensures { result ≡ specs.digit value }
+{
+    if value < 10 { 48 + value } else { 87 + value }
+}
+
+/// 16 進 16 桁で書き足す。
+fn append_hex(buffer: &mut [u8], count: usize, value: u64) -> usize
+    requires { count + 16 ≤ length buffer.old }
+    ensures size { result ≡ count + 16 }
+    ensures same_length { length buffer.new ≡ length buffer.old }
+    ensures adds { take result buffer.new ≡ take count buffer.old ++ specs.hex 16 value }
+{
+    let mut digits = [0; 16];
+    let mut left = value;
+    let mut at = 16;
+    while at > 0 {
+        at -= 1;
+        digits[at] = digit((left % 16) as u8);
+        left /= 16;
+    }
+    append(buffer, count, &digits)
+}
+
+/// file の大きさと更新時刻から印を作り、`place` に置く。
+pub fn write_tag(place: &mut [u8], size: u64, seconds: u64, nanoseconds: u64)
+    requires { length place.old ≡ 50 }
+    ensures { place.new ≡ specs.tag_of size seconds nanoseconds }
+{
+    let count = append(place, 0, b"\"");
+    let count = append_hex(place, count, size);
+    let count = append_hex(place, count, seconds);
+    let count = append_hex(place, count, nanoseconds);
+    append(place, count, b"\"");
+}
+
+/// 印より後ろの header。
+fn after_tag(stays: bool) -> &'static [u8]
+    ensures value { result.now ≡ specs.after_tag stays }
+    ensures short { length result.now ≤ 200 }
+{
+    if stays {
+        b"\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'\r\n\r\n"
+    } else {
+        b"\r\nConnection: close\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'\r\n\r\n"
+    }
+}
+
+/// 印と、それより後ろの header を書き足す。
+fn append_tag(page: &mut [u8], count: usize, tag: &[u8], stays: bool) -> usize
+    requires { (count + 300 ≤ length page.old) × (length tag.now ≡ 50) }
+    ensures size { result ≤ count + 300 }
+    ensures same_length { length page.new ≡ length page.old }
+    ensures adds { take result page.new ≡ take count page.old ++ (specs.before_tag ++ (tag.now ++ specs.after_tag stays)) }
+{
+    let count = append(page, count, b"\r\nETag: ");
+    let count = append(page, count, tag);
+    append(page, count, after_tag(stays))
+}
+
+/// `build` と同じ応答に、印を付ける。
+pub fn build_tagged(page: &mut [u8], tag: &[u8], name: &[u8], contents: &[u8], with_body: bool, stays: bool) -> usize
+    requires { (length page.old ≡ 66048) × (length contents.now ≤ 65536) × (length tag.now ≡ 50) }
+    ensures fits { result ≤ length page.new }
+    ensures same_length { length page.new ≡ length page.old }
+    ensures value { take result page.new ≡ specs.tagged_page tag.now name.now contents.now with_body stays }
+{
+    let count = append_start(page, name, contents.len());
+    let count = append_tag(page, count, tag, stays);
+    if with_body { append(page, count, contents) } else { count }
+}
+
+/// 「前に渡したものと同じ」という応答（304）を `page` の先頭に組み立て、その長さを返す。
+pub fn build_unmodified(page: &mut [u8], tag: &[u8], stays: bool) -> usize
+    requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) }
+    ensures fits { result ≤ length page.new }
+    ensures value { take result page.new ≡ specs.not_modified tag.now stays }
+{
+    let count = append(page, 0, b"HTTP/1.1 304 Not Modified");
+    append_tag(page, count, tag, stays)
 }
 
 /// file の終わりか、buffer がいっぱいになるまで読む。読み取りに失敗したら `None`。

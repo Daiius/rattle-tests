@@ -2,6 +2,7 @@
 --   Grammar.antt  **正しいリクエストとは何か。まずここを読む**
 --   Headers.antt  ヘッダー 1 行ずつの形
 --   Fields.antt   `Host` と `Content-Length` の値の読み方
+--   Tags.antt     `If-None-Match` の読み方
 --   Parse.antt    読み取りの計算方法。文法と食い違わないことは `lemmas/Meaning.antt` が証明するので、読まなくてよい
 
 pub mod Text
@@ -9,6 +10,7 @@ pub mod Headers
 pub mod Fields
 pub mod Grammar
 pub mod Parse
+pub mod Tags
 pub mod Lemmas
 
 pub from Rattle.request.specs.Text use line, new_line, text
@@ -18,3 +20,4 @@ pub from Rattle.request.specs.Fields use
 pub from Rattle.request.specs.Grammar use Request, RequestLine, is_method, is_target
 pub from Rattle.request.specs.Parse use
     add_to, after, before, conclude, parse, parse_header, parse_headers, parse_line, size_from, stays_open, take_header
+pub from Rattle.request.specs.Tags use any_names, header_names, is_this, items, lists_tag, names_tag
