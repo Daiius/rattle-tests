@@ -40,14 +40,18 @@ before_size = new_line ++ text "Content-Length: "
 abbrev pub unless_staying : (stays : Bool) → List ℕ
 unless_staying stays = cond stays [] (line "Connection: close")
 
-abbrev pub after_size : (stays : Bool) → List ℕ
-after_size stays =
+-- 最後の header まで。応答によって違うのは、保存してよいかだけ
+abbrev pub closing : (caching : List ℕ) (stays : Bool) → List ℕ
+closing caching stays =
     new_line
     ++ unless_staying stays
-    ++ line "Cache-Control: no-store"
+    ++ caching
     ++ line "X-Content-Type-Options: nosniff"
     ++ line "Content-Security-Policy: default-src 'self'"
     ++ new_line
+
+abbrev pub after_size : (stays : Bool) → List ℕ
+after_size = closing (line "Cache-Control: no-store")
 
 -- `Content-Length` は、実際に読んだ中身の長さそのもの。`with_body` が false なら HEAD 用
 abbrev pub file_page : (name contents : List ℕ) (with_body stays : Bool) → List ℕ

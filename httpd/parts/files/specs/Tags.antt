@@ -3,7 +3,7 @@
 -- 中身を変えても大きさも更新時刻も変わらなければ、印は同じになる。それが起こらないことは前提である。
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌
-from Rattle.files.specs.Pages use before_kind, before_size, decimal, kind_of, unless_staying
+from Rattle.files.specs.Pages use before_kind, before_size, closing, decimal, kind_of
 from Rattle.request.specs.Text use line, new_line, text
 from native.Bool use ltb
 from native.List use length
@@ -25,13 +25,7 @@ tag_of size seconds nanoseconds = [ 34 ] ++ (hex 16 size ++ (hex 16 seconds ++ (
 
 -- 印より後ろの header。`no-cache` は「保存してよいが、使う前に毎回確かめる」の意味
 abbrev pub after_tag : (stays : Bool) → List ℕ
-after_tag stays =
-    new_line
-    ++ unless_staying stays
-    ++ line "Cache-Control: no-cache"
-    ++ line "X-Content-Type-Options: nosniff"
-    ++ line "Content-Security-Policy: default-src 'self'"
-    ++ new_line
+after_tag = closing (line "Cache-Control: no-cache")
 
 abbrev pub before_tag : List ℕ
 before_tag = new_line ++ text "ETag: "

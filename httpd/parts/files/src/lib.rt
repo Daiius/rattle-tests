@@ -118,6 +118,19 @@ fn after_size(stays: bool) -> &'static [u8]
     }
 }
 
+/// 200 の始まりから、`Content-Length` の値までを書く。
+fn append_start(page: &mut [u8], name: &[u8], size: usize) -> usize
+    requires { (length page.old ≡ 66048) × size ≤ 65536 }
+    ensures short { result ≤ 200 }
+    ensures same_length { length page.new ≡ length page.old }
+    ensures adds { take result page.new ≡ ((specs.before_kind ++ specs.kind_of name.now) ++ specs.before_size) ++ specs.decimal size }
+{
+    let count = append(page, 0, b"HTTP/1.1 200 OK\r\nContent-Type: ");
+    let count = append(page, count, kind_of(name));
+    let count = append(page, count, b"\r\nContent-Length: ");
+    append_decimal(page, count, size)
+}
+
 /// 応答を `page` の先頭に組み立て、その長さを返す。HEAD なら `with_body` を `false` にする。
 /// `stays` が `false` なら、応答のあとに閉じると伝える。
 pub fn build(page: &mut [u8], name: &[u8], contents: &[u8], with_body: bool, stays: bool) -> usize
@@ -125,10 +138,7 @@ pub fn build(page: &mut [u8], name: &[u8], contents: &[u8], with_body: bool, sta
     ensures fits { result ≤ length page.new }
     ensures value { take result page.new ≡ specs.file_page name.now contents.now with_body stays }
 {
-    let count = append(page, 0, b"HTTP/1.1 200 OK\r\nContent-Type: ");
-    let count = append(page, count, kind_of(name));
-    let count = append(page, count, b"\r\nContent-Length: ");
-    let count = append_decimal(page, count, contents.len());
+    let count = append_start(page, name, contents.len());
     let count = append(page, count, after_size(stays));
     if with_body { append(page, count, contents) } else { count }
 }
@@ -205,10 +215,7 @@ pub fn build_tagged(page: &mut [u8], tag: &[u8], name: &[u8], contents: &[u8], w
     ensures same_length { length page.new ≡ length page.old }
     ensures value { take result page.new ≡ specs.tagged_page tag.now name.now contents.now with_body stays }
 {
-    let count = append(page, 0, b"HTTP/1.1 200 OK\r\nContent-Type: ");
-    let count = append(page, count, kind_of(name));
-    let count = append(page, count, b"\r\nContent-Length: ");
-    let count = append_decimal(page, count, contents.len());
+    let count = append_start(page, name, contents.len());
     let count = append_tag(page, count, tag, stays);
     if with_body { append(page, count, contents) } else { count }
 }

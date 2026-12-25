@@ -120,14 +120,17 @@ IsRight _ too_large = Unit {0}
 IsRight input (unread tag) = names_tag input tag ≡ true
 IsRight input (read tag _) = names_tag input tag ≡ false
 
+abbrev pub too_large_answer : (stays with_body : Bool) → List ℕ
+too_large_answer stays with_body = cond with_body (file_too_large stays) (head_of (file_too_large stays))
+
 -- 探した結果への応答。大きすぎる file には 500 を返し、印は付けない
 abbrev pub file_answer : (stays : Bool) (input name : List ℕ) (with_body : Bool) → Found → List ℕ
 file_answer stays input _ _ missing = respond stays input
-file_answer stays _ _ with_body too_large = cond with_body (file_too_large stays) (head_of (file_too_large stays))
+file_answer stays _ _ with_body too_large = too_large_answer stays with_body
 file_answer stays _ _ _ (unread tag) = not_modified tag stays
 file_answer stays _ name with_body (read tag contents) =
     cond (ltb (length contents) largest) (tagged_page tag name contents with_body stays)
-      (cond with_body (file_too_large stays) (head_of (file_too_large stays)))
+      (too_large_answer stays with_body)
 
 -- ---- 接続の session
 

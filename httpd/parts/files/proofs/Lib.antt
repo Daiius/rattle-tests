@@ -62,16 +62,19 @@ append-returns-clause-adds known =
     (λ i. take (count + known.len-2.ensures.value i) (whole i))
     ∙ takes_both front piece known.split_at_mut.result.1.new count (sym (length_take count buffer (omega only fits)))
 
+pub append_start-returns-clause-adds {𝓁} : needs.append_start-returns-clause-adds-goal {𝓁}
+append_start-returns-clause-adds known =
+    let two = known.append-count-2.ensures.adds ∙ λ i. known.append-count.ensures.adds i ++ known.kind_of.ensures.value i in
+    let three = known.append-count-3.ensures.adds ∙ ap (◌++ before_size) two in
+    ap (take known.append_decimal.result) known.end-page ∙ known.append_decimal.ensures.adds ∙ ap (◌++ decimal known.args.size) three
+
 pub build-returns {𝓁} : needs.build-returns-goal {𝓁}
 build-returns known =
     let name = known.args.name.now in
     let after = after_size known.args.stays in
-    let size = known.len.ensures.value in
-    let one = known.append-count.ensures.adds in
-    let two = known.append-count-2.ensures.adds ∙ λ i. one i ++ known.kind_of.ensures.value i in
-    let three = known.append-count-3.ensures.adds ∙ ap (◌++ before_size) two in
-    let four = known.append_decimal-count.ensures.adds ∙ λ i. three i ++ decimal (size i) in
-    let five = known.append-count-4.ensures.adds ∙ (λ i. four i ++ known.after_size.ensures.value i) in
+    let front = (before_kind ++ kind_of name) ++ before_size in
+    let four = known.append_start-count.ensures.adds ∙ ap (λ n. front ++ decimal n) known.len.ensures.value in
+    let five = known.append-count.ensures.adds ∙ (λ i. four i ++ known.after_size.ensures.value i) in
     let shape = in_a_row before_kind (kind_of name) before_size (decimal (length known.args.contents.now)) after in
     elim known.if-with_body.branch [
       | inl way ↦
@@ -113,10 +116,8 @@ build_tagged-returns known =
     let contents = known.args.contents.now in
     let after = after_tag known.args.stays in
     let rest = before_tag ++ (tag ++ after) in
-    let one = known.append-count.ensures.adds in
-    let two = known.append-count-2.ensures.adds ∙ λ i. one i ++ known.kind_of.ensures.value i in
-    let three = known.append-count-3.ensures.adds ∙ ap (◌++ before_size) two in
-    let four = known.append_decimal-count.ensures.adds ∙ λ i. three i ++ decimal (known.len.ensures.value i) in
+    let front = (before_kind ++ kind_of name) ++ before_size in
+    let four = known.append_start-count.ensures.adds ∙ ap (λ n. front ++ decimal n) known.len.ensures.value in
     let five = known.append_tag-count.ensures.adds ∙ ap (◌++ rest) four in
     let inner : (end : List ℕ) → rest ++ end ≡ before_tag ++ (tag ++ (after ++ end)) =
           λ end. append_assoc before_tag (tag ++ after) end ∙ ap (before_tag ++◌) (append_assoc tag after end) in

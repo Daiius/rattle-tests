@@ -5,7 +5,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌
 from Rattle.files.specs.Tags use digit, hex, tag_of
 from Rattle.std.specs.Lemmas.Io use append_assoc, length_joined
 from native.Bool use ltb
-from native.List use drop, length, set
+from native.List use drop, drop-eq-get_or-cons, drop-set_of_lt, drop_left, get_or-set_same, length, length-set, set, take, take_left
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -13,9 +13,9 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 -- ---- 後ろの桁から埋めるループ
 
 drop_here : (at value : ℕ) (l : List ℕ) → at < length l → drop at (set l at value) ≡ value ∷ drop (suc at) l
-drop_here _ _ [] few = absurd (omega only few)
-drop_here zero _ (_ ∷ _) _ = refl
-drop_here (suc at) value (_ ∷ rest) few = drop_here at value rest (omega only few)
+drop_here at value l few =
+    drop-eq-get_or-cons (set l at value) at 0 (omega only (few, length-set l at value))
+    ∙ λ i. get_or-set_same l at value 0 few i ∷ drop-set_of_lt (suc at) l at value omega i
 
 pub one_more_digit : (at next left value : ℕ) (digits : List ℕ) → next ≡ at - 1 → 0 < at → at ≤ length digits
     → value ≡ digit (left % 16) → hex at left ++ drop at digits ≡ hex next (left / 16) ++ drop next (set digits next value)
@@ -35,14 +35,9 @@ digits_long (suc width) value = omega (length_joined (hex width (value / 16)) [ 
 
 -- 同じ長さで切り分ける
 same_parts : (a b c d : List ℕ) → length a ≡ length c → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
-same_parts [] _ [] _ _ is = (refl, is)
-same_parts [] _ (_ ∷ _) _ long _ = absurd (omega only long)
-same_parts (_ ∷ _) _ [] _ long _ = absurd (omega only long)
-same_parts (x ∷ a) b (y ∷ c) d long is =
-    let first : x ≡ y = cc only is in
-    let others : a ++ b ≡ c ++ d = cc only is in
-    let (front, back) = same_parts a b c d (omega only long) others in
-    ((λ i. first i ∷ front i), back)
+same_parts a b c d long is =
+    (sym (take_left a b) ∙ (λ i. take (long i) (is i)) ∙ take_left c d,
+      sym (drop_left a b) ∙ (λ i. drop (long i) (is i)) ∙ drop_left c d)
 
 same_digit : (a b : ℕ) → a < 16 → b < 16 → digit a ≡ digit b → a ≡ b
 same_digit a b small few = go (ltb a 10) refl (ltb b 10) refl

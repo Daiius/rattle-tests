@@ -16,9 +16,9 @@ use Rattle.request.crate.needs as needs
 from Rattle.request.crate.proofs.Cutting use behind, found_here, no_longer, nothing_behind, nowhere, one_more
 from Rattle.request.crate.proofs.Names use other_length, other_letter, same_letter
 from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked, shorter_after
-from Rattle.request.crate.proofs.Rows use allows_at_end, allows_bad, allows_row, at_end, blank, cut_off, good_row, names_at_end, names_bad, names_row, seen_other
+from Rattle.request.crate.proofs.Rows use allows_at_end, allows_bad, allows_row, at_end, blank, cut_off, good_row, names_at_end, names_row, seen_other
 from Rattle.request.crate.proofs.Tags use hit, missed, onward
-from Rattle.request.specs.Tags use any_is, any_names, header_names, is_this, items, lists_tag, names_tag
+from Rattle.request.specs.Tags use any_is, any_names, header_names, is_this, items, names_tag
 from Rattle.request.crate.proofs.Words use at_blank, at_letter, front_word, no_longer_word, too_large
 from Rattle.request.specs.Fields use all_allow, allows_next, content_length, filled, is_blank, is_digit, is_host, largest, number, skip_blanks, until_blank, word
 from Rattle.request.specs.Grammar use Request
@@ -290,14 +290,15 @@ parse-returns-clause-follows_grammar known =
 -- ---- 続けてよいか
 
 -- 1 行目が読めたなら、答えはヘッダーだけで決まる
-by_headers : {input method target rest : List ℕ} → parse_line input ≡ some (method, target, rest) → stays_open input ≡ all_allow (parse_headers rest)
-by_headers {input} {method} {target} {rest} = ap λ read. elim read as (λ _. Bool) [ some (_, _, rest) ↦ all_allow (parse_headers rest) | none ↦ false ]
+by_headers : (answer : Option (List Header) → Bool) {input method target rest : List ℕ} → parse_line input ≡ some (method, target, rest)
+    → elim (parse_line input) as (λ _. Bool) [ some (_, _, rest) ↦ answer (parse_headers rest) | none ↦ false ] ≡ answer (parse_headers rest)
+by_headers answer = ap λ read. elim read as (λ _. Bool) [ some (_, _, rest) ↦ answer (parse_headers rest) | none ↦ false ]
 
 pub stays_open-returns-then-len-len {𝓁} : needs.stays_open-returns-then-len-len-goal {𝓁}
 stays_open-returns-then-len-len known =
     let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
             grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
-    sym (by_headers {input = known.args.input.now} line_is ∙ known.rows.invariant
+    sym (by_headers all_allow {input = known.args.input.now} line_is ∙ known.rows.invariant
       ∙ ap all_allow (cut_off known.rows.rest.now known.before-row.result.now known.before-row.ensures.value
           (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)))
 
@@ -308,7 +309,7 @@ stays_open-returns-then-row-eq13 known =
     let row_is = known.before-row.ensures.value in
     let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
             grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
-    sym (by_headers {input = known.args.input.now} line_is ∙ known.rows.invariant
+    sym (by_headers all_allow {input = known.args.input.now} line_is ∙ known.rows.invariant
       ∙ allows_at_end l row row_is
           (omega (ap length row_is, no_longer 10 l))
           (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
@@ -377,17 +378,12 @@ lists_tag-items-smaller known =
     let short = comma_there _ l known.before-item.ensures.value _ _ known.len.ensures.value known.len-2.ensures.value known.if-len-len.is in
     omega only (shorter_after 44 l short, ap length known.after-rest.ensures.value)
 
--- 1 行目が読めたなら、答えはヘッダーだけで決まる
-by_names : (tag : List ℕ) {input method target rest : List ℕ} → parse_line input ≡ some (method, target, rest)
-    → names_tag input tag ≡ any_names tag false (parse_headers rest)
-by_names tag = ap λ read. elim read as (λ _. Bool) [ some (_, _, rest) ↦ any_names tag false (parse_headers rest) | none ↦ false ]
-
 pub names_tag-returns-then-len-len {𝓁} : needs.names_tag-returns-then-len-len-goal {𝓁}
 names_tag-returns-then-len-len known =
     let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
             grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
     let tag = known.args.tag.now in
-    sym (by_names tag {input = known.args.input.now} line_is ∙ known.rows.invariant
+    sym (by_headers (any_names tag false) {input = known.args.input.now} line_is ∙ known.rows.invariant
       ∙ ap (any_names tag known.rows.found) (cut_off known.rows.rest.now known.before-row.result.now known.before-row.ensures.value
           (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)))
 
@@ -399,7 +395,7 @@ names_tag-returns-then-row-eq13 known =
     let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
             grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
     let tag = known.args.tag.now in
-    sym (by_names tag {input = known.args.input.now} line_is ∙ known.rows.invariant
+    sym (by_headers (any_names tag false) {input = known.args.input.now} line_is ∙ known.rows.invariant
       ∙ names_at_end l row row_is
           (omega (ap length row_is, no_longer 10 l))
           (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))

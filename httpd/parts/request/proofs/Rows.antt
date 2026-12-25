@@ -73,14 +73,17 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
         ∙ ap (λ it. cond (is_blank it) (some []) (add (parse_header it) (parse_headers (after 10 l)))) (sym row_is)
 
     -- 空行まで来た
+    ends : is_blank row ≡ true → parse_headers l ≡ some []
+    ends is = opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is
+
     pub allows_at_end : is_blank row ≡ true → all_allow (parse_headers l) ≡ true
-    allows_at_end is = ap all_allow (opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is)
+    allows_at_end is = ap all_allow (ends is)
 
     -- 空行。ヘッダーの終わり
     pub at_end : is_blank row ≡ true → (host : Bool) (length : Option ℕ) (used : ℕ)
         → size_from host length used (parse_headers l) ≡ add_to (used + 2) (conclude host length)
     at_end is host length used =
-        ap (size_from host length used) (opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is)
+        ap (size_from host length used) (ends is)
         ∙ ap (λ n. add_to n (conclude host length)) (plus_zero used)
       where
         plus_zero : (n : ℕ) → n + 0 + 2 ≡ n + 2
@@ -89,6 +92,11 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
     going : is_blank row ≡ false → parse_headers l ≡ add (parse_header row) (parse_headers (after 10 l))
     going is = opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is
 
+    -- 読める行は、残りの前に付く
+    continues : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header
+        → parse_headers l ≡ add (some header) (parse_headers (after 10 l))
+    continues is _ good = going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good
+
     -- 読めない行
     pub allows_bad : is_blank row ≡ false → parse_header row ≡ none → all_allow (parse_headers l) ≡ false
     allows_bad is bad = ap all_allow (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) bad)
@@ -96,25 +104,21 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
     -- 読める行。残りと合わせて判断する
     pub allows_row : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header
         → all_allow (parse_headers l) ≡ allows_next header && all_allow (parse_headers (after 10 l))
-    allows_row is header good = ap all_allow (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good) ∙ go (parse_headers (after 10 l))
+    allows_row is header good = ap all_allow (continues is _ good) ∙ go (parse_headers (after 10 l))
       where
         go : (others : Option (List Header)) → all_allow (add (some header) others) ≡ allows_next header && all_allow others
         go none = sym (and-false (allows_next header))
         go (some _) = refl
 
-    -- `If-None-Match` を探すほう。空行、読めない行、読める行
+    -- `If-None-Match` を探すほう。空行、読める行
     pub names_at_end : is_blank row ≡ true → (tag : List ℕ) (found : Bool) → any_names tag found (parse_headers l) ≡ found
     names_at_end is tag found =
-        ap (any_names tag found) (opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is)
-
-    pub names_bad : is_blank row ≡ false → parse_header row ≡ none → (tag : List ℕ) (found : Bool)
-        → any_names tag found (parse_headers l) ≡ false
-    names_bad is bad tag found = ap (any_names tag found) (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) bad)
+        ap (any_names tag found) (ends is)
 
     pub names_row : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header → (tag : List ℕ) (found : Bool)
         → any_names tag found (parse_headers l) ≡ any_names tag (header_names tag header || found) (parse_headers (after 10 l))
     names_row is header good tag found =
-        ap (any_names tag found) (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good) ∙ go (parse_headers (after 10 l))
+        ap (any_names tag found) (continues is _ good) ∙ go (parse_headers (after 10 l))
       where
         go : (others : Option (List Header)) → any_names tag found (add (some header) others) ≡ any_names tag (header_names tag header || found) others
         go none = refl
@@ -127,7 +131,7 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
         → used' ≡ used + (length row + 1)
         → size_from host length_now used (parse_headers l) ≡ size_from host' length' used' (parse_headers (after 10 l))
     good_row is name value good host host' length_now length' used used' taken sum =
-        ap (size_from host length_now used) (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good)
+        ap (size_from host length_now used) (continues is _ good)
         ∙ go (parse_headers (after 10 l))
       where
         go : (others : Option (List Header)) → size_from host length_now used (add (some (name, value)) others)

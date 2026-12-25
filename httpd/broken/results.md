@@ -789,7 +789,7 @@ error: `record {in-Ok : record {field-0 : ⊤; is : Equal {𝓁} (result-Result-
 
 ## files_blocks
 
-source: `fe88194ea282168f`、Rattle: `f3536f265`
+source: `3e12d969c075fa2c`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -798,17 +798,17 @@ error: computed as far as they go, the two types differ only where one has `9` (
 
 ## files_closes_file_twice
 
-source: `246706e55342eb1f`、Rattle: `f3536f265`
+source: `dd89c7a23538d153`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.close-2.io` (expected) and the other has `known.close.io` (found)
 error: `fetch` has goals that its tactic doesn't prove
-goal close-2-always, line 271 : AtEveryEvent (λ now. os-linux-close-io-always-as-written { } close.io now this-call file.result) (λ now. fetch-io-always-as-writ
+goal close-2-always, line 278 : AtEveryEvent (λ now. os-linux-close-io-always-as-written { } close.io now this-call file.result) (λ now. fetch-io-always-as-writ
 ```
 
 ## files_follows_symlinks
 
-source: `b53101830315d778`、Rattle: `f3536f265`
+source: `bd70fd45f1490db5`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -817,7 +817,7 @@ error: computed as far as they go, the two types differ only where one has `14` 
 
 ## files_guesses_html
 
-source: `a129e4314d5266c6`、Rattle: `f3536f265`
+source: `d0a76c1f51de5871`、Rattle: `f3536f265`
 
 ```
 error: `kind_of` has goals that its tactic doesn't prove
@@ -826,7 +826,7 @@ goal returns, line 81 : ⟦result.now ≡ specs.kind_of name.now⟧ where name =
 
 ## files_hidden_files
 
-source: `7e3ece3d6eb8ef83`、Rattle: `f3536f265`
+source: `f867ed53f09f1f22`、Rattle: `f3536f265`
 
 ```
 error: `is_file_name` has goals that its tactic doesn't prove
@@ -835,7 +835,7 @@ goal returns-then-name-eq46, line 40 : ⟦result ≡ specs.is_file_name name.now
 
 ## files_hides_error
 
-source: `7eb3b8520fe1197e`、Rattle: `f3536f265`
+source: `fe5720b573872a28`、Rattle: `f3536f265`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -844,25 +844,25 @@ error: this tuple has 5 components but its type has 2 (if a component of the typ
 
 ## files_keeps_without_asking
 
-source: `0cf3a080887c474e`、Rattle: `f3536f265`
+source: `1fcace06f149740e`、Rattle: `f3536f265`
 
 ```
 error: `after_tag` has goals that its tactic doesn't prove
-goal returns, line 189 : ⟦result.now ≡ specs.after_tag stays⟧ where stays = args.stays, result = if-stays.value
+goal returns, line 199 : ⟦result.now ≡ specs.after_tag stays⟧ where stays = args.stays, result = if-stays.value
 ```
 
 ## files_leaks_on_error
 
-source: `45716a4adc715396`、Rattle: `f3536f265`
+source: `346397b6bcab1824`、Rattle: `f3536f265`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal returns-then-is_none, line 271 : fetch-io-ensures-as-written { } io.old read_all-found.io (at_return this-call) args.name args.contents (option-Option-make
+goal returns-then-is_none, line 278 : fetch-io-ensures-as-written { } io.old read_all-found.io (at_return this-call) args.name args.contents (option-Option-make
 ```
 
 ## files_not_beneath
 
-source: `268d6fc46a9c2457`、Rattle: `f3536f265`
+source: `f9d2ff41865bd92d`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -871,17 +871,17 @@ error: computed as far as they go, the two types differ only where one has `14` 
 
 ## files_short_tag
 
-source: `3b9d59a8c0e580cb`、Rattle: `f3536f265`
+source: `21b628f15c37db2d`、Rattle: `f3536f265`
 
 ```
 error: expected type `0 < known.loop-at.at`, but this has type `1 < known.loop-at.at`
 error: `append_hex` has goals that its tactic doesn't prove
-goal returns-clause-adds, line 165 : ⟦take result buffer.new ≡ take count buffer.old ++ specs.hex 16 value⟧ where buffer = args.buffer, count = args.count, valu
+goal returns-clause-adds, line 175 : ⟦take result buffer.new ≡ take count buffer.old ++ specs.hex 16 value⟧ where buffer = args.buffer, count = args.count, valu
 ```
 
 ## files_slash_in_name
 
-source: `1b22511e57b8d04d`、Rattle: `f3536f265`
+source: `bf8b167e5050b92f`、Rattle: `f3536f265`
 
 ```
 error: `is_file_byte` has goals that its tactic doesn't prove
@@ -890,7 +890,7 @@ goal returns, line 33 : ⟦result ≡ specs.is_file_byte byte⟧ where byte = ar
 
 ## files_swaps_close
 
-source: `45445ada494d063a`、Rattle: `f3536f265`
+source: `8993e26857026896`、Rattle: `f3536f265`
 
 ```
 error: `after_size` has goals that its tactic doesn't prove
@@ -899,34 +899,34 @@ goal returns, line 121 : ⟦result.now ≡ specs.after_size stays⟧ where stays
 
 ## files_swaps_times
 
-source: `0467c616feb5de67`、Rattle: `f3536f265`
+source: `45ee0afe7300e374`、Rattle: `f3536f265`
 
 ```
 error: `write_tag` has goals that its tactic doesn't prove
-goal returns, line 177 : ⟦place.new ≡ specs.tag_of size seconds nanoseconds⟧ where place = args.place, size = args.size, seconds = args.seconds, nanoseconds = a
+goal returns, line 187 : ⟦place.new ≡ specs.tag_of size seconds nanoseconds⟧ where place = args.place, size = args.size, seconds = args.seconds, nanoseconds = a
 ```
 
 ## files_trusts_short_read
 
-source: `0ed6902c9bb827cb`、Rattle: `f3536f265`
+source: `29021921ef7aa0d9`、Rattle: `f3536f265`
 
 ```
 error: `read_all` has goals that its tactic doesn't prove
-goal returns-then-count-len, line 245 : read_all-io-ensures-as-written { } io.old read.io (at_return this-call) args.file args.contents (option-Option-make-Some
+goal returns-then-count-len, line 252 : read_all-io-ensures-as-written { } io.old read.io (at_return this-call) args.file args.contents (option-Option-make-Some
 ```
 
 ## files_unmodified_as_ok
 
-source: `fcdd89224326de86`、Rattle: `f3536f265`
+source: `ee7b037f9876d137`、Rattle: `f3536f265`
 
 ```
 error: `build_unmodified` has goals that its tactic doesn't prove
-goal returns, line 226 : ⟦take result page.new ≡ specs.not_modified tag.now stays⟧ where page = args.page, tag = args.tag, stays = args.stays, result = append_t
+goal returns, line 233 : ⟦take result page.new ≡ specs.not_modified tag.now stays⟧ where page = args.page, tag = args.tag, stays = args.stays, result = append_t
 ```
 
 ## files_wrong_length
 
-source: `1893323ef845739c`、Rattle: `f3536f265`
+source: `2119f03ef44310ec`、Rattle: `f3536f265`
 
 ```
 error: `append_decimal` has goals that its tactic doesn't prove
@@ -1158,7 +1158,7 @@ error: as printed, the two types first differ where one has `known.split_at-2.re
 
 ## request_any_host_value
 
-source: `14929daa53fd6b4f`、Rattle: `f3536f265`
+source: `6c0fd88c741f619e`、Rattle: `f3536f265`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1167,7 +1167,7 @@ goal returns, line 323 : ⟦result ≡ specs.take_header host length (header.nam
 
 ## request_chunked
 
-source: `5d21bf6e1455b1b4`、Rattle: `f3536f265`
+source: `72fc7ee6cec73f68`、Rattle: `f3536f265`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1176,7 +1176,7 @@ goal returns, line 320 : ⟦result ≡ specs.take_header host length (header.nam
 
 ## request_control_bytes
 
-source: `923c75f31bbf00e6`、Rattle: `f3536f265`
+source: `e787ce8a4657fe73`、Rattle: `f3536f265`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
@@ -1185,7 +1185,7 @@ goal loop-byte-preserved, line 87 : is_target.loop-byte { this-call = this-call;
 
 ## request_empty_method
 
-source: `8f07afa99482e153`、Rattle: `f3536f265`
+source: `b177628a8bf7d9e5`、Rattle: `f3536f265`
 
 ```
 error: `is_method` has goals that its tactic doesn't prove
@@ -1194,7 +1194,7 @@ goal returns, line 80 : ⟦result ≡ specs.is_method bytes.now⟧ where bytes =
 
 ## request_exact_case
 
-source: `846409518f177924`、Rattle: `f3536f265`
+source: `cd8798be1e576777`、Rattle: `f3536f265`
 
 ```
 error: `needs.same_name-returns-then-lower-lower-goal`: module `Rattle.request_exact_case.crate.needs` has no `same_name-returns-then-lower-lower-goal` that can
@@ -1205,7 +1205,7 @@ goal returns-then-one-other, line 191 : ⟦result ≡ specs.same_name one.now ot
 
 ## request_first_row_only
 
-source: `ef16b5faa151b6dd`、Rattle: `f3536f265`
+source: `74930c217619021f`、Rattle: `f3536f265`
 
 ```
 error: `stays_open` has goals that its tactic doesn't prove
@@ -1214,7 +1214,7 @@ goal returns-then-len-len-2, line 429 : ⟦result ≡ specs.stays_open input.now
 
 ## request_first_tag_only
 
-source: `6974c44bdb8bb775`、Rattle: `f3536f265`
+source: `891d51d05258288a`、Rattle: `f3536f265`
 
 ```
 error: expected type `◌≡◌ {?ℓ9} {A = ?5 this_target known} (?6 this_target known) (?7 this_target known)`, but this has type `known.len.result ≤ known.len-2.res
@@ -1223,7 +1223,7 @@ error: expected type `known.len.result ≢ known.len-2.result`, but this has typ
 
 ## request_forgets_body
 
-source: `74d35920546b8cb0`、Rattle: `f3536f265`
+source: `46fa0788349fd124`、Rattle: `f3536f265`
 
 ```
 error: `finish` has goals that its tactic doesn't prove
@@ -1232,7 +1232,7 @@ goal returns, line 337 : ⟦result ≡ specs.add_to used (specs.conclude host le
 
 ## request_ignores_close
 
-source: `074089d7b7367a6c`、Rattle: `f3536f265`
+source: `85c9cf3654db1ed1`、Rattle: `f3536f265`
 
 ```
 error: `allows_next` has goals that its tactic doesn't prove
@@ -1241,7 +1241,7 @@ goal returns, line 403 : ⟦result ≡ specs.allows_next (header.name.now, heade
 
 ## request_last_row_only
 
-source: `1a6dc0c3553411b6`、Rattle: `f3536f265`
+source: `c9bd6ba9c5671c62`、Rattle: `f3536f265`
 
 ```
 error: list a hypothesis at its arguments, write the step by hand, or call `grind`; list the hypothesis that the call needs, or take `only` out
@@ -1249,7 +1249,7 @@ error: list a hypothesis at its arguments, write the step by hand, or call `grin
 
 ## request_line_feed_only
 
-source: `f3576b4febc94090`、Rattle: `f3536f265`
+source: `f98e82158adb2fcc`、Rattle: `f3536f265`
 
 ```
 error: `parse_header` has goals that its tactic doesn't prove
@@ -1258,7 +1258,7 @@ goal returns, line 172 : ⟦elim result [ Some it ↦ specs.parse_header row.now
 
 ## request_no_host
 
-source: `33bdff4db5db188a`、Rattle: `f3536f265`
+source: `eda48e597bfd1a8f`、Rattle: `f3536f265`
 
 ```
 error: `finish` has goals that its tactic doesn't prove
@@ -1267,7 +1267,7 @@ goal returns, line 334 : ⟦result ≡ specs.add_to used (specs.conclude host le
 
 ## request_no_version
 
-source: `823ceed6ee67d79e`、Rattle: `f3536f265`
+source: `87646a9b87c88e90`、Rattle: `f3536f265`
 
 ```
 error: `parse_line` has goals that its tactic doesn't prove
@@ -1276,7 +1276,7 @@ goal returns, line 112 : ⟦elim result [ Some it ↦ specs.parse_line input.now
 
 ## request_out_of_bounds
 
-source: `e76930aa22037e63`、Rattle: `f3536f265`
+source: `29558c45690c0644`、Rattle: `f3536f265`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
@@ -1285,7 +1285,7 @@ goal in_bounds-bytes, line 92 : 0 < (length args.bytes.now)
 
 ## request_overflow
 
-source: `4bd05b51a023d861`、Rattle: `f3536f265`
+source: `83c5e22ef47eb179`、Rattle: `f3536f265`
 
 ```
 error: `needs.content_length-returns-then-number-gt1000000000000000-goal`: module `Rattle.request_overflow.crate.needs` has no `content_length-returns-then-numb
@@ -1295,7 +1295,7 @@ goal loop-digit-preserved, line 289 : content_length.loop-digit { this-call = th
 
 ## request_query_space
 
-source: `b1c17d0696633d0b`、Rattle: `f3536f265`
+source: `4bb7c94ca9a686c2`、Rattle: `f3536f265`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
@@ -1304,7 +1304,7 @@ goal loop-byte-preserved, line 87 : is_target.loop-byte { this-call = this-call;
 
 ## request_refuses_dash
 
-source: `8a8d8229b21d7ed9`、Rattle: `f3536f265`
+source: `7d90059617bf76fc`、Rattle: `f3536f265`
 
 ```
 error: `is_method` has goals that its tactic doesn't prove
@@ -1313,7 +1313,7 @@ goal returns-else-byte, line 77 : ⟦result ≡ specs.is_method bytes.now⟧ whe
 
 ## request_refuses_weak
 
-source: `607acbb66bea1c0e`、Rattle: `f3536f265`
+source: `ca6d50e3aa9c35d9`、Rattle: `f3536f265`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
@@ -1322,7 +1322,7 @@ goal returns, line 438 : ⟦result ≡ specs.is_this tag.now item.now⟧ where t
 
 ## request_skips_bad_row
 
-source: `6e585756d25cdc88`、Rattle: `f3536f265`
+source: `9f08d9787b7b801f`、Rattle: `f3536f265`
 
 ```
 error: record `needs.read_headers-known-15` has no field `in-Some` (did you mean `in-None`?)
@@ -1333,7 +1333,7 @@ goal rows-smaller-2, line 368 : (read_headers.rows-measure { args = { input = ar
 
 ## request_space_in_name
 
-source: `15c86bddbd5ae755`、Rattle: `f3536f265`
+source: `e109c7e675c6532e`、Rattle: `f3536f265`
 
 ```
 error: `is_name_byte` has goals that its tactic doesn't prove
@@ -1342,7 +1342,7 @@ goal returns, line 131 : ⟦result ≡ specs.is_name_byte byte⟧ where byte = a
 
 ## request_star_among_tags
 
-source: `d7fe901f6141e9e8`、Rattle: `f3536f265`
+source: `0a54edbf548a13ba`、Rattle: `f3536f265`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
@@ -1351,7 +1351,7 @@ goal returns, line 438 : ⟦result ≡ specs.is_this tag.now item.now⟧ where t
 
 ## request_swapped
 
-source: `5cf315095c34d83c`、Rattle: `f3536f265`
+source: `c1f85066a0dabfbe`、Rattle: `f3536f265`
 
 ```
 error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
@@ -1361,7 +1361,7 @@ goal returns-clause-computed, line 396 : ⟦elim result [ Some it ↦ specs.pars
 
 ## request_tag_by_prefix
 
-source: `b26859dfe1d9dd3f`、Rattle: `f3536f265`
+source: `9b6acc0b856242b1`、Rattle: `f3536f265`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
@@ -1370,7 +1370,7 @@ goal returns, line 438 : ⟦result ≡ specs.is_this tag.now item.now⟧ where t
 
 ## request_two_hosts
 
-source: `9955250fbb036521`、Rattle: `f3536f265`
+source: `141ae09d44628eee`、Rattle: `f3536f265`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1379,7 +1379,7 @@ goal returns, line 323 : ⟦result ≡ specs.take_header host length (header.nam
 
 ## request_two_lengths
 
-source: `04877d0398be442a`、Rattle: `f3536f265`
+source: `cd3117c9933b16a1`、Rattle: `f3536f265`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1388,7 +1388,7 @@ goal returns, line 323 : ⟦result ≡ specs.take_header host length (header.nam
 
 ## request_unfinished
 
-source: `efd9a5d51019998b`、Rattle: `f3536f265`
+source: `7a21ff2f8a63d9d4`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.finish.result` (expected) and the other has `none` (found)
@@ -1397,7 +1397,7 @@ error: record `needs.read_headers-known-10` has no field `finish`
 
 ## request_zero_in_value
 
-source: `983b8d1a336a87da`、Rattle: `f3536f265`
+source: `989b36867b5c9582`、Rattle: `f3536f265`
 
 ```
 error: `is_value` has goals that its tactic doesn't prove
@@ -1406,7 +1406,7 @@ goal loop-byte-preserved, line 148 : is_value.loop-byte { this-call = this-call;
 
 ## web_file_accepts_blocking
 
-source: `20aff0670bb3c6bf`、Rattle: `f3536f265`
+source: `7dc1ec3f478ffbb1`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `(main {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} S
@@ -1415,7 +1415,7 @@ error: as printed, the two types differ only where one has `accept_flags` (expec
 
 ## web_file_always_unmodified
 
-source: `8910ed57f12741c6`、Rattle: `f3536f265`
+source: `9135cc41416a41d9`、Rattle: `f3536f265`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -1424,7 +1424,7 @@ goal returns-then-names_tag-clause-right, line 231 : ⟦specs.IsRight request.no
 
 ## web_file_answers_early
 
-source: `440f45cfca966ef5`、Rattle: `f3536f265`
+source: `14669e1e8ddb03e3`、Rattle: `f3536f265`
 
 ```
 error: `receive` has goals that its tactic doesn't prove
@@ -1433,7 +1433,7 @@ goal returns-then-count-eq0, line 187 : (receive-clauses generics.File-ghosts ar
 
 ## web_file_answers_silence
 
-source: `7c54738b42422ccc`、Rattle: `f3536f265`
+source: `66e2d2b672829828`、Rattle: `f3536f265`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -1441,7 +1441,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_file_any_address
 
-source: `71d6c98cbdea05ce`、Rattle: `f3536f265`
+source: `f5023894d43f7577`、Rattle: `f3536f265`
 
 ```
 error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always-as-written {𝓁} record {} before.before.setsockopt_reuseaddr.io now (before.before.a
@@ -1449,7 +1449,7 @@ error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always
 
 ## web_file_claims_keep_alive
 
-source: `33a73313acf559fb`、Rattle: `f3536f265`
+source: `95e283175040cf6d`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `persists known.split_at-request.result.0.now` (expected), at the start, and the other has `true` (f
@@ -1457,7 +1457,7 @@ error: as printed, the two types first differ where one has `persists known.spli
 
 ## web_file_cuts_large_file
 
-source: `08cfc07fe44d6225`、Rattle: `f3536f265`
+source: `74aa3918cd384eda`、Rattle: `f3536f265`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -1465,7 +1465,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_file_drains_without_end
 
-source: `841f88154db76c54`、Rattle: `f3536f265`
+source: `56be223fa85ccee0`、Rattle: `f3536f265`
 
 ```
 error: expected type `known.loop-total.total < leftover`, but this has type `known.loop-total.total < 9437184`
@@ -1473,16 +1473,17 @@ error: expected type `known.loop-total.total < leftover`, but this has type `kno
 
 ## web_file_follows_symlinks
 
-source: `cf27cca3a3c42329`、Rattle: `f3536f265`
+source: `57294de2fa041faa`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
 error: as printed, the two types differ only where one has `657664` (expected), right after `IsOpenWith`, and the other has `526592` (found)
+error: as printed, the two types first differ where one has `657664` (expected), right after `IsOpenWith`, and the other has `526592` (found)
 ```
 
 ## web_file_forgets_late
 
-source: `21c7de911f6432e6`、Rattle: `f3536f265`
+source: `1ea11ad0a5be81ea`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found)
@@ -1490,7 +1491,7 @@ error: computed as far as they go, the two types differ only where one has `fals
 
 ## web_file_forgets_listener
 
-source: `00533a5a8775c620`、Rattle: `f3536f265`
+source: `f589e37f25756edb`、Rattle: `f3536f265`
 
 ```
 error: `needs.main-epoll_ctl_mod-requires-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-requires-goal` that can be nam
@@ -1501,15 +1502,15 @@ goal epoll_ctl_del-always, line 474 : AtEveryEvent (λ now. os-linux-epoll_ctl_d
 
 ## web_file_forgets_size
 
-source: `e9b5e1f72006da42`、Rattle: `f3536f265`
+source: `93d94bf075a5070c`、Rattle: `f3536f265`
 
 ```
-error: expected type `known.size-bytes.result * 0 ≡ ?1 this_target generics known`, but this has type `known.size-bytes.result ≡ (status_in known.metadata-statu
+error: computed as far as they go, the two types differ only where one has `known.size-bytes.result` (expected) and the other has `known.size-bytes.result * 0` 
 ```
 
 ## web_file_head_with_body
 
-source: `dba661b27abe5a76`、Rattle: `f3536f265`
+source: `4f95a7a6519f1454`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two values differ only where one has `way.in-Some-wanted.field-0.1` (found) and the other has `true` (required)
@@ -1517,7 +1518,7 @@ error: computed as far as they go, the two values differ only where one has `way
 
 ## web_file_ignores_clock
 
-source: `18ace34c9a7e4199`、Rattle: `f3536f265`
+source: `bf7e094d621080f4`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
@@ -1526,7 +1527,7 @@ goal returns, line 144 : ⟦specs.Checks limit (specs.instant started) connectio
 
 ## web_file_ignores_tag
 
-source: `c2e0dd5f08d71a2e`、Rattle: `f3536f265`
+source: `624e2d74bb8ca839`、Rattle: `f3536f265`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -1535,7 +1536,7 @@ goal returns-clause-right, line 246 : ⟦specs.IsRight request.now (specs.found_
 
 ## web_file_late_as_bad
 
-source: `48f3fba51064e02e`、Rattle: `f3536f265`
+source: `4689e6746d91d2fe`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two indices differ only where one has `56 ∷ 32 ∷ 82 ∷ 101 ∷ 113 ∷ 117 ∷ 101 ∷ 115 ∷ 116 ∷ 32 ∷ 84 ∷ 105 ∷ 109 ∷ 1…[1523 b
@@ -1543,7 +1544,7 @@ error: computed as far as they go, the two indices differ only where one has `56
 
 ## web_file_lingers_long
 
-source: `bc25ae19d009c8e5`、Rattle: `f3536f265`
+source: `b9cdf1fed26b2036`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `linger_limit` (expected), right after `Checks`, and the other has `200000000000` (found)
@@ -1551,7 +1552,7 @@ error: as printed, the two types first differ where one has `linger_limit` (expe
 
 ## web_file_long_time_limit
 
-source: `5ae1d93ffd1d6b46`、Rattle: `f3536f265`
+source: `7f61cbfef29ca339`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `time_limit` (expected), right after `Checks`, and the other has `100000000000` (found)
@@ -1559,7 +1560,7 @@ error: as printed, the two types first differ where one has `time_limit` (expect
 
 ## web_file_opens_unasked
 
-source: `c868944042698d49`、Rattle: `f3536f265`
+source: `f907d57ad214e34d`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
@@ -1568,7 +1569,7 @@ error: as printed, the two types first differ where one has `way.in-Some-wanted.
 
 ## web_file_reads_after_ready
 
-source: `2f2fa3981784ec97`、Rattle: `f3536f265`
+source: `bba81290a6971594`、Rattle: `f3536f265`
 
 ```
 error: expected type `is_ready (take known.loop-size.size known.loop-size.place) ≡ false`, but this has type `is_ready (take 0 known.loop-size.place) ≡ false`
@@ -1577,12 +1578,11 @@ error: expected type `is_ready (take known.loop-size.size known.loop-size.place)
 
 ## web_file_reads_before_tag
 
-source: `f8bb23f9b0b3a8db`、Rattle: `f3536f265`
+source: `1e78f64595276f8f`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.borrow-read-2.new` (expected) and the other has `known.in-Ok.field-0` (found),
-error: as printed, the two types first differ where one has `known.borrow-read-2.new.session.run` (expected), at the start, and the other has `known.in-Ok.field
-error: as printed, the two types first differ where one has `known.borrow-read-2.new.session.calls` (expected), at the start, and the other has `known.in-Ok.fie
+error: as printed, the two types first differ where one has `known.in-Ok.field-0` (expected), right after `Made`, and the other has `known.borrow-read-2.new` (f
 error: record `needs.fetch-known-11` has no field `loop-count`
 error: expected type `length_in {𝓁} ℕ known.borrow-read.new ≡ ?0 this_target generics known`, but this has type `length known.args.contents.old ≡ largest`
 error: as printed, the two types first differ where one has `known.read.result` (expected), at the start, and the other has `known.read-2.result` (found)
@@ -1592,7 +1592,7 @@ goal read-2-requires, line 237 : ⟦not_empty : 0 < length buffer.old; allowed :
 
 ## web_file_reads_when_late
 
-source: `4a6eb1a10deedbac`、Rattle: `f3536f265`
+source: `f3b129c5d751e5a1`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found)
@@ -1601,7 +1601,7 @@ error: computed as far as they go, the two types differ only where one has `true
 
 ## web_file_restarts_clock
 
-source: `39a5945078fae15b`、Rattle: `f3536f265`
+source: `b4fe04c16e35adf4`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
@@ -1610,7 +1610,7 @@ goal returns, line 144 : ⟦specs.Checks limit (specs.instant started) connectio
 
 ## web_file_retries_failed_read
 
-source: `af232a387443122d`、Rattle: `f3536f265`
+source: `51ddfdb365536486`、Rattle: `f3536f265`
 
 ```
 error: `is_nothing_yet` has goals that its tactic doesn't prove
@@ -1619,15 +1619,15 @@ goal returns, line 133 : ⟦result ≡ true → error.now ≡ 11⟧ where error 
 
 ## web_file_rounds_time
 
-source: `62c72214eae85b6b`、Rattle: `f3536f265`
+source: `495fb4f3453f4bd7`、Rattle: `f3536f265`
 
 ```
-error: expected type `known.cast_unsigned-2.result / 1000 * 1000 ≡ ?1 this_target generics known`
+error: computed as far as they go, the two types differ only where one has `known.cast_unsigned-2.result` (expected) and the other has `known.cast_unsigned-2.re
 ```
 
 ## web_file_says_close_then_stays
 
-source: `eabc1bfa1570d530`、Rattle: `f3536f265`
+source: `5f90cc7f6f99307e`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `false` (expected), right after `respond`, and the other has `known.after-if-not-late.stays` (found)
@@ -1635,7 +1635,7 @@ error: as printed, the two types first differ where one has `false` (expected), 
 
 ## web_file_sends_from_start
 
-source: `805d3857adf388ac`、Rattle: `f3536f265`
+source: `df3d5e6c3d669baf`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1645,7 +1645,7 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_sends_when_late
 
-source: `c59e00c56540a06b`、Rattle: `f3536f265`
+source: `11b130ce82a7db41`、Rattle: `f3536f265`
 
 ```
 error: expected type `beq known.in-Some.field-0 false ≡ true`, but this has type `Equal {𝓁} Bool (beq known.in-Some.field-0 true) true`
@@ -1654,7 +1654,7 @@ error: record `needs.linger-known-17` has no field `if-is_late-eq` (did you mean
 
 ## web_file_shuts_after_cut
 
-source: `de0828cd465019ae`、Rattle: `f3536f265`
+source: `0ed6b3dba72422b6`、Rattle: `f3536f265`
 
 ```
 error: `converse` has goals that its tactic doesn't prove
@@ -1664,7 +1664,7 @@ goal linger-requires-clause-said, line 374 : ⟦specs.HasSaid false connection.o
 
 ## web_file_shuts_both
 
-source: `fcc5076ccf8e5c3d`、Rattle: `f3536f265`
+source: `70dd36451bbfb036`、Rattle: `f3536f265`
 
 ```
 error: expected type `net-logged-impl-Connection-shutdown-requires-as-written generics.File-ghosts record {} known.this-call record {old = known.args.connection
@@ -1673,7 +1673,7 @@ error: computed as far as they go, the two types differ only where one has `1` (
 
 ## web_file_stays_after_304
 
-source: `c8f98afde6b3ad25`、Rattle: `f3536f265`
+source: `b0786183da420289`、Rattle: `f3536f265`
 
 ```
 error: `answer_file` has goals that its tactic doesn't prove
@@ -1682,7 +1682,7 @@ goal returns, line 274 : ⟦result.now ≡ specs.file_answer stays request.now n
 
 ## web_file_stays_after_close
 
-source: `ea82c1b087426494`、Rattle: `f3536f265`
+source: `841a946566db4d7b`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types first differ where one has `true` (expected), right after `Saying`, and the other has `false` (found)
@@ -1690,7 +1690,7 @@ error: as printed, the two types first differ where one has `true` (expected), r
 
 ## web_file_stays_after_cut
 
-source: `0033bf108b6c8a4d`、Rattle: `f3536f265`
+source: `f353630b549abaa7`、Rattle: `f3536f265`
 
 ```
 error: `send` has goals that its tactic doesn't prove
@@ -1699,24 +1699,24 @@ goal returns-else-is_late, line 291 : (send-clauses generics.File-ghosts args.co
 
 ## web_file_tags_directory
 
-source: `32999587e937883e`、Rattle: `f3536f265`
+source: `aac1f6a3bc401e27`、Rattle: `f3536f265`
 
 ```
 error: as printed, the two types differ only where one has `false` (expected), right after `is_file (status_in known.metadata-status.ensures.value.0) ≡`, and th
-error: as printed, the two types differ only where one has `true` (expected), right after `is_file (status_in known.metadata-status.ensures.value.0) ≡`, and the
+error: expected type `is_file known.in-Ok-metadata.field-0 ≡ true`, but this has type `is_file known.in-Ok-metadata.field-0 ≡ false`
 ```
 
 ## web_file_tags_too_large
 
-source: `86af784933f62b11`、Rattle: `f3536f265`
+source: `1a95bcc2055d5825`、Rattle: `f3536f265`
 
 ```
-error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
+error: expected type `?1 this_target generics known < largest`, but this has type `known.size-bytes.result ≤ 65536` — here `?1` is the implicit argument {size} 
 ```
 
 ## web_file_trusts_broken_clock
 
-source: `c1a6bac4f8603dea`、Rattle: `f3536f265`
+source: `87f665fa841978c8`、Rattle: `f3536f265`
 
 ```
 error: `is_late` has goals that its tactic doesn't prove
@@ -1725,7 +1725,7 @@ goal returns, line 144 : ⟦specs.Checks limit (specs.instant started) connectio
 
 ## web_file_trusts_failed_read
 
-source: `85ca8e3121e189d6`、Rattle: `f3536f265`
+source: `f3ddd3f15b23fcf9`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `(read known.args.tag.new (take known.loop-count.count known.args.contents.new))` (ex
@@ -1733,7 +1733,7 @@ error: computed as far as they go, the two types differ only where one has `(rea
 
 ## web_file_unread_as_read
 
-source: `7b81433e3cfefa05`、Rattle: `f3536f265`
+source: `2cf48afcf911e263`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `read known.args.tag.new []` (expected) and the other has `unread known.args.tag.new`
@@ -1743,11 +1743,12 @@ goal returns-then-names_tag-clause-right, line 231 : ⟦specs.IsRight request.no
 
 ## web_file_writable
 
-source: `99ab9ab661b21684`、Rattle: `f3536f265`
+source: `42e2b6f5d00d5f74`、Rattle: `f3536f265`
 
 ```
 error: computed as far as they go, the two types differ only where one has `657666` (expected) and the other has `657664` (found)
 error: as printed, the two types differ only where one has `657664` (expected), right after `IsOpenWith`, and the other has `657666` (found)
+error: as printed, the two types first differ where one has `657664` (expected), right after `IsOpenWith`, and the other has `657666` (found)
 ```
 
 ## wrong_length

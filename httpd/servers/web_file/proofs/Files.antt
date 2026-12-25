@@ -1,15 +1,17 @@
 -- file を開いた結果と、session の履歴の読み方。
-from Prim.Native.Nat use ℕ
-from Rattle.files.specs use path_of, tag_of, text
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Numbers.Int use unsigned
+from Rattle.files.specs use largest, path_of, tag_of, text
 from Rattle.web_file.specs.Rules use CanSend, Fetched, Found, Loading, OpensFile, described, tag_for
 from Rattle.web_file.specs.Steps use FetchedFromNowOn, HasBegun
 from RattleDenotation.Platform use Exchange
-from Rattle.std.specs.System.Fs.Clauses use OpenFile, after, file_for
-from Rattle.std.specs.System.Fs.Status use IsStatus, Status, answer, status_in
+from Rattle.std.specs.System.Fs.Clauses use IsClose, IsOpenWith, Made, OpenFile, after, file_for
+from Rattle.std.specs.System.Fs.Status use IsStatus, Status, answer, is_file, status_in
 from RattleDescriptions.Io.Sessions use a_start
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleIntegers.Integer use negsuc, pos, ℤ
+from std.Bool use true
 from std.Option use Option, none, some
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
@@ -67,14 +69,54 @@ was_no_status call {error} is = by_result call.result refl
     by_result (pos code) same = absurd (cc only ((λ i. answer (record call { result = sym same i })) ∙ is))
     by_result (negsuc n) same = (n, same)
 
-pub same_tag : {tag : List ℕ} {size seconds nanoseconds size' seconds' nanoseconds' : ℕ} → tag ≡ tag_of size seconds nanoseconds
-    → size ≡ size' → seconds ≡ seconds' → nanoseconds ≡ nanoseconds' → tag ≡ tag_of size' seconds' nanoseconds'
-same_tag is a b c = is ∙ λ i. tag_of (a i) (b i) (c i)
+-- コードが組み立てた path
+pub path_built : {path whole middle front name : List ℕ} → path ≡ whole → whole ≡ middle ++ [ 0 ] → middle ≡ front ++ name
+    → front ≡ text "public/" → path ≡ path_of name
+path_built {name = name} cut ends is_middle is_front = cut ∙ ends ∙ built name _ _ is_middle is_front
 
--- 印を作ったところ。まだ何も読んでいない
-pub begin_loading : (name : List ℕ) (opening status : Exchange) (descriptor code : ℕ) {calls : List Exchange} {own : ℕ} {tag : List ℕ}
-    → OpensFile name opening → opening.result ≡ pos descriptor → IsStatus descriptor status → status.result ≡ pos code → CanSend (status_in status)
-    → [ a_start, opening, status ] ≡ calls → descriptor ≡ own → tag_for (status_in status) ≡ tag
-    → Loading name calls own tag []
-begin_loading name opening status descriptor code opens answered asks succeeded sendable calls_are same tag_is =
-    transport (λ i. Loading name (calls_are i) (same i) (tag_is i) []) (described opening status descriptor code opens answered asks succeeded sendable)
+-- `call` で `name` を開いたところ
+pub record JustOpened (session : Session) (name : List ℕ) (call : Exchange) (file : OpenFile) : Type 0 where
+  pub opens : OpensFile name call
+  pub answers : call.result ≡ pos file.descriptor
+  pub calls : file.session.calls ≡ [ a_start, call ]
+  pub run : file.session.run ≡ session.run
+
+pub was_opened : {session : Session} {name path : List ℕ} {call : Exchange} {file : OpenFile} → HasBegun session
+    → path ≡ path_of name → IsOpenWith 0xa0900 0 path call → file_for (after session call) call.result ≡ some file
+    → JustOpened session name call file
+was_opened {session} {call = call} {file = file} begun path is_open found =
+    let (calls_are, answer_is, run_is) = just_opened session call file begun found in
+    record { opens = subst (λ it. IsOpenWith 0xa0900 0 it call) path is_open; answers = answer_is; calls = calls_are; run = run_is }
+
+mod _ {session : Session} {name : List ℕ} {call status : Exchange} {file new : OpenFile}
+    (start : JustOpened session name call file) (made : Made file status new) where
+  same_file : file.descriptor ≡ new.descriptor
+  same_file = ap (λ (it : OpenFile). it.descriptor) made.is
+
+  pub run_kept : new.session.run ≡ session.run
+  run_kept = ap (λ (it : OpenFile). it.session.run) (sym made.is) ∙ start.run
+
+  calls_now : new.session.calls ≡ [ a_start, call, status ]
+  calls_now = ap (λ (it : OpenFile). it.session.calls) (sym made.is) ∙ ap (◌++ [ status ]) start.calls
+
+  -- fstat のあと、中身を読まずに閉じた
+  pub closed_early : {found : Found} (close : Exchange) → IsClose new.descriptor close → HasMade (after new.session close)
+      → (IsClose file.descriptor close → Fetched name [ a_start, call, status, close ] found)
+      → FetchedFromNowOn session.run name found
+  closed_early {found} close is_close over fetched =
+      fetched_from_now_on session.run (after new.session close) name found [ a_start, call, status, close ]
+        run_kept over (ap (◌++ [ close ]) calls_now) (fetched (subst (λ d. IsClose d close) (sym same_file) is_close))
+
+  -- fstat の答えから印を作った。まだ何も読んでいない
+  pub tagged : {it : Status} {size seconds nanoseconds : ℕ} {tag : List ℕ} → IsStatus file.descriptor status → answer status ≡ Ok it
+      → is_file it ≡ true → size < largest
+      → size ≡ it.size → seconds ≡ unsigned 64 it.modified.seconds → nanoseconds ≡ unsigned 64 it.modified.nanoseconds
+      → tag ≡ tag_of size seconds nanoseconds
+      → Loading name new.session.calls new.descriptor tag []
+  tagged {it} {tag = tag} asks answered plain few size_is seconds_is nanoseconds_is tag_is =
+      let (code, succeeded, inside) = was_status status answered in
+      let sendable : CanSend (status_in status) = subst CanSend (sym inside) (plain, omega only (few, size_is)) in
+      let same_tag : tag_for (status_in status) ≡ tag =
+        ap tag_for inside ∙ (λ i. tag_of (sym size_is i) (sym seconds_is i) (sym nanoseconds_is i)) ∙ sym tag_is in
+      transport (λ i. Loading name (sym calls_now i) (same_file i) (same_tag i) [])
+        (described call status file.descriptor code start.opens start.answers asks succeeded sendable)

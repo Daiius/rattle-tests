@@ -56,7 +56,7 @@ public = os.path.dirname(sys.argv[1]); os.mkdir(public + "/folder"); os.mkfifo(p
 check("directory と FIFO は 404、大きすぎる file は 500。* を付けても 304 にしない", all(
     condition(it, "/" + name).startswith(b"HTTP/1.1 " + code) for name, code in (("folder", b"404"), ("pipe", b"404"), ("huge", b"500")) for it in ("*", '"x"')))
 check("ない file は、* でも 404", condition("*", "/nothing").startswith(b"HTTP/1.1 404"))
-s = connect(); s.sendall(f"GET /small HTTP/1.1\r\nHost: a\r\nIf-None-Match: {tag}\r\n\r\n".encode()); time.sleep(0.2); first = s.recv(65536)
+s = connect(); s.sendall(f"GET /small HTTP/1.1\r\nHost: a\r\nIf-None-Match: {tag}\r\n\r\n".encode()); first = s.recv(65536)
 s.sendall(request("/small")); check("304 のあとも、同じ接続で続けられる", same(first) and whole(rest(s)))
 os.utime(small, ns=(it.st_atime_ns, it.st_mtime_ns + 1)); got = condition(tag)
 check("更新時刻が 1 ナノ秒でも違えば、新しい印で 200", whole(got) and tag_in(got) != tag)

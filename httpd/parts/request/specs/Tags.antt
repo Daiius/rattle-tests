@@ -11,7 +11,7 @@ from Rattle.request.specs.Text use text
 from native.Bool use eqb
 from native.List use drop
 from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
 -- 1 つの項目が今の印を指しているか。`W/` は「弱い印」の意味で、ここでは外して比べる
