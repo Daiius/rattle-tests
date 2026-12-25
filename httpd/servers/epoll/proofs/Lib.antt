@@ -17,12 +17,14 @@ use Rattle.epoll.crate.needs as needs
 from Rattle.epoll.crate.proofs.News use all_sorted, found_reports, last_or_not, one_more, raised, sorted_as
 from Rattle.epoll.crate.proofs.Slots use Started, closed_slot, drove, ends, gives_up, giving_up, handled, open_slot, registering, rests, still_closing, talks_on
 from Rattle.epoll.crate.proofs.Table use
-    AllClosed, all_same, InRound, Standing, asked, asleep, at_rest, fails_once, finishes, found_new, in_turn, in_welcome, last_rounds, passes, renamed, shutting, starts,
+    AllClosed, all_same, finds_none, finds_some, goes_on_none, goes_on_some, in_look, InRound, Standing, asked, asleep, at_rest, fails_once, finishes, found_new, in_turn, in_welcome, last_rounds, passes, renamed, shutting, starts,
     still_shut, takes_turn, wakes_up, welcomes_none, welcomes_one, went_round
 from Rattle.epoll.specs use
-    Bound, Closes, Exits, Failed, IsEmpty, IsSorted, Keeps, Listening, Listens, Matches, Opens, OpensEpoll, Preparing, Reports, Resting, Serving, Shuts, Sorts, Subscribed, Succeeded, Taken,
+    Bound, Checks, Closes, Exits, Failed, IsEmpty, IsSorted, Keeps, Listening, Listens, Looked, Matches, Opens, OpensEpoll, Preparing, Reports, Resting, Serving, Shuts, Sorts, Subscribed, Succeeded, Taken,
     Taking, Turned, Unable, Underway, Visit, Welcomed, accepting, asks, binds, blocks, creates, empty, keeps, listens, opens, registers, reuses, shut, slots, stop_mark, stop_signals, subscribing, Subscribing, visiting, watches
+from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.epoll.types use Slot
+from RattleSpecs.SystemCalls use next_entry, no_entries
 from Rattle.std.specs.Lemmas.Claims use only_own
 from Rattle.std.specs.System.Io use Exchange
 from Rattle.std.specs.System.Linux use Appends, request
@@ -32,7 +34,7 @@ from RattleIntegers.Integer use positive_part, pos, ℤ, ◌≤ℤ◌
 from RattleLanguage.Target use address_space
 from RattleLinuxSignatures.Signatures use named
 from RattleStatements.Proofs.OwnCalls use own_steps
-from native.List use get_elem?, replicate, set
+from native.List use get_elem?, length, replicate, set
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -488,6 +490,11 @@ welcome-returns known =
             ([], gives_up accept.call add.call accept.is_call.0 is_client add.is_call.0 close.call (λ ok. way.if-epoll_ctl_add-eq0.is (added.0 ∙ ok)) close.is_call.0, still_closed)) }
     ]
 
+-- ---- 並んでいる接続があるかを調べる
+
+pub is_queued-poll-requires {𝓁} : needs.is_queued-poll-requires-goal {𝓁}
+is_queued-poll-requires _ = record { plain = record { buffer_1_not_empty = omega; buffer_1 = refl; buffer_1_form = next_entry no_entries }; io = tt }
+
 -- ---- 全体
 
 pub main-returns-else-listen {𝓁} : needs.main-returns-else-listen-goal {𝓁}
@@ -551,6 +558,37 @@ main-shutdown-always known =
             (all_sorted {call = wait.call} gave sorted) known.if-not-stopping.is
             (found_reports {call = wait.call} gave no_mark (sorted.1 known.if-called.is)) in
     own_steps λ _ it. subst Serving (ap (◌++ [ it.call ]) wait.is_next ∙ it.is_next) (at_rest (shutting it.call at it.is_call.0))
+
+pub main-is_queued-then-trying-always {𝓁} : needs.main-is_queued-then-trying-always-goal {𝓁}
+main-is_queued-then-trying-always known = own_steps λ now it. in_look {end = now} known.if-trying-3.is known.loop-number.invariant now it
+
+pub main-loop-stopping-preserved {𝓁} : needs.main-loop-stopping-preserved-goal {𝓁}
+main-loop-stopping-preserved known =
+    let went_all = known.loop-number-test.is in
+    let round = known.loop-number.invariant in
+    let end = known.if-trying-3 in
+    let stands : (pending again : Bool) (calls : List Exchange) → end.pending ≡ pending → end.again ≡ again → end.io ≡ calls
+            → Standing known.in-Some.field-0 known.in-Some-watch.field-0 known.after-if-called.stopping known.loop-number.slots pending again calls
+            → Standing known.in-Some.field-0 known.in-Some-watch.field-0 known.after-if-called.stopping known.loop-number.slots end.pending end.again end.io =
+          λ _ _ _ ps agains calls_are. transport (λ i. Standing known.in-Some.field-0 known.in-Some-watch.field-0 known.after-if-called.stopping known.loop-number.slots (sym ps i) (sym agains i) (sym calls_are i)) in
+    elim end.branch [
+      | inl way ↦
+          let looked = way.is_queued-then-trying.ensures.io in
+          elim way.if-is_queued.branch [
+            | inl arm ↦
+                let calmer : arm.after-if-again-then-is_queued.value ≡ false → known.loop-number.again ≡ false = λ calm. elim arm.after-if-again-then-is_queued.branch [
+                      | inl other ↦ absurd (cc only (calm, other.value-is))
+                      | inr other ↦ other.if-again-then-is_queued.is
+                    ] in
+                stands known.loop-number.pending arm.after-if-again-then-is_queued.value way.is_queued-then-trying.io (way.pending-is ∙ arm.pending-is) (way.again-is ∙ arm.again-is) way.io-is
+                  (finds_some way.if-trying-3.is round went_all calmer (subst (λ found. After (Looked _ found) known.loop-number.io way.is_queued-then-trying.io) arm.if-is_queued.is looked))
+            | inr arm ↦
+                stands false false way.is_queued-then-trying.io (way.pending-is ∙ arm.pending-is) (way.again-is ∙ arm.again-is) way.io-is
+                  (finds_none way.if-trying-3.is round went_all (subst (λ found. After (Looked _ found) known.loop-number.io way.is_queued-then-trying.io) arm.if-is_queued.is looked))
+          ]
+      | inr way ↦ stands known.loop-number.pending known.loop-number.again known.loop-number.io way.pending-is way.again-is way.io-is
+          (went_round went_all way.if-trying-3.is round)
+    ]
 
 pub main-loop-number-init {𝓁} : needs.main-loop-number-init-goal {𝓁}
 main-loop-number-init known =
@@ -628,6 +666,32 @@ main-welcome-always known =
     let round = takes_turn few known.element-slots.is known.element-news-ready.is (when_stopping, when_crowded) known.loop-number.invariant known.turn.ensures.io in
     own_steps λ now it. in_welcome {after = known.borrow-turn.new} {end = now} few known.element-slots-2.is known.if-trying-2.is known.if-not-is_open.is round now it
 
+pub main-is_queued-always {𝓁} : needs.main-is_queued-always-goal {𝓁}
+main-is_queued-always known =
+    let few = known.loop-number-test.is in
+    let when_stopping : (known.after-if-called.stopping ≡ true → known.after-if-stopping-2.value ≡ true) = λ surely. elim known.after-if-stopping-2.branch [
+          | inl way ↦ way.value-is
+          | inr way ↦ absurd (cc only (way.if-stopping-2.is, surely))
+        ] in
+    let when_crowded : (known.loop-stopping.pending ≡ true → known.loop-number.trying ≡ true → known.after-if-stopping-2.value ≡ true) =
+            λ late trying. elim known.after-if-stopping-2.branch [
+              | inl way ↦ way.value-is
+              | inr way ↦ elim way.not-then-crowded.branch [
+                  | inl calm ↦ absurd (cc only (calm.if-crowded.is, late))
+                  | inr done ↦ absurd (cc only (done.if-trying.is, trying))
+                ]
+            ] in
+    let round = takes_turn few known.element-slots.is known.element-news-ready.is (when_stopping, when_crowded) known.loop-number.invariant known.turn.ensures.io in
+    let calmer : known.after-if-again.value ≡ false → (known.loop-number.again ≡ false) × (known.borrow-welcome.new.is_open ≡ true) =
+          λ calm. elim known.after-if-again.branch [
+              | inl other ↦ absurd (cc only (calm, other.value-is))
+              | inr other ↦ (other.if-again-in-One.is, sym (ap (λ (it : Slot). it.is_open)
+                  (found_new (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number known.borrow-welcome.new other.element-slots-3.value other.element-slots-3.is)) ∙ other.if-not-is_open-else-again.is)
+            ] in
+    let accepted = welcomes_one few known.element-slots-2.is known.if-trying-2.is known.if-not-is_open.is round calmer
+            (subst (λ arrival. After (Welcomed known.in-Some.field-0 known.in-Some-watch.field-0 known.loop-number.number arrival known.borrow-welcome.new) known.turn.io known.welcome.io) known.in-One.is known.welcome.ensures.io) in
+    own_steps λ now it. in_look {end = now} known.if-trying-2.is accepted now it
+
 pub main-loop-number-preserved {𝓁} : needs.main-loop-number-preserved-goal {𝓁}
 main-loop-number-preserved known =
     let few = known.loop-number-test.is in
@@ -655,21 +719,38 @@ main-loop-number-preserved known =
                 let io = way.welcome.ensures.io in
                 elim way.match-welcome.branch [
                   | inl arm ↦
-                      let calmer : way.match-welcome.again ≡ false → (known.loop-number.again ≡ false) × (way.borrow-welcome.new.is_open ≡ true) =
+                      let calmer : arm.after-if-again.value ≡ false → (known.loop-number.again ≡ false) × (way.borrow-welcome.new.is_open ≡ true) =
                             λ calm. elim arm.after-if-again.branch [
-                              | inl other ↦ absurd (cc only (calm, arm.again-is, other.value-is))
-                              | inr other ↦ (other.if-again-in-One.is, sym (ap (λ (it : Slot). it.is_open)
-                                  (found_new (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number way.borrow-welcome.new other.element-slots-3.value other.element-slots-3.is)) ∙ other.if-not-is_open-else-again.is)
-                            ] in
-                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) way.again-is way.slots-is way.io-is
-                        (welcomes_one few is tried closed round calmer
-                          (subst (λ arrival. After (Welcomed _ _ _ arrival way.borrow-welcome.new) known.turn.io way.welcome.io) arm.in-One.is io))
+              | inl other ↦ absurd (cc only (calm, other.value-is))
+              | inr other ↦ (other.if-again-in-One.is, sym (ap (λ (it : Slot). it.is_open)
+                  (found_new (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number way.borrow-welcome.new other.element-slots-3.value other.element-slots-3.is)) ∙ other.if-not-is_open-else-again.is)
+            ] in
+                      let accepted = welcomes_one few is tried closed round calmer
+                              (subst (λ arrival. After (Welcomed _ _ _ arrival way.borrow-welcome.new) known.turn.io way.welcome.io) arm.in-One.is io) in
+                      let then = arm.after-if-crowded in
+                      let onto : (now_pending now_trying now_again : Bool) (calls : List Exchange) → then.pending ≡ now_pending → then.trying ≡ now_trying → then.again ≡ now_again → then.io ≡ calls
+                              → InRound known.in-Some.field-0 known.in-Some-watch.field-0 (suc known.loop-number.number) (suc known.loop-number.number) known.read_news-news.result.ready
+                                  known.loop-stopping.pending known.after-if-called.stopping now_pending now_trying now_again
+                                  (set (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number way.borrow-welcome.new) calls
+                              → InRound known.in-Some.field-0 known.in-Some-watch.field-0 (suc known.loop-number.number) (suc known.loop-number.number) known.read_news-news.result.ready
+                                  known.loop-stopping.pending known.after-if-called.stopping known.after-if-trying.pending known.after-if-trying.trying known.after-if-trying.again known.after-if-trying.slots known.after-if-trying.io =
+                            λ _ _ _ _ ps ts agains calls_are. renamed refl (way.pending-is ∙ arm.pending-is ∙ ps) (way.trying-is ∙ arm.trying-is ∙ ts)
+                              (way.again-is ∙ arm.again-is ∙ agains) way.slots-is (way.io-is ∙ arm.io-is ∙ calls_are) in
+                      elim then.branch [
+                        | inl last ↦ onto false false false last.is_queued.io last.pending-is last.trying-is last.again-is last.io-is
+                            (goes_on_none tried accepted (subst (λ found. After (Looked _ found) way.welcome.io last.is_queued.io) last.if-not-is_queued.is last.is_queued.ensures.io))
+                        | inr more ↦ elim more.not-then-crowded-in-One.branch [
+                            | inl calm ↦ onto known.loop-number.pending known.loop-number.trying arm.after-if-again.value way.welcome.io more.pending-is more.trying-is more.again-is (more.io-is ∙ calm.io-is) accepted
+                            | inr there ↦ onto known.loop-number.pending known.loop-number.trying arm.after-if-again.value there.is_queued.io more.pending-is more.trying-is more.again-is (more.io-is ∙ there.io-is)
+                                (goes_on_some tried accepted (subst (λ found. After (Looked _ found) way.welcome.io there.is_queued.io) there.if-not-is_queued.is there.is_queued.ensures.io))
+                          ]
+                      ]
                   | inr (inl arm) ↦
-                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) (way.again-is ∙ arm.again-is) way.slots-is way.io-is
+                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) (way.again-is ∙ arm.again-is) way.slots-is (way.io-is ∙ arm.io-is)
                         (welcomes_none few is tried closed round
                           (subst (λ arrival. After (Welcomed _ _ _ arrival way.borrow-welcome.new) known.turn.io way.welcome.io) arm.in-NoMore.is io))
                   | inr (inr arm) ↦
-                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) (way.again-is ∙ arm.again-is) way.slots-is way.io-is
+                      renamed refl (way.pending-is ∙ arm.pending-is) (way.trying-is ∙ arm.trying-is) (way.again-is ∙ arm.again-is) way.slots-is (way.io-is ∙ arm.io-is)
                         (fails_once few is tried closed round
                           (subst (λ arrival. After (Welcomed _ _ _ arrival way.borrow-welcome.new) known.turn.io way.welcome.io) arm.in-Refused.is io))
                 ]

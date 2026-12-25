@@ -8,13 +8,13 @@ pub mod Server
 pub mod Steps
 
 pub from Rattle.epoll.specs.Calls use
-    Accepts, Binds, Closes, Failed, Listens, Opens, OpensEpoll, OpensSignals, Reports, Reuses, Shuts, Succeeded, Waits, WatchesClient, WatchesListener, WatchesSignals,
+    Accepts, Binds, Checks, Closes, Failed, Listens, Opens, OpensEpoll, OpensSignals, Reports, Reuses, Shuts, Succeeded, Waits, WatchesClient, WatchesListener, WatchesSignals,
     address, slots, stop_mark, stop_signals
 pub from Rattle.epoll.specs.Server use
     Admits, Belongs, Between, Bound, Continues, Door, Exits, Handles, HasSubscribed, Hears, IsDone, IsDraining, Listening, MayClose, MaySleep, NotIdle, Prepared, Preparing,
     Resting, Serving, Subscribing, Turned, Unable, Underway, Visit, Wakes, Watching, Yields,
-    accepting, asks, binds, blocks, called, closes, closing, creates, due, empty, is_called, is_due, is_pressing, is_shut, keeps, listens, no_connection, not_accepted, opens, overdue, quiet, ready, refused, registers, reuses, shut, shuts, subscribing, takes_new, turn,
+    accepting, asks, binds, blocks, called, closes, closing, creates, due, empty, is_called, is_due, is_pressing, is_shut, is_unsure, keeps, listens, no_connection, none_queued, not_accepted, opens, overdue, queued, quiet, ready, refused, registers, reuses, shut, shuts, some_queued, still_queued, subscribing, takes_new, turn,
     visiting, waited, waiting, watches
-pub from Rattle.epoll.specs.Steps use AllMatch, Found, GivesWay, IsEmpty, IsSorted, Keeps, Matches, Opened, Sorts, Subscribed, Taken, Taking, Watched, Welcomed
+pub from Rattle.epoll.specs.Steps use AllMatch, Found, GivesWay, IsEmpty, IsSorted, Keeps, Looked, Looking, Matches, Opened, Sorts, Subscribed, Taken, Taking, Watched, Welcomed
 pub from Rattle.connection.specs use After, Sane
 pub from Rattle.std.specs.System.Io use Own, all_calls

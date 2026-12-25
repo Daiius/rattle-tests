@@ -74,11 +74,14 @@ check("1 リクエストあたりの時間", True, f"つなぎ直すと {whole(2
 del s; time.sleep(0.2); check("fd の数は元のまま", fds() == before, f"{before} → {fds()}")
 
 # 32 本が、次のリクエストを待って遊んでいる。そこへ新しい client が来る。
-# 最後の slot が埋まると、並んでいる接続がまだあるかを確かめられないので、1 本は先に手放すことがある
+# 最後の slot が埋まったとき、epoll 版は、並んでいる接続がまだあるかを調べる。web_file 版は調べず、1 本を先に手放すことがある
+least = 32 if os.environ["PORT"] == "18082" else 31
 idle = [connect() for _ in range(32)]
 for s in idle: ask(s); answer(s)
-time.sleep(1.2); full = fds(); start = time.time(); new = connect(); ask(new, more="Connection: close\r\n"); got = answer(new); waited = time.time() - start
-check("遊んでいる 32 本があっても、新しい client に答える", full - before in (31, 32) and got[0] == "200 OK" and waited < 1.2, f"{waited:.2f} 秒")
+time.sleep(1.2); full = fds()
+check("32 本で埋まっても、誰も待っていなければ閉じない" if least == 32 else "32 本で埋まったとき、手放すのは 1 本まで", least <= full - before <= 32, f"残り {full - before} 本")
+start = time.time(); new = connect(); ask(new, more="Connection: close\r\n"); got = answer(new); waited = time.time() - start
+check("遊んでいる 32 本があっても、新しい client に答える", got[0] == "200 OK" and waited < 1.2, f"{waited:.2f} 秒")
 time.sleep(0.1); kept = fds() - before; check("閉じたのは 1 本だけ", kept == 31, f"残り {kept} 本")
 for s in idle: s.close()
 new.close(); time.sleep(0.2)

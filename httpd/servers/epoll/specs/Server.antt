@@ -9,7 +9,7 @@
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.connection.specs use Blocked, Conversation, Ended, IsIdle, IsWaiting, WaitsOn
 from Rattle.epoll.specs.Calls use
-    Accepts, Binds, Closes, Failed, Listens, Opens, OpensEpoll, OpensSignals, Reports, Reuses, Shuts, Succeeded, Waits, WatchesClient, WatchesListener,
+    Accepts, Binds, Checks, Closes, Failed, Listens, Opens, OpensEpoll, OpensSignals, Reports, Reuses, Shuts, Succeeded, Waits, WatchesClient, WatchesListener,
     WatchesSignals, slots, stop_mark, stop_signals
 from Rattle.std.specs.System.Io use Exchange
 from Rattle.std.specs.System.Signals use Fails, IsSubscribing, Subscribes
@@ -132,15 +132,17 @@ pub data Turned (listener epoll number : ℕ) : (whole left : List Exchange) →
 -- ---- サーバー全体
 
 -- 待ち受けの状態。
---   quiet    並んでいる接続はない（accept が EAGAIN だった）。次に来たら、epoll が知らせる
+--   quiet    並んでいる接続はない（accept が EAGAIN だったか、poll で見つからなかった）。次に来たら、epoll が知らせる
 --   due      並んでいるかもしれない。accept してみる番である
---   overdue  前の周で accept しきれなかった。遊んでいる接続があれば、閉じて slot を譲る
+--   queued   poll で調べて、並んでいないとは言われなかった。眠ってよいが、次に起きたら overdue になる
+--   overdue  前の周で accept しきれなかった。遊んでいる接続があれば、閉じて slot を譲る。並んでいる接続がなくなるまで、これが続く
 --   refused  並んでいるかもしれないが、accept が EAGAIN 以外で失敗した（file descriptor が足りないなど）
 --   called   終わるように頼む signal の知らせを受け取った。次にすることは、待ち受けをやめることだけ
 --   shut     待ち受けをやめた。もう受け付けず、開いている接続だけを進める
 pub data Door : Type 0 where
   quiet : Door
   due : Door
+  queued : Door
   overdue : Door
   refused : Door
   called : Door
@@ -148,8 +150,14 @@ pub data Door : Type 0 where
 
 abbrev pub is_due : Door → Bool
 is_due due = true
+is_due queued = true
 is_due overdue = true
 is_due _ = false
+
+-- まだ並んでいるのかどうかを、確かめていないか。**このまま眠ってはいけない。** accept が EAGAIN になるまで受け付けるか、poll で調べる
+abbrev pub is_unsure : Door → Bool
+is_unsure due = true
+is_unsure _ = false
 
 -- 遊んでいる接続を閉じるべきか
 abbrev pub is_pressing : Door → Bool
@@ -231,6 +239,7 @@ pub data Between (listener epoll : ℕ)
       → ((number : ℕ) → number < slots → get_or owed number false ≡ true → ⊥)
       → (time ≡ 0) ⊎ MaySleep door records
       → is_called door ≡ false
+      → is_unsure door ≡ false
       → (is_shut door ≡ true → IsDraining listener epoll records)
       → Waits epoll time call
       → Hears call heard
@@ -242,6 +251,17 @@ pub data Between (listener epoll : ℕ)
   not_accepted : (records : List (List Exchange)) (owed : List Bool) (door : Door) (before : List Exchange) (call : Exchange)
       → Between listener epoll records owed door before → takes_new door ≡ true → Accepts listener call → Failed call
       → Between listener epoll records owed refused (before ++ [ call ])
+  -- 並んでいる接続があるかを調べる
+  none_queued : (records : List (List Exchange)) (owed : List Bool) (door : Door) (before : List Exchange) (call : Exchange)
+      → Between listener epoll records owed door before → takes_new door ≡ true → Checks listener call → call.result ≡ pos 0
+      → Between listener epoll records owed quiet (before ++ [ call ])
+  some_queued : (records : List (List Exchange)) (owed : List Bool) (door : Door) (before : List Exchange) (call : Exchange)
+      → Between listener epoll records owed door before → takes_new door ≡ true → is_pressing door ≡ false → Checks listener call → (call.result ≡ pos 0 → ⊥)
+      → Between listener epoll records owed queued (before ++ [ call ])
+  -- 譲らせている途中なら、まだ並んでいると分かっても、譲らせ続ける
+  still_queued : (records : List (List Exchange)) (owed : List Bool) (before : List Exchange) (call : Exchange)
+      → Between listener epoll records owed overdue before → Checks listener call → (call.result ≡ pos 0 → ⊥)
+      → Between listener epoll records owed overdue (before ++ [ call ])
   -- 頼まれたので、待ち受けをやめる
   shuts : (records : List (List Exchange)) (owed : List Bool) (before : List Exchange) (call : Exchange)
       → Between listener epoll records owed called before → Shuts listener call
