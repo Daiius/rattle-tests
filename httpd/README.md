@@ -47,7 +47,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
   `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
   `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作と timeout）。どれも 1 分以内に終わり、並べて実行できる
-- `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。
+- `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`epoll` はアクセスログを書く（捨て先は `/dev/null`）。
 
 `server/` が何を保証するかは `servers/server/specs/Lib.antt` にある。ほかは、下のそれぞれの節に書く。
@@ -442,6 +442,7 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
   8 MiB か 2 秒を超えて送り続ける client には、これまでどおり RST が届きうる。
 - 読み捨てている間の slot。2 秒と少しの間は 1 本を占有し、混んでいても譲らない。
 - 「続ける」と伝えたあと、実際に続けること。1 本の接続で答えるのは 100 個までで、100 個目には「閉じる」と伝えるが、この数も約束に入っていない。
-- slot を譲ること。空きがないのに接続が並んでいたら、次のリクエストを待つだけの接続を 1 本閉じる。動きは epoll 版と同じで、`try_keepalive.sh web_file` で確かめる。
+- slot を譲ること。空きがないのに接続が並んでいたら、次のリクエストを待つだけの接続を 1 本閉じる。
+  最後の slot が埋まったときは、待ち受ける socket を epoll に登録し直し（`epoll_ctl_mod`）、並んでいると知らせがあったときだけ閉じる。どちらも `try_keepalive.sh web_file` で確かめる。
 
-`broken/web_file_*` は、わざと壊した 29 件。
+`broken/web_file_*` は、わざと壊した 30 件。

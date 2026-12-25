@@ -44,6 +44,8 @@ const ROOM: usize = MOST + CHUNK;
 const ACCEPT_FLAGS: u32 = 0x80800;
 /// O_RDONLY + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC
 const OPEN_FLAGS: u32 = 0xa0900;
+/// 待ち受ける socket の登録。EPOLLIN + EPOLLET で、目印は 32（どの slot の番号でもない）
+const ARRIVALS: [u8; EVENT] = [1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0];
 /// AF_INET、ポート 18085、127.0.0.1
 const ADDRESS: [u8; 16] = [2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -90,7 +92,7 @@ fn prepare() -> Option<(u32, u32)>
         return None;
     }
     let epoll = answer as u32;
-    if linux::epoll_ctl_add(epoll, 1, listener, Some(&[1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0])) < 0 {
+    if linux::epoll_ctl_add(epoll, 1, listener, Some(&ARRIVALS)) < 0 {
         return None;
     }
     Some((listener, epoll))
@@ -344,7 +346,7 @@ fn main() -> u8
         return 1;
     };
     let mut context = Context::from_waker(Waker::noop());
-    // 空いた slot がなく、まだ並んでいる接続がありそうか。次のリクエストを待つだけの会話は、これを見て終わる
+    // 空いた slot がなく、まだ並んでいる接続があるか。次のリクエストを待つだけの会話は、これを見て終わる
     let crowded = Cell::new(false);
     let mut slots = [const { None }; SLOTS];
     // まだ受け付けていない接続があるかもしれない
@@ -367,11 +369,13 @@ fn main() -> u8
         is_time = is_time || crowded.get();
         in_a_hurry = false;
         let mut is_full = true;
+        let mut has_accepted = false;
         for number in 0..SLOTS {
             let mut has_news = ready[number] || is_time;
             if pending && slots[number].is_none() {
                 match accept(listener, ACCEPT_FLAGS) {
                     Ok(connection) => {
+                        has_accepted = true;
                         let news = [5, 0, 0, 128, number as u8, 0, 0, 0, 0, 0, 0, 0];
                         if linux::epoll_ctl_add(epoll, 1, connection.descriptor(), Some(&news)) == 0 {
                             let mut sessions = Vec::new();
@@ -395,6 +399,10 @@ fn main() -> u8
                 }
             }
             is_full = is_full && slots[number].is_some();
+        }
+        // 最後の slot まで受け付けたので、まだ並んでいるかどうかが分からない。登録し直すと、並んでいれば次の epoll_wait がすぐに知らせる
+        if is_full && pending && has_accepted {
+            pending = linux::epoll_ctl_mod(epoll, 3, listener, Some(&ARRIVALS)) != 0;
         }
         // 混み始めたら、すぐにもう 1 周して、待つだけの会話に知らせる
         in_a_hurry = in_a_hurry || (is_full && pending && !crowded.get());

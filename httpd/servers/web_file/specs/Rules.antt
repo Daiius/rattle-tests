@@ -245,6 +245,9 @@ pub data IsSetup : SystemRequest → Type 0 where
   watches : IsSetup (record { name = "epoll_create1"; arguments = [ 0x80000 ]; sent = [] })
   adds : (epoll file : ℕ) (event : List ℕ)
       → IsSetup (record { name = "epoll_ctl_add"; arguments = [ epoll, 1, file, 1 ]; sent = [ event ] })
+  -- 登録し直す。待ち受ける socket に使い、並んでいる接続があるなら、もう一度知らせてもらう
+  watches_again : (epoll file : ℕ) (event : List ℕ)
+      → IsSetup (record { name = "epoll_ctl_mod"; arguments = [ epoll, 3, file, 1 ]; sent = [ event ] })
   asks_clock : IsSetup (clock true)
   waits : (epoll limit : ℕ) → IsSetup (record { name = "epoll_wait"; arguments = [ epoll, 33, limit ]; sent = [] })
 
