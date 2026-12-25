@@ -3,16 +3,28 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Meaning ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ
-from Rattle.request.specs use lacks_tag, names_tag
-from Rattle.std.specs.System.Fs.Status use IsStatus, status_in
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
+from Rattle.answers.specs use is_ready, persists, request_timeout, respond, wanted
+from Rattle.files.specs use largest
+from Rattle.request.specs use asks_range, lacks_tag, line, names_tag, text
+from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsRead, IsWrite
+from Rattle.std.specs.System.Fs.Control use IsShutdown
+from Rattle.std.specs.System.Fs.Status use IsStatus, is_file, status_in
+from Rattle.std.specs.System.Time use reading
+from Rattle.std.specs.System.Io use bytes_read
 from Rattle.web_file.specs.Rules use
-    CanSend, HasHeard, IsRight, Loading, OpensFile, described, loaded, ran_out, read, tag_for, unread
+    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Wants,
+    accept_flags, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, heard, hears, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
+    paused, ran_out, read, refused, reuses, said, says, sets_up, shuts, skipped, tag_for, timed, timed_out, too_large, unread, waited, waits, watches, watches_again, whole, whole_request
 from RattleDenotation.Platform use Exchange
-from RattleDescriptions.Io.Sessions use a_start
-from std.Bool use false, true
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Path use ap, refl, ◌≡◌
+from RattleDescriptions.Io.Sessions use Log, a_start, history
+from RattleIntegers.Integer use negsuc, pos
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- 304 と 412（always_unmodified、ignores_tag、ignores_if_match、none_match_first）
 
@@ -35,15 +47,415 @@ only_412 _ _ _ lacks = (λ (has, _). absurd (cc only (lacks, has)), λ (has, _).
 tag_comes_first : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ)
     → Loading name calls descriptor tag contents
     → (opening status : Exchange) × (reads : List Exchange) × (calls ≡ a_start ∷ (opening ∷ (status ∷ reads)))
-      × OpensFile name opening × IsStatus descriptor status × CanSend (status_in status) × (tag ≡ tag_for (status_in status))
-tag_comes_first _ _ _ _ _ (described opening status _ _ opens _ asks _ fits) =
-    (opening, status, [], refl, opens, asks, fits, refl)
+      × OpensFile name opening × IsStatus descriptor status × ((code : ℕ) × (status.result ≡ pos code))
+      × CanSend (status_in status) × (tag ≡ tag_for (status_in status))
+tag_comes_first _ _ _ _ _ (described opening status _ code opening_is _ asks answered_ok fits) =
+    (opening, status, [], refl, opening_is, asks, (code, answered_ok), fits, refl)
 tag_comes_first name _ descriptor tag _ (loaded calls _ _ contents _ _ call before _ _ _) =
-    let (opening, status, reads, is, opens, asks, fits, made) = tag_comes_first name calls descriptor tag contents before in
-    (opening, status, reads ++ [ call ], ap (◌++ [ call ]) is, opens, asks, fits, made)
+    let (opening, status, reads, is, opening_is, asks, answered_ok, fits, made) = tag_comes_first name calls descriptor tag contents before in
+    (opening, status, reads ++ [ call ], ap (◌++ [ call ]) is, opening_is, asks, answered_ok, fits, made)
 
 -- ---- 届いていないリクエスト（answers_silence）
 
 -- 1 byte も届いていなければ、時間切れとしても応答できない
 silence_is_no_request : (calls : List Exchange) (descriptor : ℕ) → HasHeard calls descriptor [] true → ⊥
 silence_is_no_request _ _ (ran_out _ _ _ _ _ _ _ some_came) = absurd (omega only some_came)
+
+-- ---- 途中までの中身（trusts_failed_read、cuts_large_file、unread_as_read）
+
+-- **file の全体として返せるのは、最後の read が 0（終わり）を返したときか、上限まで読んだときだけ**
+all_or_full : (name : List ℕ) (calls : List Exchange) (tag contents : List ℕ) → Fetched name calls (read tag contents)
+    → ((before : List Exchange) × (descriptor size : ℕ) × (last close : Exchange)
+        × (calls ≡ before ++ [ last, close ]) × IsRead descriptor size last × (last.result ≡ pos 0))
+      ⊎ (length contents ≡ largest)
+all_or_full _ _ _ _ (whole before descriptor _ _ size last close _ reads over _) =
+    inl (before, descriptor, size, last, close, refl, reads, over)
+all_or_full _ _ _ _ (full _ _ _ _ _ _ is_full _) = inr is_full
+
+-- ---- 時計（reads_when_late、sends_when_late、ignores_clock、trusts_broken_clock、restarts_clock、retries_failed_read）
+
+-- 履歴の最後の call は、読めた時計か（`some` は、その時刻）、続けてよい read か
+abbrev EndsWell : (calls : List Exchange) (descriptor : ℕ) → Option ℕ → Type 0
+EndsWell calls _ (some now) =
+    (before : List Exchange) × (clock : Exchange) × (calls ≡ before ++ [ clock ]) × Reads clock × (now ≡ reading clock)
+EndsWell calls descriptor none =
+    (before : List Exchange) × (size : ℕ) × (call : Exchange) × (calls ≡ before ++ [ call ]) × IsRead descriptor size call
+    × (((count : ℕ) × (call.result ≡ pos (suc count))) ⊎ IsNothingYet call)
+
+-- 受信の途中で比べている時刻は、**直前に**、実際に読めた時計のもの。直前が read なら、届いたか、まだ届いていないだけだった
+hearing_ends_well : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (input : List ℕ)
+    → Hearing calls descriptor started last input → EndsWell calls descriptor last
+hearing_ends_well _ _ _ _ _ (listening before _ clock _ reads) = (before, clock, refl, reads, refl)
+hearing_ends_well _ _ _ _ _ (checked before _ _ _ _ clock _ reads) = (before, clock, refl, reads, refl)
+hearing_ends_well _ _ _ _ _ (heard before _ _ _ _ size count call _ _ reads some_came) =
+    (before, size, call, refl, reads, inl (count, some_came))
+hearing_ends_well _ _ _ _ _ (waited before _ _ _ _ size call _ _ reads nothing_yet) = (before, size, call, refl, reads, inr nothing_yet)
+
+-- 制限時間は、リクエストを読み始めたときの時計から計る。途中で計り直さない
+abbrev StartsOnce : (calls : List Exchange) (descriptor started : ℕ) → Type 0
+StartsOnce calls descriptor started =
+    (before rest : List Exchange) × (clock : Exchange) × (calls ≡ (before ++ [ clock ]) ++ rest)
+    × Between before descriptor × Reads clock × (started ≡ reading clock)
+
+one_more : (calls before rest : List Exchange) (call : Exchange) → calls ≡ before ++ rest → calls ++ [ call ] ≡ before ++ (rest ++ [ call ])
+one_more _ before rest call is = ap (◌++ [ call ]) is ∙ append_assoc before rest [ call ]
+
+hearing_starts_once : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (input : List ℕ)
+    → Hearing calls descriptor started last input → StartsOnce calls descriptor started
+hearing_starts_once _ _ _ _ _ (listening before _ clock between reads) =
+    (before, [], clock, sym (append-nil (before ++ [ clock ])), between, reads, refl)
+hearing_starts_once _ _ _ _ _ (checked calls d started last input clock earlier _) =
+    let (before, rest, first, is, began, reads, same) = hearing_starts_once calls d started last input earlier in
+    (before, rest ++ [ clock ], first, one_more _ _ rest clock is, began, reads, same)
+hearing_starts_once _ _ _ _ _ (heard calls d started now input _ _ call earlier _ _ _) =
+    let (before, rest, first, is, began, reads, same) = hearing_starts_once calls d started (some now) input earlier in
+    (before, rest ++ [ call ], first, one_more _ _ rest call is, began, reads, same)
+hearing_starts_once _ _ _ _ _ (waited calls d started now input _ call earlier _ _ _) =
+    let (before, rest, first, is, began, reads, same) = hearing_starts_once calls d started (some now) input earlier in
+    (before, rest ++ [ call ], first, one_more _ _ rest call is, began, reads, same)
+
+-- 送信でも、比べている時刻は、直前に実際に読めた時計のもの
+saying_just_checked : (stays late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started now : ℕ) (sent : List ℕ)
+    → Saying stays late input response calls descriptor started (some now) sent
+    → (before : List Exchange) × (clock : Exchange) × (calls ≡ before ++ [ clock ]) × Reads clock × (now ≡ reading clock)
+saying_just_checked _ _ _ _ _ _ _ _ _ (answering _ _ _ _ before _ clock _ _ reads) = (before, clock, refl, reads, refl)
+saying_just_checked _ _ _ _ _ _ _ _ _ (timed _ _ _ _ before _ _ _ _ clock _ reads) = (before, clock, refl, reads, refl)
+
+-- ---- 何に、どう応答するか（answers_early、forgets_late、says_close_then_stays、claims_keep_alive）
+
+-- 時間切れでないなら、`input` はその接続から実際に届いたもので、リクエストはそろっている
+heard_all : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → HasHeard calls descriptor input false
+    → IsReady input × (started : ℕ) × (last : Option ℕ) × Hearing calls descriptor started last input
+heard_all _ _ _ (whole_request _ _ _ started last hearing ready) = (ready, started, last, hearing)
+
+-- 時間切れなら、応答は 408 だけで、「閉じる」と伝える
+late_is_408 : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → Responds log input stays true response
+    → (stays ≡ false) × (response ≡ request_timeout)
+late_is_408 _ _ _ _ timed_out = (refl, refl)
+
+-- file でない応答に書いてある「続ける/閉じる」は、実際にそうするかと同じ
+says_what_it_does : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → wanted input ≡ none
+    → Responds log input stays false response → response ≡ respond stays input
+says_what_it_does _ _ _ _ _ (fixed _ _) = refl
+says_what_it_does _ _ _ _ nothing (from_file _ _ _ _ _ is _ _) = absurd (cc only (nothing, is))
+
+-- 「続ける」と伝えたなら、時間切れではなく、届いたのはちょうど 1 リクエスト分で、client も閉じるよう頼んでいない
+stays_when_it_may : (late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ)
+    → Saying true late input response calls descriptor started last sent → (late ≡ false) × (persists input ≡ true)
+stays_when_it_may _ _ _ _ _ _ _ _ (answering _ _ _ _ _ _ _ _ may _) = may refl
+stays_when_it_may _ _ _ _ _ _ _ _ (timed _ late input response calls d started last sent _ earlier _) =
+    stays_when_it_may late input response calls d started last sent earlier
+stays_when_it_may _ _ _ _ _ _ _ _ (said _ late input response calls d started now sent _ _ earlier _ _) =
+    stays_when_it_may late input response calls d started (some now) sent earlier
+
+-- ---- 応答のあと（stays_after_close、stays_after_cut、shuts_after_cut）
+
+-- 次のリクエストを読み始められるのは、受け付けた直後か、「続ける」と伝えた応答を**全部**送り終えたあとだけ
+next_after_all_said : (calls : List Exchange) (descriptor : ℕ) → Between calls descriptor
+    → ((call : Exchange) × (listener : ℕ) × (calls ≡ [ call ]) × IsAccept listener accept_flags call
+        × (call.result ≡ pos descriptor))
+      ⊎ ((started : ℕ) × (last : Option ℕ) × (late : Bool) × (input response : List ℕ)
+        × Saying true late input response calls descriptor started last response)
+next_after_all_said _ _ (accepted call listener _ accepting is) = inl (call, listener, refl, accepting, is)
+next_after_all_said _ _ (answered _ _ started last late input response all_said) = inr (started, last, late, input, response, all_said)
+
+-- 読み捨てているなら、その前に、「閉じる」と伝えた応答を**全部**送り終えている
+drains_after_all_said : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ)
+    → Draining calls descriptor started last total
+    → (before rest : List Exchange) × (calls ≡ before ++ rest) × (began : ℕ) × (checked_at : Option ℕ) × (late : Bool)
+      × (input response : List ℕ) × Saying false late input response before descriptor began checked_at response
+      × (call : Exchange) × (after : List Exchange) × (code : ℕ) × (rest ≡ call ∷ after) × IsShutdown descriptor 1 call × (call.result ≡ pos code)
+drains_after_all_said _ _ _ _ _ (half_closed late input response before _ began checked_at call clock all_said shutting (code, closed) _) =
+    (before, [ call, clock ], append_assoc before [ call ] [ clock ], began, checked_at, late, input, response, all_said,
+      call, [ clock ], code, refl, shutting, closed)
+drains_after_all_said _ _ _ _ _ (clocked calls d started last total clock earlier _) =
+    let (before, rest, is, began, at, late, input, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
+    (before, rest ++ [ clock ], one_more _ _ rest clock is, began, at, late, input, response, all_said,
+      half, after ++ [ clock ], code, ap (◌++ [ clock ]) first, shutting, closed)
+drains_after_all_said _ _ _ _ _ (drained calls d started last total _ _ call earlier _ _) =
+    let (before, rest, is, began, at, late, input, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
+    (before, rest ++ [ call ], one_more _ _ rest call is, began, at, late, input, response, all_said,
+      half, after ++ [ call ], code, ap (◌++ [ call ]) first, shutting, closed)
+drains_after_all_said _ _ _ _ _ (paused calls d started last total _ call earlier _ _) =
+    let (before, rest, is, began, at, late, input, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
+    (before, rest ++ [ call ], one_more _ _ rest call is, began, at, late, input, response, all_said,
+      half, after ++ [ call ], code, ap (◌++ [ call ]) first, shutting, closed)
+
+-- ---- 時間内だけ（reads_when_late、sends_when_late、ignores_clock、restarts_clock）
+
+-- 受信の read は、どれも、直前に読んだ時計で時間内だった
+hears_in_time : (calls : List Exchange) (descriptor started : ℕ) (input : List ℕ) → Hearing calls descriptor started none input
+    → (before : List Exchange) × (now : ℕ) × (earlier : List ℕ) × (call : Exchange) × (calls ≡ before ++ [ call ])
+      × Hearing before descriptor started (some now) earlier × (is_late started now ≡ false)
+hears_in_time _ _ _ _ (heard before _ _ now earlier _ _ call hearing in_time _ _) = (before, now, earlier, call, refl, hearing, in_time)
+hears_in_time _ _ _ _ (waited before _ _ now earlier _ call hearing in_time _ _) = (before, now, earlier, call, refl, hearing, in_time)
+
+-- 送信の write も同じ
+says_in_time : (stays late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (sent : List ℕ)
+    → Saying stays late input response calls descriptor started none sent
+    → (before : List Exchange) × (now : ℕ) × (bytes : List ℕ) × (call : Exchange) × (calls ≡ before ++ [ call ])
+      × IsWrite descriptor bytes call × (is_late started now ≡ false)
+says_in_time _ _ _ _ _ _ _ _ (said _ _ _ _ before _ _ now _ bytes call _ in_time writes) =
+    (before, now, bytes, call, refl, writes, in_time)
+
+-- 時間切れとして扱うのは、直前に読んだ時計で、本当に時間を過ぎていたときだけ
+late_means_late : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → HasHeard calls descriptor input true
+    → (started now : ℕ) × Hearing calls descriptor started (some now) input × (is_late started now ≡ true)
+late_means_late _ _ _ (ran_out _ _ _ started now hearing is _) = (started, now, hearing, is)
+
+-- ---- 応答と file のつながり（opens_unasked、always_unmodified など）
+
+-- 頼まれた file への応答は、**この process がその名前で開いて得た結果**から作られ、その結果は条件に合っている
+answers_the_file : (log : Log) (input : List ℕ) (stays : Bool) (response name : List ℕ) (with_body : Bool)
+    → wanted input ≡ some (name, with_body) → Responds log input stays false response
+    → (asked : List ℕ) × (body : Bool) × (file : ℕ) × (found : Found) × (wanted input ≡ some (asked, body))
+      × FetchedIn log file asked found × IsRight input found × (response ≡ file_answer stays input asked body found)
+answers_the_file _ _ _ _ _ _ is (fixed _ nothing) = absurd (cc only (is, nothing))
+answers_the_file _ _ _ _ _ _ _ (from_file _ asked body file found wants fetched right) =
+    (asked, body, file, found, wants, fetched, right, refl)
+
+-- ---- どの system call にも、許される理由がある（opens_unasked、shuts_after_cut、sends_when_late）
+
+-- file を開けるのは、頼まれた名前だけ。ほかのどの規則も、`openat` を許さない
+opens_only_wanted : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "openat" → IsNext earlier call session
+    → (name : List ℕ) × OpensFile name call × Wants earlier name
+opens_only_wanted _ _ _ is (sets_up creates) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up (binds _)) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up (listens _)) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up watches) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up asks_clock) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+opens_only_wanted _ _ _ is (begins it) = absurd (cc only (is, it))
+opens_only_wanted _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+opens_only_wanted _ _ _ _ (opens name it wants) = (name, it, wants)
+opens_only_wanted _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
+opens_only_wanted _ _ _ is (describes _ it _) = absurd (cc only (is, it))
+opens_only_wanted _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
+opens_only_wanted _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
+opens_only_wanted _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
+opens_only_wanted _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+opens_only_wanted _ _ _ is (closes _ it) = absurd (cc only (is, it))
+
+-- 書けるのは、正しい応答の、まだ送っていない部分だけ
+writes_only_answers : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "write" → IsNext earlier call session
+    → (descriptor : ℕ) × (bytes : List ℕ) × IsWrite descriptor bytes call × MaySay earlier (history session earlier) descriptor bytes
+writes_only_answers _ _ _ is (sets_up creates) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up (binds _)) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up (listens _)) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up watches) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up asks_clock) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+writes_only_answers _ _ _ is (begins it) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
+writes_only_answers _ _ _ is (describes _ it _) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
+writes_only_answers _ _ _ _ (says descriptor bytes it may) = (descriptor, bytes, it, may)
+writes_only_answers _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
+writes_only_answers _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+writes_only_answers _ _ _ is (closes _ it) = absurd (cc only (is, it))
+
+-- 片側を閉じられるのは書き込み側だけで、「閉じる」と伝えた応答を全部送り終えたあとだけ
+shuts_only_after_all : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "shutdown" → IsNext earlier call session
+    → (descriptor : ℕ) × IsShutdown descriptor 1 call × MayShut (history session earlier) descriptor
+shuts_only_after_all _ _ _ is (sets_up creates) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up (binds _)) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up (listens _)) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up watches) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up asks_clock) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (begins it) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
+shuts_only_after_all _ _ _ is (describes _ it _) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
+shuts_only_after_all _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
+shuts_only_after_all _ _ _ _ (shuts descriptor it may) = (descriptor, it, may)
+shuts_only_after_all _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+shuts_only_after_all _ _ _ is (closes _ it) = absurd (cc only (is, it))
+
+-- 大きさと更新時刻を調べられるのは、開いた直後の file だけ
+describes_only_opened : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "fstat" → IsNext earlier call session
+    → (descriptor : ℕ) × IsStatus descriptor call × MayDescribe (history session earlier) descriptor
+describes_only_opened _ _ _ is (sets_up creates) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up (binds _)) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up (listens _)) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up watches) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up asks_clock) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+describes_only_opened _ _ _ is (begins it) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
+describes_only_opened _ _ _ _ (describes descriptor it may) = (descriptor, it, may)
+describes_only_opened _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
+describes_only_opened _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
+describes_only_opened _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
+describes_only_opened _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+describes_only_opened _ _ _ is (closes _ it) = absurd (cc only (is, it))
+
+-- 読めるのは、時間内の受信か、開いた file か、応答のあとの読み捨てか、のどれかだけ
+reads_for_a_reason : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "read" → IsNext earlier call session
+    → (descriptor size : ℕ) × IsRead descriptor size call
+      × (MayHear (history session earlier) descriptor ⊎ (MayLoad (history session earlier) descriptor size
+        ⊎ MayDrain (history session earlier) descriptor))
+reads_for_a_reason _ _ _ is (sets_up creates) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up (binds _)) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up (listens _)) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up watches) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up asks_clock) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (begins it) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ _ (hears descriptor size it may) = (descriptor, size, it, inl may)
+reads_for_a_reason _ _ _ is (describes _ it _) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ _ (loads descriptor size it may) = (descriptor, size, it, inr (inl may))
+reads_for_a_reason _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
+reads_for_a_reason _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
+reads_for_a_reason _ _ _ _ (drains descriptor size it may) = (descriptor, size, it, inr (inr may))
+reads_for_a_reason _ _ _ is (closes _ it) = absurd (cc only (is, it))
+
+-- ---- 開いた file のその後（trusts_failed_read、cuts_large_file、tags_directory）
+
+-- 開いている間の履歴は、頼まれた名前を開いて成功したところから始まる
+abbrev Opened : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) → Type 0
+Opened name calls descriptor =
+    (opening : Exchange) × (rest : List Exchange) × (calls ≡ a_start ∷ (opening ∷ rest))
+    × OpensFile name opening × (opening.result ≡ pos descriptor)
+
+loading_opened : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ)
+    → Loading name calls descriptor tag contents → Opened name calls descriptor
+loading_opened _ _ _ _ _ (described opening status _ _ it began _ _ _) = (opening, [ status ], refl, it, began)
+loading_opened name _ descriptor tag _ (loaded calls _ _ contents _ _ call before _ _ _) =
+    let (opening, rest, is, it, began) = loading_opened name calls descriptor tag contents before in
+    (opening, rest ++ [ call ], ap (◌++ [ call ]) is, it, began)
+
+-- **頼まれた名前を開けなかったか、開いたものを最後に閉じたか、のどちらか。** 開いたまま忘れることはない
+closes_what_it_opens : (name : List ℕ) (calls : List Exchange) (found : Found) → Fetched name calls found
+    → ((call : Exchange) × (error : ℕ) × (calls ≡ [ a_start, call ]) × OpensFile name call × (call.result ≡ negsuc error)
+        × (found ≡ missing))
+      ⊎ ((before : List Exchange) × (close : Exchange) × (descriptor : ℕ) × (calls ≡ before ++ [ close ])
+        × Opened name before descriptor × IsClose descriptor close)
+closes_what_it_opens _ _ _ (no_file call error it broke) = inl (call, error, refl, it, broke, refl)
+closes_what_it_opens _ _ _ (no_status opening status close d _ it began _ _ closing) =
+    inr ([ a_start, opening, status ], close, d, refl, (opening, [ status ], refl, it, began), closing)
+closes_what_it_opens _ _ _ (not_file opening status close d _ it began _ _ _ closing) =
+    inr ([ a_start, opening, status ], close, d, refl, (opening, [ status ], refl, it, began), closing)
+closes_what_it_opens _ _ _ (oversized opening status close d _ it began _ _ _ closing) =
+    inr ([ a_start, opening, status ], close, d, refl, (opening, [ status ], refl, it, began), closing)
+closes_what_it_opens name _ _ (skipped calls d tag close before closing) =
+    inr (calls, close, d, refl, loading_opened name calls d tag [] before, closing)
+closes_what_it_opens name _ _ (refused calls d tag close before closing) =
+    inr (calls, close, d, refl, loading_opened name calls d tag [] before, closing)
+closes_what_it_opens name _ _ (whole calls d tag contents _ last close before _ _ closing) =
+    let (opening, rest, is, it, began) = loading_opened name calls d tag contents before in
+    inr (calls ++ [ last ], close, d, sym (append_assoc calls [ last ] [ close ]),
+      (opening, rest ++ [ last ], ap (◌++ [ last ]) is, it, began), closing)
+closes_what_it_opens name _ _ (full calls d tag contents close before _ closing) =
+    inr (calls, close, d, refl, loading_opened name calls d tag contents before, closing)
+closes_what_it_opens name _ _ (failed calls d tag contents _ _ last close before _ _ closing) =
+    let (opening, rest, is, it, began) = loading_opened name calls d tag contents before in
+    inr (calls ++ [ last ], close, d, sym (append_assoc calls [ last ] [ close ]),
+      (opening, rest ++ [ last ], ap (◌++ [ last ]) is, it, began), closing)
+
+-- 「ない」と答えるのは、`openat`・`fstat`・`read` のどれかが失敗したか、普通の file でなかったときだけ
+missing_for_a_reason : (name : List ℕ) (calls : List Exchange) → Fetched name calls missing
+    → ((before after : List Exchange) × (call : Exchange) × (error : ℕ) × (calls ≡ before ++ (call ∷ after)) × (call.result ≡ negsuc error)
+        × (OpensFile name call ⊎ ((descriptor : ℕ) × (IsStatus descriptor call ⊎ ((size : ℕ) × IsRead descriptor size call)))))
+      ⊎ ((opening status close : Exchange) × (descriptor code : ℕ) × (calls ≡ [ a_start, opening, status, close ])
+        × IsStatus descriptor status × (status.result ≡ pos code) × (is_file (status_in status) ≡ false))
+missing_for_a_reason _ _ (no_file call error it broke) = inl ([ a_start ], [], call, error, refl, broke, inl it)
+missing_for_a_reason _ _ (no_status opening status close d error _ _ asks broke _) =
+    inl ([ a_start, opening ], [ close ], status, error, refl, broke, inr (d, inl asks))
+missing_for_a_reason _ _ (not_file opening status close d code _ _ asks answered_ok other _) =
+    inr (opening, status, close, d, code, refl, asks, answered_ok, other)
+missing_for_a_reason _ _ (failed calls d _ _ size error last close _ reads broke _) =
+    inl (calls, [ close ], last, error, refl, broke, inr (d, inr (size, reads)))
+
+-- 「大きすぎる」と答えるのは、`fstat` がそう答えたときだけ
+too_large_when_it_is : (name : List ℕ) (calls : List Exchange) → Fetched name calls too_large
+    → (opening status close : Exchange) × (descriptor code : ℕ) × (calls ≡ [ a_start, opening, status, close ])
+      × IsStatus descriptor status × (status.result ≡ pos code) × (largest ≤ (status_in status).size)
+too_large_when_it_is _ _ (oversized opening status close d code _ _ asks answered_ok big _) =
+    (opening, status, close, d, code, refl, asks, answered_ok, big)
+
+-- 最後の read が返したものは、中身の最後にそのまま付いている。1 byte 以上で、合わせて上限を超えない
+reads_what_it_has : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ)
+    → Loading name calls descriptor tag contents
+    → (contents ≡ [])
+      ⊎ ((earlier : List ℕ) × (before : List Exchange) × (call : Exchange) × (size count : ℕ) × (calls ≡ before ++ [ call ])
+        × (contents ≡ earlier ++ bytes_read call) × IsRead descriptor size call × (call.result ≡ pos (suc count))
+        × (length earlier + size ≤ largest))
+reads_what_it_has _ _ _ _ _ (described _ _ _ _ _ _ _ _ _) = inl refl
+reads_what_it_has _ _ _ _ _ (loaded calls _ _ earlier size count call _ reading_it some_came fits) =
+    inr (earlier, calls, call, size, count, refl, refl, reading_it, some_came, fits)
+
+-- ---- 読み捨て（shuts_both、retries_failed_read）
+
+-- 読み捨ての最後の call は、読めた時計か、続けてよい read
+draining_ends_well : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ)
+    → Draining calls descriptor started last total → EndsWell calls descriptor last
+draining_ends_well _ _ _ _ _ (half_closed _ _ _ before _ _ _ call clock _ _ _ reads) = (before ++ [ call ], clock, refl, reads, refl)
+draining_ends_well _ _ _ _ _ (clocked before _ _ _ _ clock _ reads) = (before, clock, refl, reads, refl)
+draining_ends_well _ _ _ _ _ (drained before _ _ _ _ size count call _ reads some_came) =
+    (before, size, call, refl, reads, inl (count, some_came))
+draining_ends_well _ _ _ _ _ (paused before _ _ _ _ size call _ reads nothing_yet) = (before, size, call, refl, reads, inr nothing_yet)
+
+-- ---- 受信と応答のつながり（answers_early）
+
+-- 応答の途中なら、その前に受信を終えている。応答しているのは、そのとき届いていた `input` に対して
+says_after_hearing : (stays late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ)
+    (sent : List ℕ) → Saying stays late input response calls descriptor started last sent
+    → (before rest : List Exchange) × (calls ≡ before ++ rest) × HasHeard before descriptor input late
+says_after_hearing _ _ _ _ _ _ _ _ _ (answering _ _ _ _ before _ clock over _ _) = (before, [ clock ], refl, over)
+says_after_hearing _ _ _ _ _ _ _ _ _ (timed stays late input response calls d started last sent clock earlier _) =
+    let (before, rest, is, over) = says_after_hearing stays late input response calls d started last sent earlier in
+    (before, rest ++ [ clock ], one_more _ _ rest clock is, over)
+says_after_hearing _ _ _ _ _ _ _ _ _ (said stays late input response calls d started now sent _ call earlier _ _) =
+    let (before, rest, is, over) = says_after_hearing stays late input response calls d started (some now) sent earlier in
+    (before, rest ++ [ call ], one_more _ _ rest call is, over)
+
+-- ---- 前提を満たす例
+
+-- 上の補題は「〜なら」の形なので、前提が決して成り立たなければ、何も言っていないことになる。ここで、成り立つ例を計算で示す
+abbrev request_with : List ℕ → List ℕ
+request_with header = line "GET /a.txt HTTP/1.1" ++ (line "Host: a" ++ (header ++ line ""))
+
+abbrev plain : List ℕ
+plain = request_with []
+
+-- `"1"`。印は引用符も含む
+abbrev one : List ℕ
+one = [ 34, 49, 34 ]
+
+plain_is_a_request : (is_ready plain ≡ true) × (persists plain ≡ true) × (wanted plain ≡ some (text "a.txt", true))
+plain_is_a_request = (refl, refl, refl)
+
+plain_has_no_condition : (names_tag plain one ≡ false) × (lacks_tag plain one ≡ false) × (asks_range plain one ≡ none)
+plain_has_no_condition = (refl, refl, refl)
+
+both_tags_happen : (names_tag (request_with (text "If-None-Match: " ++ (one ++ [ 13, 10 ]))) one ≡ true)
+    × (lacks_tag (request_with (text "If-Match: " ++ (one ++ [ 13, 10 ]))) one ≡ false)
+    × (lacks_tag (request_with (text "If-Match: " ++ (one ++ [ 13, 10 ]))) [ 34, 50, 34 ] ≡ true)
+both_tags_happen = (refl, refl, refl)
+
+can_ask_to_close : persists (request_with (line "Connection: close")) ≡ false
+can_ask_to_close = refl
