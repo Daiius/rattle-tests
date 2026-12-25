@@ -1,0 +1,49 @@
+-- `specs/Rules.antt` の約束が、意図したことを言えているかを確かめる。コードには触れない。
+-- わざと壊した版（`httpd/broken/web_file_*`）のうち、条件で書いた約束を試すものの代わりになる。
+from RattleGenerated.Prelude use ThisTarget
+mod Meaning ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.request.specs use lacks_tag, names_tag
+from Rattle.std.specs.System.Fs.Status use IsStatus, status_in
+from Rattle.web_file.specs.Rules use
+    CanSend, HasHeard, IsRight, Loading, OpensFile, described, loaded, ran_out, read, tag_for, unread
+from RattleDenotation.Platform use Exchange
+from RattleDescriptions.Io.Sessions use a_start
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+-- ---- 304 と 412（always_unmodified、ignores_tag、ignores_if_match、none_match_first）
+
+-- 印を持っていると言っていない client に、304 は返せない
+no_304_unasked : (input tag : List ℕ) → names_tag input tag ≡ false → IsRight input (unread tag) → ⊥
+no_304_unasked _ _ none_named (_, named) = absurd (cc only (none_named, named))
+
+-- 同じ印を持っている client に、中身を送り直せない
+no_200_again : (input tag contents : List ℕ) → names_tag input tag ≡ true → IsRight input (read tag contents) → ⊥
+no_200_again _ _ _ named (_, none_named) = absurd (cc only (none_named, named))
+
+-- 別の印のものを求められたら、`If-None-Match` に何があっても、304 も中身も返せない
+only_412 : (input tag contents : List ℕ) → lacks_tag input tag ≡ true
+    → (IsRight input (unread tag) → ⊥) × (IsRight input (read tag contents) → ⊥)
+only_412 _ _ _ lacks = (λ (has, _). absurd (cc only (lacks, has)), λ (has, _). absurd (cc only (lacks, has)))
+
+-- ---- 印と中身の順（reads_before_tag、tags_directory、tags_too_large、rounds_time、forgets_size）
+
+-- **中身を読んでいるなら、開いた直後の call で印を調べてある。** 印はその答えのもので、調べたのは送れる file だった
+tag_comes_first : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ)
+    → Loading name calls descriptor tag contents
+    → (opening status : Exchange) × (reads : List Exchange) × (calls ≡ a_start ∷ (opening ∷ (status ∷ reads)))
+      × OpensFile name opening × IsStatus descriptor status × CanSend (status_in status) × (tag ≡ tag_for (status_in status))
+tag_comes_first _ _ _ _ _ (described opening status _ _ opens _ asks _ fits) =
+    (opening, status, [], refl, opens, asks, fits, refl)
+tag_comes_first name _ descriptor tag _ (loaded calls _ _ contents _ _ call before _ _ _) =
+    let (opening, status, reads, is, opens, asks, fits, made) = tag_comes_first name calls descriptor tag contents before in
+    (opening, status, reads ++ [ call ], ap (◌++ [ call ]) is, opens, asks, fits, made)
+
+-- ---- 届いていないリクエスト（answers_silence）
+
+-- 1 byte も届いていなければ、時間切れとしても応答できない
+silence_is_no_request : (calls : List Exchange) (descriptor : ℕ) → HasHeard calls descriptor [] true → ⊥
+silence_is_no_request _ _ (ran_out _ _ _ _ _ _ _ some_came) = absurd (omega only some_came)
