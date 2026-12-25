@@ -62,16 +62,27 @@ REQUEST = {
     # ---- `Connection`
     "ignores_close": ("`Connection` に何が書いてあっても、続けてよいとみなす。",
                       "!same_name(header.name, &CONNECTION) || same_name(word(header.value), &KEEP_ALIVE)", "true"),
-    "first_row_only": ("`Connection` を、最初のヘッダーでしか探さない。", "        if !allows_next(header) {\n            return false;\n        }\n",
-                       "        if !allows_next(header) {\n            return false;\n        }\n        if line.target.len() < row.len() {\n            return true;\n        }\n"),
+    "first_row_only": ("`Connection` を、最初のヘッダーでしか探さない。",
+                       "                if !allows_next(header) {\n                    return false;\n                }\n",
+                       "                if !allows_next(header) {\n                    return false;\n                }\n"
+                       "                if line.target.len() < more.len() {\n                    return true;\n                }\n"),
     # ---- `If-None-Match`
     "tag_by_prefix": ("印の先頭が合っていれば、同じ印とみなす。", "    bare == tag\n", "    tag.starts_with(bare)\n"),
     "first_tag_only": ("`,` で並んだ印の、最初の 1 つしか見ない。", "if item.len() == rest.len() {", "if item.len() <= rest.len() {"),
     "star_among_tags": ("ほかの印と並んだ `*` も、「何でもよい」と読む。`\"a,*,b\"` という 1 つの印を取り違える。",
                         "    bare == tag\n", '    bare == tag || it == b"*"\n'),
-    "refuses_weak": ("`W/` の付いた印を、別の印とみなす。", 'if it.starts_with(b"W/") {', 'if it.starts_with(b"w/") {'),
+    "refuses_weak": ("`W/` の付いた印を、別の印とみなす。", 'if weak && it.starts_with(b"W/") {', 'if weak && it.starts_with(b"w/") {'),
+    "if_match_takes_weak": ("`If-Match` でも `W/` を外して比べる。中身が同じとは限らない印で、範囲の続きを渡してしまう。",
+                            'if weak && it.starts_with(b"W/") {', 'if it.starts_with(b"W/") {'),
+    "if_match_as_none": ("`If-Match` がなくても、求める印が違うとみなす。", "Some(found) => !found,\n        None => false,", "Some(found) => !found,\n        None => true,"),
     "last_row_only": ("`If-None-Match` がいくつかの行に分かれていると、最後の 1 行しか見ない。",
-                      "found = header_names(tag, header) || found;", "found = header_names(tag, header) || row.len() == 0;"),
+                      "found = noted(name, weak, tag, found, header);", "found = noted(name, weak, tag, None, header);"),
+    # ---- `Range`
+    "reversed_range": ("`bytes=5-4` のような、終わりが始まりより前にある範囲を通す。", "if from <= to {", "if from <= to + 1 {"),
+    "any_unit": ("`bytes` ではない単位の範囲を、byte の範囲として読む。", 'same_name(before(61, it), b"bytes")', "before(61, it).len() > 0"),
+    "ignores_if_range": ("`If-Range` の印を比べない。file が変わったあとも続きだけを送り、client の手元で古い前半と新しい後半がつながる。",
+                         "Some(Some(value)) => word(value) == tag,", "Some(Some(value)) => word(value).len() > 0,"),
+    "first_of_two": ("`Range` が 2 つあるときに、断らずに後のほうを信じる。", "if found.is_some() {", "if found.is_some() && name.len() == 0 {"),
 }
 
 FILES = {
@@ -114,6 +125,12 @@ FILES = {
                              'b"\\r\\nCache-Control: no-cache', 'b"\\r\\nCache-Control: max-age=3600'),
     "unmodified_as_ok": ("304 を 200 として返す。client は、空の本文を file の中身だと思う。",
                                'b"HTTP/1.1 304 Not Modified"', 'b"HTTP/1.1 200 OK"'),
+    # ---- 一部だけを返す
+    "drops_last_byte": ("範囲の終わりの byte を含めない。つなぐと、継ぎ目ごとに 1 byte 欠ける。", "{ last + 1 } else { size }", "{ last } else { size }"),
+    "sends_from_start": ("どこから頼まれても、file の先頭から送る。", "contents.split_at(start).1.split_at(stop - start).0", "contents.split_at(0).1.split_at(stop - start).0"),
+    "misplaces_part": ("`Content-Range` の終わりを 1 つ大きく書く。", "append_decimal(page, count, stop - 1)", "append_decimal(page, count, stop)"),
+    "partial_as_whole": ("一部だけなのに 200 で返す。client は、それが file の全体だと思う。", "append_start(page, &PARTIAL,", "append_start(page, &PLAIN,"),
+    "whole_length": ("一部だけなのに、`Content-Length` に全体の大きさを書く。", "&PARTIAL, name, stop - start)", "&PARTIAL, name, contents.len())"),
 }
 
 ANSWERS = {
@@ -371,13 +388,13 @@ WEB_FILE = {
     "reads_after_ready": ("そろったかどうかを、届いた分ではなく空の列で調べる。そろったあとも読み続ける。",
                           "while size < MOST && !is_ready(place.split_at(size).0) {",
                           "while size < MOST && !is_ready(place.split_at(0).0) {"),
-    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(session, request, name, &mut tag, &mut *contents);",
-                      "let found = fetch(session, request, b\"hello.html\", &mut tag, &mut *contents);"),
-    "head_with_body": ("HEAD にも本文を返す。", "answer_file(stays, &mut *page, request, name, &tag, &*contents, found, with_body)",
-                       "answer_file(stays, &mut *page, request, name, &tag, &*contents, found, true)"),
+    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(session, request, name, &mut tag);",
+                      "let found = fetch(session, request, b\"hello.html\", &mut tag);"),
+    "head_with_body": ("HEAD にも本文を返す。", "answer_file(stays, &mut *page, request, name, &tag, found, with_body)",
+                       "answer_file(stays, &mut *page, request, name, &tag, found, true)"),
     "trusts_failed_read": ("読めなくなったところまでを、file の全体として返す。",
                            "            Err(_) => {\n                let _ = file.close();\n                return Found::Missing;",
-                           "            Err(_) => {\n                let _ = file.close();\n                return Found::Read(count);"),
+                           "            Err(_) => {\n                let _ = file.close();\n                return Found::Read(contents, count);"),
     "cuts_large_file": ("上限より 1 byte 手前で読むのをやめ、途中までを全体として返す。",
                         "while count < LARGEST {", "while count < LARGEST - 1 {"),
     "sends_from_start": ("続きではなく、応答を最初から送り直す。", "let (_, rest) = response.split_at(start);",
@@ -421,10 +438,18 @@ WEB_FILE = {
     "forgets_size": ("印に大きさを入れない。", "write_tag(tag, bytes,", "write_tag(tag, bytes * 0,"),
     "reads_before_tag": ("印を調べる前に読み始める。その間に変わった file の印を、古い中身に付けてしまう。",
                          "    let Ok(status) = Logged::metadata(&mut file) else {",
-                         "    let _ = file.read(&mut *contents);\n    let Ok(status) = Logged::metadata(&mut file) else {"),
+                         "    let _ = file.read(&mut *tag);\n    let Ok(status) = Logged::metadata(&mut file) else {"),
     "tags_too_large": ("大きすぎて送れない file にも印を付ける。条件がなければ 500 なのに、`*` を送られると 304 を返す。",
                        "if bytes >= LARGEST as u64 {", "if bytes > LARGEST as u64 {"),
-    "unread_as_read": ("304 と決めて読まなかった file を、空の file として 200 で返す。", "return Found::Unread;", "return Found::Read(0);"),
+    "unread_as_read": ("304 と決めて読まなかった file を、空の file として 200 で返す。", "return Found::Unread;", "return Found::Read(Box::new([0; LARGEST]), 0);"),
+    "ignores_if_match": ("求められた印と違っても、412 を返さずに続ける。", "if lacks_tag(request, tag) {", "if lacks_tag(request, tag) && name.len() == 0 {"),
+    "none_match_first": ("`If-Match` より先に `If-None-Match` を見て、412 のはずが 304 になる。",
+                         "if lacks_tag(request, tag) {", "if lacks_tag(request, tag) && !names_tag(request, tag) {"),
+    "range_on_head": ("HEAD でも範囲を見て、本文の付いた 206 を返す。", "if with_body && count > 0 {", "if count < LARGEST && count > 0 {"),
+    "outside_as_whole": ("file の外を頼まれたときに、416 ではなく全体を 200 で返す。", "None => build_outside(page, tag, count, stays),",
+                         "None => build_tagged(page, tag, name, contents, with_body, stays),"),
+    "forgets_other_tag": ("いまの印ではなく、空の印で `If-Range` を確かめる。変わっていない file でも、範囲に応じなくなる。",
+                          "asks_range(request, tag)", 'asks_range(request, b"")'),
     "stays_after_304": ("304 のときだけ、閉じるのに「続ける」と伝える。", "build_unmodified(page, tag, stays)", "build_unmodified(page, tag, true)"),
 }
 

@@ -48,7 +48,8 @@ fetch generics = record {
   File-ghosts = record { allows = generics.FileSession-ghosts.allows };
   loop-count = λ now.
       (now.count ≤ largest) × (now.file.session.run ≡ now.args.session.run)
-      × Loading now.args.name.now now.file.session.calls now.file.descriptor now.tag.old (take now.count now.contents.old);
+      × Loading now.args.name.now now.file.session.calls now.file.descriptor now.tag.old (take now.count now.contents)
+      × (length now.contents ≡ largest);
 }
 
 abbrev pub converse {𝓁} : ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send-future : send-future-Hidden {𝓁}⦄

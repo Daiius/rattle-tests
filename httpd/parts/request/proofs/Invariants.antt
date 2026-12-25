@@ -1,11 +1,12 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use None, Some, ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.request.crate.given use
-    all_blank-given, before-given, content_length-given, is_host-given, is_method-given, is_name-given, is_target-given, is_value-given, lists_tag-given, names_tag-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
+    all_blank-given, before-given, content_length-given, is_host-given, is_method-given, is_name-given, is_target-given, is_value-given, lists_tag-given, lone-given, tag_in-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
     word_length-given
-from Rattle.request.specs.Tags use any_is, any_names, items
+from Rattle.request.specs.Ranges use lone_after, lone_in
+from Rattle.request.specs.Tags use any_is, items, tag_among
 from Rattle.request.specs.Fields use is_blank, is_digit, is_host_byte, largest, number, until_blank
 from Rattle.request.specs.Fields use skip_blanks as skipped
 from Rattle.request.specs.Grammar use is_method_byte, is_visible
@@ -111,14 +112,24 @@ stays_open = record {
 -- ここまでの項目は、どれもその印ではなかった
 abbrev pub lists_tag {𝓁} : lists_tag-given {𝓁, _}
 lists_tag = record {
-  items = λ now. any_is now.tag.now (items now.value.now) ≡ any_is now.tag.now (items now.rest.now);
+  items = λ now. any_is now.weak now.tag.now (items now.value.now) ≡ any_is now.weak now.tag.now (items now.rest.now);
   items-measure = λ now. length now.rest;
 }
 
 -- 答えは、ここまでに見つかったかどうかと、残りのヘッダーだけで決まる
-abbrev pub names_tag {𝓁} : names_tag-given {𝓁, _}
-names_tag = record {
+abbrev pub tag_in {𝓁} : tag_in-given {𝓁, _}
+tag_in = record {
   rows = λ now.
-      any_names now.tag.now false (parse_headers now.line.rest.now) ≡ any_names now.tag.now now.found (parse_headers now.rest.now);
+      tag_among now.name.now now.weak now.tag.now none (parse_headers now.line.rest.now)
+      ≡ tag_among now.name.now now.weak now.tag.now now.found (parse_headers now.rest.now);
+  rows-measure = λ now. length now.rest;
+}
+
+-- 答えは、ここまでに見つかったものと、残りのヘッダーだけで決まる
+abbrev pub lone {𝓁} : lone-given {𝓁, _}
+lone = record {
+  rows = λ now.
+      lone_in now.name.now (parse_headers now.headers.now)
+      ≡ lone_after (elim now.found [ Some value ↦ some value.now | None ↦ none ]) now.name.now (parse_headers now.rest.now);
   rows-measure = λ now. length now.rest;
 }

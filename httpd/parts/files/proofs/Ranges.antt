@@ -1,0 +1,53 @@
+-- 範囲についての証明。
+--   inside_of    見つけた範囲は、空でなく、file の中にある
+--   adds_up      **となり合う 2 つの範囲をつなぐと、1 つの範囲になる**。分けて受け取っても、つなげば元の file に戻る
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.files.specs.Ranges use located, part
+from Rattle.request.specs.Ranges use Asked
+from native.Bool use leb, ltb
+from native.List use drop, drop-drop, take, take-nil
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Inside : (size : ℕ) → Option (ℕ × ℕ) → Type 0
+Inside size (some (start, stop)) = start < stop × stop ≤ size
+Inside _ none = Unit {0}
+
+pub inside_of : (size : ℕ) → 0 < size → (asked : Asked) → Inside size (located size asked)
+inside_of size some_size (some first, some last) = go (ltb first size) refl (leb first last) refl (ltb last size) refl
+  where
+    go : (one : Bool) → ltb first size ≡ one → (ordered : Bool) → leb first last ≡ ordered → (two : Bool) → ltb last size ≡ two
+        → Inside size (cond (one && ordered) (some (first, cond two (last + 1) size)) none)
+    go false _ _ _ _ _ = tt
+    go true _ false _ _ _ = tt
+    go true _ true order true less = (grind only order, grind only less)
+    go true is true _ false _ = (grind only is, omega)
+inside_of size some_size (some first, none) = go (ltb first size) refl
+  where
+    go : (one : Bool) → ltb first size ≡ one → Inside size (cond one (some (first, size)) none)
+    go true is = (grind only is, omega)
+    go false _ = tt
+inside_of size some_size (none, some zero) = tt
+inside_of size some_size (none, some (suc count)) = (omega, omega)
+inside_of size some_size (none, none) = tt
+
+take_more : (few more : ℕ) (l : List ℕ) → take few l ++ take more (drop few l) ≡ take (few + more) l
+take_more zero more l = ap (λ n. take n l) omega
+take_more (suc few) zero [] = sym (take-nil (suc few + 0))
+take_more (suc few) (suc more) [] = sym (take-nil (suc few + suc more))
+take_more (suc few) more (x ∷ rest) =
+    let same : suc (few + more) ≡ suc few + more = omega in
+    ap (x ∷◌) (take_more few more rest) ∙ ap (λ n. take n (x ∷ rest)) same
+
+pub adds_up : (start middle stop : ℕ) (contents : List ℕ) → start ≤ middle → middle ≤ stop
+    → part start middle contents ++ part middle stop contents ≡ part start stop contents
+adds_up start middle stop contents one two =
+    let here : middle ≡ start + (middle - start) = omega only one in
+    let long : (middle - start) + (stop - middle) ≡ stop - start = omega only (one, two) in
+    ap (λ n. part start middle contents ++ take (stop - middle) (drop n contents)) here
+    ∙ ap (λ it. part start middle contents ++ take (stop - middle) it) (sym (drop-drop (middle - start) start contents))
+    ∙ take_more (middle - start) (stop - middle) (drop start contents)
+    ∙ ap (λ n. take n (drop start contents)) long

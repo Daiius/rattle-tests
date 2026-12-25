@@ -58,6 +58,31 @@ check("directory と FIFO は 404、大きすぎる file は 500。* を付け�
 check("ない file は、* でも 404", condition("*", "/nothing").startswith(b"HTTP/1.1 404"))
 s = connect(); s.sendall(f"GET /small HTTP/1.1\r\nHost: a\r\nIf-None-Match: {tag}\r\n\r\n".encode()); first = s.recv(65536)
 s.sendall(request("/small")); check("304 のあとも、同じ接続で続けられる", same(first) and whole(rest(s)))
+# 範囲（Range）。big の中身と突き合わせる
+def part(ranges, path="/big", method="GET", more=""):
+    s = connect(); s.sendall(f"{method} {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n{''.join(f'Range: {it}' + chr(13) + chr(10) for it in ranges)}{more}\r\n".encode()); return rest(s)
+def is_part(got, start, stop):
+    return got.startswith(b"HTTP/1.1 206 Partial Content\r\n") and body(got) == big[start:stop] \
+        and f"\r\nContent-Range: bytes {start}-{stop - 1}/{len(big)}\r\n".encode() in got and f"\r\nContent-Length: {stop - start}\r\n".encode() in got
+is_all = lambda got: got.startswith(b"HTTP/1.1 200") and body(got) == big
+end = len(big); big_tag = tag_in(ask("/big")[0])
+check("5-9、5-、-5、終わりが file より後ろ", all(is_part(part([it]), *place) for it, place in (
+    ("bytes=5-9", (5, 10)), ("bytes=0-0", (0, 1)), ("bytes=5-", (5, end)), ("bytes=-5", (end - 5, end)), (f"bytes={end - 1}-", (end - 1, end)), ("bytes=9-999999", (9, end)), ("bytes=-999999", (0, end)), ("BYTES=5-9", (5, 10)))))
+cuts = [0, 1, 1000, 4096, 40000, end]
+check("分けて受け取ってつなぐと、元の file に戻る", b"".join(body(part([f"bytes={a}-{b - 1}"])) for a, b in zip(cuts, cuts[1:])) == big)
+check("file の外は 416", all((got := part([it])).startswith(b"HTTP/1.1 416") and body(got) == b"" and f"\r\nContent-Range: bytes */{end}\r\n".encode() in got for it in (f"bytes={end}-", f"bytes={end}-{end + 5}", "bytes=-0")))
+check("読めない範囲、複数の範囲、2 つの Range は無視して全体を返す", all(is_all(part(it)) for it in (
+    ["bytes=9-5"], ["bytes=-"], ["bytes="], ["bytes=a-b"], ["bytes=1-2,5-6"], ["lines=1-2"], ["bytes 1-2"], ["bytes=1-2", "bytes=1-2"], ["bytes=" + "9" * 30 + "-"])))
+check("If-Range が今の印なら 206、違えば全体", is_part(part(["bytes=5-9"], more=f"If-Range: {big_tag}\r\n"), 5, 10) and all(
+    is_all(part(["bytes=5-9"], more=f"If-Range: {it}\r\n")) for it in ('"x"', "W/" + big_tag, "Sat, 26 Dec 2026 00:00:00 GMT")))
+check("If-None-Match が先で、合えば 304", part(["bytes=5-9"], more=f"If-None-Match: {big_tag}\r\n").startswith(b"HTTP/1.1 304"))
+is_412 = lambda got: got.startswith(b"HTTP/1.1 412") and body(got) == b"" and tag_in(got) == big_tag
+check("If-Match が違えば 412、合えば続ける", all(is_412(part(["bytes=5-9"], more=f"If-Match: {it}\r\n")) for it in ('"x"', "W/" + big_tag, '"x", "y"')) and all(
+    is_part(part(["bytes=5-9"], more=f"If-Match: {it}\r\n"), 5, 10) for it in (big_tag, "*", '"x", ' + big_tag, f'"x"\r\nIf-Match: {big_tag}')))
+check("If-Match が If-None-Match より先。HEAD も 412", is_412(part([], more=f'If-None-Match: {big_tag}\r\nIf-Match: "x"\r\n')) and is_412(part([], method="HEAD", more='If-Match: "x"\r\n')))
+check("ない file は、If-Match があっても 404", part([], "/nothing", more='If-Match: "x"\r\n').startswith(b"HTTP/1.1 404"))
+got = part(["bytes=5-9"], method="HEAD"); check("HEAD では範囲を見ない", got.startswith(b"HTTP/1.1 200") and body(got) == b"" and f"Content-Length: {end}\r\n".encode() in got)
+open(public + "/empty", "w").close(); got = part(["bytes=0-"], "/empty"); check("空の file は、範囲を頼まれても 200", got.startswith(b"HTTP/1.1 200") and body(got) == b"")
 os.utime(small, ns=(it.st_atime_ns, it.st_mtime_ns + 1)); got = condition(tag)
 check("更新時刻が 1 ナノ秒でも違えば、新しい印で 200", whole(got) and tag_in(got) != tag)
 os.utime(small, ns=(0, -1)); got = condition(tag)

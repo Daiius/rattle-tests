@@ -1,4 +1,4 @@
--- `If-None-Match` の読み方（RFC 9110 13.1.2 節）。client は「前にもらった印」を `,` で区切って並べてくる。
+-- `If-None-Match` と `If-Match` の読み方（RFC 9110 13.1 節）。client は「前にもらった印」を `,` で区切って並べてくる。
 -- その中に今の印があれば、本文を送り直さなくてよい。
 
 from Prim.Native.Nat use ℕ
@@ -10,15 +10,15 @@ from Rattle.request.specs.Parse use parse_headers, parse_line
 from Rattle.request.specs.Text use text
 from native.Bool use eqb
 from native.List use drop
-from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
--- 1 つの項目が今の印を指しているか。`W/` は「弱い印」の意味で、ここでは外して比べる
-abbrev pub is_this : (tag item : List ℕ) → Bool
-is_this tag item =
+-- 1 つの項目が今の印を指しているか。`W/` は「弱い印」の意味。`weak` なら、ここでは外して比べる。そうでなければ、弱い印はどれとも同じにならない
+abbrev pub is_this : (weak : Bool) (tag item : List ℕ) → Bool
+is_this weak tag item =
     let it = word item in
-    list_eq eqb (cond (starts_with eqb it (text "W/")) (drop 2 it) it) tag
+    list_eq eqb (cond (weak && starts_with eqb it (text "W/")) (drop 2 it) it) tag
 
 abbrev pub onto : (byte : ℕ) → List (List ℕ) → List (List ℕ)
 onto byte [] = [ [ byte ] ]
@@ -29,26 +29,40 @@ abbrev pub items : (value : List ℕ) → List (List ℕ)
 items [] = [ [] ]
 items (byte ∷ rest) = cond (eqb byte 44) ([] ∷ items rest) (onto byte (items rest))
 
-abbrev pub any_is : (tag : List ℕ) → List (List ℕ) → Bool
-any_is _ [] = false
-any_is tag (item ∷ more) = is_this tag item || any_is tag more
+abbrev pub any_is : (weak : Bool) (tag : List ℕ) → List (List ℕ) → Bool
+any_is _ _ [] = false
+any_is weak tag (item ∷ more) = is_this weak tag item || any_is weak tag more
 
-abbrev pub lists_tag : (tag value : List ℕ) → Bool
-lists_tag tag value = any_is tag (items value)
+abbrev pub lists_tag : (weak : Bool) (tag value : List ℕ) → Bool
+lists_tag weak tag value = any_is weak tag (items value)
 
 -- `*` は「何かあればよい」の意味。値の全体が `*` のときだけで、印と並べることはできない。`"a,*,b"` は、そういう名前の 1 つの印である
 abbrev pub is_any : (value : List ℕ) → Bool
 is_any value = list_eq eqb (word value) (text "*")
 
-abbrev pub header_names : (tag : List ℕ) → Header → Bool
-header_names tag (name, value) = same_name name (text "If-None-Match") && (is_any value || lists_tag tag value)
+abbrev pub was : Option Bool → Bool
+was (some found) = found
+was none = false
 
--- `found` は、それより前のヘッダーにあったか。ヘッダーが読めなければ、ないとみなす
-abbrev pub any_names : (tag : List ℕ) (found : Bool) → Option (List Header) → Bool
-any_names _ _ none = false
-any_names _ found (some []) = found
-any_names tag found (some (header ∷ rest)) = any_names tag (header_names tag header || found) (some rest)
+-- `name` というヘッダーを探す。`found` は、それより前になければ none、あれば、その中に印があったか
+abbrev pub noted : (name : List ℕ) (weak : Bool) (tag : List ℕ) (found : Option Bool) → Header → Option Bool
+noted name weak tag found (its_name, value) =
+    cond (same_name its_name name) (some (is_any value || lists_tag weak tag value || was found)) found
+
+-- 残りのヘッダーも見た答え。ヘッダーが読めなければ、ないとみなす
+abbrev pub tag_among : (name : List ℕ) (weak : Bool) (tag : List ℕ) (found : Option Bool) → Option (List Header) → Option Bool
+tag_among _ _ _ _ none = none
+tag_among _ _ _ found (some []) = found
+tag_among name weak tag found (some (header ∷ rest)) = tag_among name weak tag (noted name weak tag found header) (some rest)
+
+abbrev pub tag_in : (name : List ℕ) (weak : Bool) (input tag : List ℕ) → Option Bool
+tag_in name weak input tag =
+    elim (parse_line input) [ some (_, _, rest) ↦ tag_among name weak tag none (parse_headers rest) | none ↦ none ]
 
 -- **リクエストの `If-None-Match` に、その印があるか**
 abbrev pub names_tag : (input tag : List ℕ) → Bool
-names_tag input tag = elim (parse_line input) [ some (_, _, rest) ↦ any_names tag false (parse_headers rest) | none ↦ false ]
+names_tag input tag = was (tag_in (text "If-None-Match") true input tag)
+
+-- **リクエストに `If-Match` があるのに、その印がないか。** 「この印のままなら応じてほしい」の意味で、弱い印は使えない（13.1.1 節）
+abbrev pub lacks_tag : (input tag : List ℕ) → Bool
+lacks_tag input tag = elim (tag_in (text "If-Match") false input tag) [ some found ↦ not found | none ↦ false ]

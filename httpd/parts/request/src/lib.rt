@@ -35,7 +35,10 @@ const HOST: [u8; 4] = *b"Host";
 const TRANSFER_ENCODING: [u8; 17] = *b"Transfer-Encoding";
 const CONTENT_LENGTH: [u8; 14] = *b"Content-Length";
 const CONNECTION: [u8; 10] = *b"Connection";
+const IF_MATCH: [u8; 8] = *b"If-Match";
 const IF_NONE_MATCH: [u8; 13] = *b"If-None-Match";
+const IF_RANGE: [u8; 8] = *b"If-Range";
+const RANGE: [u8; 5] = *b"Range";
 const KEEP_ALIVE: [u8; 10] = *b"keep-alive";
 const LARGEST: usize = 1000000000000000;
 
@@ -393,6 +396,33 @@ pub fn parse<'a>(input: &'a [u8]) -> Option<Request<'a>>
     }
 }
 
+/// ヘッダーを 1 行読み、残りと一緒に返す。空行まで来ていれば `Some(None)`、読めない行なら `None`。
+fn next_header<'a>(rest: &'a [u8]) -> Option<Option<(Header<'a>, &'a [u8])>>
+    ensures {
+        elim result [
+            Some it ↦ elim it [
+                Some (header, more) ↦
+                    (specs.parse_headers rest.now ≡ specs.add (Some (header.name.now, header.value.now)) (specs.parse_headers more.now))
+                    × length more.now < length rest.now
+                | None ↦ specs.parse_headers rest.now ≡ Some []
+            ]
+            | None ↦ specs.parse_headers rest.now ≡ None
+        ]
+    }
+{
+    let row = before(10, rest);
+    if row.len() == rest.len() {
+        return None;
+    }
+    if row.len() == 1 && row[0] == 13 {
+        return Some(None);
+    }
+    match parse_header(row) {
+        Some(header) => Some(Some((header, after(10, rest)))),
+        None => None,
+    }
+}
+
 /// 同じ接続で次のリクエストを待ってよいヘッダーか。
 fn allows_next(header: Header<'_>) -> bool
     ensures { result ≡ specs.allows_next (header.name.now, header.value.now) }
@@ -409,40 +439,36 @@ pub fn stays_open(input: &[u8]) -> bool
     };
     let mut rest = line.rest;
     'rows: loop {
-        let row = before(10, rest);
-        if row.len() == rest.len() {
-            return false;
+        match next_header(rest) {
+            None => return false,
+            Some(None) => return true,
+            Some(Some((header, more))) => {
+                if !allows_next(header) {
+                    return false;
+                }
+                rest = more;
+            }
         }
-        if row.len() == 1 && row[0] == 13 {
-            return true;
-        }
-        let Some(header) = parse_header(row) else {
-            return false;
-        };
-        if !allows_next(header) {
-            return false;
-        }
-        rest = after(10, rest);
     }
 }
 
-/// `If-None-Match` の項目 1 つが、その印を指しているか。
-fn is_this(tag: &[u8], item: &[u8]) -> bool
-    ensures { result ≡ specs.is_this tag.now item.now }
+/// 項目 1 つが、その印を指しているか。`weak` なら、`W/` を外して比べる。
+fn is_this(weak: bool, tag: &[u8], item: &[u8]) -> bool
+    ensures { result ≡ specs.is_this weak tag.now item.now }
 {
     let it = word(item);
-    let bare = if it.starts_with(b"W/") { it.split_at(2).1 } else { it };
+    let bare = if weak && it.starts_with(b"W/") { it.split_at(2).1 } else { it };
     bare == tag
 }
 
 /// `,` で区切って並んでいる中に、その印があるか。
-fn lists_tag(tag: &[u8], value: &[u8]) -> bool
-    ensures { result ≡ specs.lists_tag tag.now value.now }
+fn lists_tag(weak: bool, tag: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.lists_tag weak tag.now value.now }
 {
     let mut rest = value;
     'items: loop {
         let item = before(44, rest);
-        if is_this(tag, item) {
+        if is_this(weak, tag, item) {
             return true;
         }
         if item.len() == rest.len() {
@@ -452,33 +478,136 @@ fn lists_tag(tag: &[u8], value: &[u8]) -> bool
     }
 }
 
-fn header_names(tag: &[u8], header: Header<'_>) -> bool
-    ensures { result ≡ specs.header_names tag.now (header.name.now, header.value.now) }
+/// `name` というヘッダーなら、その中に印があるかを `found` に加える。
+fn noted(name: &[u8], weak: bool, tag: &[u8], found: Option<bool>, header: Header<'_>) -> Option<bool>
+    ensures { result ≡ specs.noted name.now weak tag.now found (header.name.now, header.value.now) }
 {
-    same_name(header.name, &IF_NONE_MATCH) && (word(header.value) == b"*" || lists_tag(tag, header.value))
+    if !same_name(header.name, name) {
+        return found;
+    }
+    let was = match found {
+        Some(was) => was,
+        None => false,
+    };
+    Some(word(header.value) == b"*" || lists_tag(weak, tag, header.value) || was)
+}
+
+/// `name` というヘッダーに、その印があるか。ヘッダーがないか、正しいリクエストでなければ `None`。
+fn tag_in(name: &[u8], weak: bool, input: &[u8], tag: &[u8]) -> Option<bool>
+    ensures { result ≡ specs.tag_in name.now weak input.now tag.now }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    let mut rest = line.rest;
+    let mut found = None;
+    'rows: loop {
+        match next_header(rest) {
+            None => return None,
+            Some(None) => return found,
+            Some(Some((header, more))) => {
+                found = noted(name, weak, tag, found, header);
+                rest = more;
+            }
+        }
+    }
 }
 
 /// client が、その印の付いた応答をもう持っていると言っているか。正しいリクエストでなければ `false`。
 pub fn names_tag(input: &[u8], tag: &[u8]) -> bool
     ensures { result ≡ specs.names_tag input.now tag.now }
 {
-    let Some(line) = parse_line(input) else {
-        return false;
-    };
-    let mut rest = line.rest;
-    let mut found = false;
-    'rows: loop {
-        let row = before(10, rest);
-        if row.len() == rest.len() {
-            return false;
-        }
-        if row.len() == 1 && row[0] == 13 {
-            return found;
-        }
-        let Some(header) = parse_header(row) else {
-            return false;
+    match tag_in(&IF_NONE_MATCH, true, input, tag) {
+        Some(found) => found,
+        None => false,
+    }
+}
+
+/// client が、別の印のものを求めているか。正しいリクエストでなければ `false`。
+pub fn lacks_tag(input: &[u8], tag: &[u8]) -> bool
+    ensures { result ≡ specs.lacks_tag input.now tag.now }
+{
+    match tag_in(&IF_MATCH, false, input, tag) {
+        Some(found) => !found,
+        None => false,
+    }
+}
+
+/// `Range` の値を読む。`5-9` は `(Some(5), Some(9))`、`5-` は `(Some(5), None)`、`-5` は `(None, Some(5))`。
+/// 1 つの正しい範囲でなければ `None`。
+fn byte_range(value: &[u8]) -> Option<(Option<usize>, Option<usize>)>
+    ensures { result ≡ specs.byte_range value.now }
+{
+    let it = word(value);
+    let set = after(61, it);
+    let first = before(45, set);
+    if !(same_name(before(61, it), b"bytes") && first.len() < set.len()) {
+        return None;
+    }
+    let last = after(45, set);
+    if first.len() == 0 {
+        return match content_length(last) {
+            Some(count) => Some((None, Some(count))),
+            None => None,
         };
-        found = header_names(tag, header) || found;
-        rest = after(10, rest);
+    }
+    let Some(from) = content_length(first) else {
+        return None;
+    };
+    if last.len() == 0 {
+        return Some((Some(from), None));
+    }
+    match content_length(last) {
+        Some(to) => if from <= to { Some((Some(from), Some(to))) } else { None },
+        None => None,
+    }
+}
+
+/// その名前のヘッダーの値。なければ `Some(None)`、2 つ以上あるか、読めない行があれば `None`。
+fn lone<'a>(headers: &'a [u8], name: &[u8]) -> Option<Option<&'a [u8]>>
+    ensures {
+        elim result [
+            Some it ↦ specs.lone_in name.now (specs.parse_headers headers.now) ≡ Some (elim it [ Some value ↦ Some value.now | None ↦ None ])
+            | None ↦ specs.lone_in name.now (specs.parse_headers headers.now) ≡ None
+        ]
+    }
+{
+    let mut rest = headers;
+    let mut found = None;
+    'rows: loop {
+        match next_header(rest) {
+            None => return None,
+            Some(None) => return Some(found),
+            Some(Some((header, more))) => {
+                if same_name(header.name, name) {
+                    if found.is_some() {
+                        return None;
+                    }
+                    found = Some(header.value);
+                }
+                rest = more;
+            }
+        }
+    }
+}
+
+/// client が頼んでいる範囲。`tag` は、いまの file の印。頼んでいないか、全体を返すほうがよければ `None`。
+pub fn asks_range(input: &[u8], tag: &[u8]) -> Option<(Option<usize>, Option<usize>)>
+    ensures { result ≡ specs.asks_range input.now tag.now }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    let is_same_file = match lone(line.rest, &IF_RANGE) {
+        None => false,
+        Some(None) => true,
+        Some(Some(value)) => word(value) == tag,
+    };
+    if !is_same_file {
+        return None;
+    }
+    match lone(line.rest, &RANGE) {
+        Some(Some(value)) => byte_range(value),
+        _ => None,
     }
 }

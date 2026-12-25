@@ -3,20 +3,22 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Building
 pub mod Meaning
+pub mod Ranges
 pub mod Tags
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 use Rattle.files.crate.needs as needs
-from Rattle.files.crate.proofs.Building use in_a_row, is_a_path, short_name, starting_with, takes_both
+from Rattle.files.crate.proofs.Building use in_a_long_row, in_a_row, is_a_path, starting_with, takes_both
+from Rattle.files.crate.proofs.Ranges use Inside, inside_of
 from Rattle.files.crate.proofs.Tags use one_more_digit
 from Rattle.files.specs use
     after_tag, before_tag,
     AT_FDCWD, Ended, Opened, Transfers, after_size, before_kind, before_size, closed, decimal, done, found_in, how, is_file_byte,
-    hex, kind_of, no_file, opening, path_of, reading
+    hex, before_partial_kind, kind_of, part, placed_at, text, no_file, opening, path_of, reading, located
 from Rattle.files.specs.Lemmas.Records use
-    at_end, fails, joins, length_take, moved, not_negative, nothing, read_after, split_length, take_shortens, took, was_refused
+    at_end, fails, joins, length_take, not_negative, nothing, read_after, split_length, take_shortens, took, was_refused
 from Rattle.request.specs.Headers use every
 from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing, length_joined, read_transfers
 from Rattle.std.specs.System.Io use Exchange, bytes_read
@@ -25,9 +27,8 @@ from RattleDenotation.Platform use SystemRequest
 from RattleGenerated.Prelude use Ok
 from RattleIntegers.Integer use pos
 from RattleStatements.Proofs.OwnCalls use own_steps
-from native.Bool use eqb, leb
 from native.List use drop, length, length-set, set, take
-from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -133,6 +134,43 @@ build_tagged-returns known =
           (λ i. take (way.value-is i) ((known.end-page ∙ way.page-is) i))
           ∙ five ∙ sym (append_nothing _) ∙ shape [] ∙ ap chosen (sym way.if-with_body.is)
     ]
+
+-- ---- 一部だけを返す
+
+pub locate-returns-clause-inside {𝓁} : needs.locate-returns-clause-inside-goal {𝓁}
+locate-returns-clause-inside known =
+    let size = known.args.size in
+    let is : known.match-asked.value ≡ located size known.args.asked = grind default_tactic in
+    subst (Inside size) (sym is) (inside_of size known.requires known.args.asked)
+
+pub append_place-returns-clause-adds {𝓁} : needs.append_place-returns-clause-adds-goal {𝓁}
+append_place-returns-clause-adds known =
+    let size = decimal known.args.size in
+    let one = known.append_decimal-count.ensures.adds ∙ ap (◌++ decimal known.args.start) known.append-count.ensures.adds in
+    let two = known.append-count-2.ensures.adds ∙ ap (◌++ text "-") one in
+    let three = known.append_decimal-count-2.ensures.adds ∙ ap (◌++ decimal (known.args.stop - 1)) two in
+    let four = known.append-count-3.ensures.adds ∙ ap (◌++ text "/") three in
+    ap (take known.append_decimal.result) known.end-page ∙ known.append_decimal.ensures.adds ∙ ap (◌++ size) four
+    ∙ in_a_long_row (take known.args.count known.args.page.old) _ (decimal known.args.start) (text "-") (decimal (known.args.stop - 1)) (text "/") size
+
+pub build_partial-returns {𝓁} : needs.build_partial-returns-goal {𝓁}
+build_partial-returns known =
+    let name = known.args.name.now in
+    let tag = known.args.tag.now in
+    let start = known.args.start in
+    let stop = known.args.stop in
+    let contents = known.args.contents.now in
+    let after = after_tag known.args.stays in
+    let body = part start stop contents in
+    let place = placed_at start stop (length contents) in
+    let one = known.append_place-count.ensures.adds
+          ∙ λ i. known.append_start-count.ensures.adds i ++ placed_at start stop (known.len.ensures.value i) in
+    let two = known.append_tag-count.ensures.adds ∙ ap (◌++ (before_tag ++ (tag ++ after))) one in
+    let body_is = known.split_at-2.ensures.front ∙ ap (take (stop - start)) known.split_at.ensures.rest in
+    ap (take known.append.result) known.end-page ∙ known.append.ensures.adds ∙ (λ i. two i ++ body_is i)
+    ∙ in_a_long_row before_partial_kind (kind_of name) before_size (decimal (stop - start)) place (before_tag ++ (tag ++ after)) body
+    ∙ ap (λ it. before_partial_kind ++ (kind_of name ++ (before_size ++ (decimal (stop - start) ++ (place ++ it)))))
+        (append_assoc before_tag (tag ++ after) body ∙ ap (before_tag ++◌) (append_assoc tag after body))
 
 -- ---- 読む
 

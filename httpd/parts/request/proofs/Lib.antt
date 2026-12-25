@@ -11,22 +11,21 @@ pub mod Words
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 use Rattle.request.crate.needs as needs
 from Rattle.request.crate.proofs.Cutting use behind, found_here, no_longer, nothing_behind, nowhere, one_more
 from Rattle.request.crate.proofs.Names use other_length, other_letter, same_letter
 from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked, shorter_after
-from Rattle.request.crate.proofs.Rows use allows_at_end, allows_bad, allows_row, at_end, blank, cut_off, good_row, names_at_end, names_row, seen_other
+from Rattle.request.crate.proofs.Rows use at_end, blank, continues, cut_off, ends, good_row, seen_other, unreadable
 from Rattle.request.crate.proofs.Tags use hit, missed, onward
-from Rattle.request.specs.Tags use any_is, any_names, header_names, is_this, items, names_tag
+from Rattle.request.specs.Tags use any_is, is_this, items
 from Rattle.request.crate.proofs.Words use at_blank, at_letter, front_word, no_longer_word, too_large
-from Rattle.request.specs.Fields use all_allow, allows_next, content_length, filled, is_blank, is_digit, is_host, largest, number, skip_blanks, until_blank, word
+from Rattle.request.specs.Fields use content_length, filled, is_blank, is_digit, is_host, largest, number, until_blank, word
 from Rattle.request.specs.Grammar use Request
 from Rattle.request.specs.Headers use Header, every, same_name
 from Rattle.request.specs.Lemmas.Line use line_sound
 from Rattle.request.specs.Lemmas.Meaning use refused, rest_fits, sound
-from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked
-from Rattle.request.specs.Parse use after, before, conclude, parse, set_length, parse_line, parse_header, parse_headers, size_from, stays_open, take_header
+from Rattle.request.specs.Parse use after, before, add, parse, set_length, parse_line, parse_header, parse_headers, size_from, take_header
 from Rattle.request.specs.Text use text
 from Rattle.request.types use Request as Found
 from native.Bool use leb
@@ -287,72 +286,67 @@ parse-returns-clause-follows_grammar known =
     let computed : Computed known.args.input.now known.match-read_headers.value = grind default_tactic in
     follows _ _ computed
 
--- ---- 続けてよいか
+-- ---- ヘッダーを 1 行ずつ読む
 
--- 1 行目が読めたなら、答えはヘッダーだけで決まる
-by_headers : (answer : Option (List Header) → Bool) {input method target rest : List ℕ} → parse_line input ≡ some (method, target, rest)
-    → elim (parse_line input) as (λ _. Bool) [ some (_, _, rest) ↦ answer (parse_headers rest) | none ↦ false ] ≡ answer (parse_headers rest)
-by_headers answer = ap λ read. elim read as (λ _. Bool) [ some (_, _, rest) ↦ answer (parse_headers rest) | none ↦ false ]
+pub next_header-returns-then-len-len {𝓁} : needs.next_header-returns-then-len-len-goal {𝓁}
+next_header-returns-then-len-len known =
+    cut_off known.args.rest.now known.before-row.result.now known.before-row.ensures.value
+      (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)
 
-pub stays_open-returns-then-len-len {𝓁} : needs.stays_open-returns-then-len-len-goal {𝓁}
-stays_open-returns-then-len-len known =
-    let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
-            grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
-    sym (by_headers all_allow {input = known.args.input.now} line_is ∙ known.rows.invariant
-      ∙ ap all_allow (cut_off known.rows.rest.now known.before-row.result.now known.before-row.ensures.value
-          (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)))
-
-pub stays_open-returns-then-row-eq13 {𝓁} : needs.stays_open-returns-then-row-eq13-goal {𝓁}
-stays_open-returns-then-row-eq13 known =
+pub next_header-returns-then-row-eq13 {𝓁} : needs.next_header-returns-then-row-eq13-goal {𝓁}
+next_header-returns-then-row-eq13 known =
     let row = known.before-row.result.now in
-    let l = known.rows.rest.now in
+    let l = known.args.rest.now in
     let row_is = known.before-row.ensures.value in
-    let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
-            grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
-    sym (by_headers all_allow {input = known.args.input.now} line_is ∙ known.rows.invariant
-      ∙ allows_at_end l row row_is
-          (omega (ap length row_is, no_longer 10 l))
-          (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
-          (blank row _ (sym known.len-3.ensures.value ∙ known.if-len-eq1.is) known.element-row.is known.if-row-eq13.is))
+    ends l row row_is
+      (omega (ap length row_is, no_longer 10 l))
+      (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
+      (blank row _ (sym known.len-3.ensures.value ∙ known.if-len-eq1.is) known.element-row.is known.if-row-eq13.is)
 
-pub stays_open-rows-smaller {𝓁} : needs.stays_open-rows-smaller-goal {𝓁}
-stays_open-rows-smaller known =
-    omega only (shared known.rows.rest.now known.before-row.result.now _ known.before-row.ensures.value known.after-rest.ensures.value
-      λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
-
-pub stays_open-rows-preserved {𝓁} : needs.stays_open-rows-preserved-goal {𝓁}
-stays_open-rows-preserved known =
+pub next_header-returns {𝓁} : needs.next_header-returns-goal {𝓁}
+next_header-returns known =
     let row = known.before-row.result.now in
-    let l = known.rows.rest.now in
+    let l = known.args.rest.now in
     let row_is = known.before-row.ensures.value in
-    let header = known.in-Some-parse_header.field-0 in
+    let bound : length row ≤ length l = omega only (ap length row_is, no_longer 10 l) in
     let differs : length row ≢ length l =
             λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value) in
-    let good : parse_header row ≡ some (header.name.now, header.value.now) =
-            grind_qf only (known.parse_header-header.ensures.value, known.in-Some-parse_header.is) in
     let other = seen_other row (elim known.not-then-len-eq1.branch [
               | inl way ↦ inl λ one. way.if-len-eq1.is (known.len-3.ensures.value ∙ one)
               | inr way ↦ inr (way.element-row.value, way.element-row.is, way.if-row-eq13.is)
             ]) in
-    known.rows.invariant
-    ∙ allows_row l row row_is (omega only (ap length row_is, no_longer 10 l)) differs other (header.name.now, header.value.now) good
-    ∙ ap (◌&& all_allow (parse_headers (after 10 l))) (sym known.allows_next.ensures.value ∙ known.if-not-allows_next.is)
-    ∙ ap (λ rest. all_allow (parse_headers rest)) (sym known.after-rest.ensures.value)
+    elim known.match-parse_header.branch [
+      | inl way ↦
+          let header = way.in-Some.field-0 in
+          let good : parse_header row ≡ some (header.name.now, header.value.now) =
+                  grind_qf only (known.parse_header.ensures.value, way.in-Some.is) in
+          let more_is = way.after.ensures.value in
+          let smaller = shared l row _ row_is more_is differs in
+          let reads = continues l row row_is bound differs other (header.name.now, header.value.now) good
+                ∙ ap (λ more. add (some (header.name.now, header.value.now)) (parse_headers more)) (sym more_is) in
+          grind_qf only (way.value-2-is, reads, smaller)
+      | inr way ↦
+          let bad : parse_header row ≡ none = grind_qf only (known.parse_header.ensures.value, way.in-None.is) in
+          let refuses = unreadable l row row_is bound differs other bad in
+          grind_qf only (way.value-2-is, refuses)
+    ]
 
 -- ---- `If-None-Match`
 
 pub lists_tag-returns-then-is_this {𝓁} : needs.lists_tag-returns-then-is_this-goal {𝓁}
 lists_tag-returns-then-is_this known =
+    let weak = known.args.weak in
     let tag = known.args.tag.now in
-    sym (known.items.invariant ∙ hit tag known.items.rest.now
-      (ap (is_this tag) (sym known.before-item.ensures.value) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is))
+    sym (known.items.invariant ∙ hit weak tag known.items.rest.now
+      (ap (is_this weak tag) (sym known.before-item.ensures.value) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is))
 
 pub lists_tag-returns-then-len-len {𝓁} : needs.lists_tag-returns-then-len-len-goal {𝓁}
 lists_tag-returns-then-len-len known =
+    let weak = known.args.weak in
     let tag = known.args.tag.now in
     let item_is = known.before-item.ensures.value in
-    sym (known.items.invariant ∙ missed tag known.items.rest.now
-      (ap (is_this tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
+    sym (known.items.invariant ∙ missed weak tag known.items.rest.now
+      (ap (is_this weak tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
       (ap length (sym item_is) ∙ sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value))
 
 mod _ (item l : List ℕ) (item_is : item ≡ before 44 l) (one two : ℕ) (one_is : one ≡ length item) (two_is : two ≡ length l)
@@ -364,13 +358,14 @@ mod _ (item l : List ℕ) (item_is : item ≡ before 44 l) (one two : ℕ) (one_
 
 pub lists_tag-items-preserved {𝓁} : needs.lists_tag-items-preserved-goal {𝓁}
 lists_tag-items-preserved known =
+    let weak = known.args.weak in
     let tag = known.args.tag.now in
     let l = known.items.rest.now in
     let item_is = known.before-item.ensures.value in
     known.items.invariant
-    ∙ onward tag l (ap (is_this tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
+    ∙ onward weak tag l (ap (is_this weak tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
         (comma_there _ l item_is _ _ known.len.ensures.value known.len-2.ensures.value known.if-len-len.is)
-    ∙ ap (λ it. any_is tag (items it)) (sym known.after-rest.ensures.value)
+    ∙ ap (λ it. any_is weak tag (items it)) (sym known.after-rest.ensures.value)
 
 pub lists_tag-items-smaller {𝓁} : needs.lists_tag-items-smaller-goal {𝓁}
 lists_tag-items-smaller known =
@@ -378,53 +373,3 @@ lists_tag-items-smaller known =
     let short = comma_there _ l known.before-item.ensures.value _ _ known.len.ensures.value known.len-2.ensures.value known.if-len-len.is in
     omega only (shorter_after 44 l short, ap length known.after-rest.ensures.value)
 
-pub names_tag-returns-then-len-len {𝓁} : needs.names_tag-returns-then-len-len-goal {𝓁}
-names_tag-returns-then-len-len known =
-    let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
-            grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
-    let tag = known.args.tag.now in
-    sym (by_headers (any_names tag false) {input = known.args.input.now} line_is ∙ known.rows.invariant
-      ∙ ap (any_names tag known.rows.found) (cut_off known.rows.rest.now known.before-row.result.now known.before-row.ensures.value
-          (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)))
-
-pub names_tag-returns-then-row-eq13 {𝓁} : needs.names_tag-returns-then-row-eq13-goal {𝓁}
-names_tag-returns-then-row-eq13 known =
-    let row = known.before-row.result.now in
-    let l = known.rows.rest.now in
-    let row_is = known.before-row.ensures.value in
-    let line_is : parse_line known.args.input.now ≡ some (known.in-Some.field-0.method.now, known.in-Some.field-0.target.now, known.in-Some.field-0.rest.now) =
-            grind_qf only (known.parse_line-line.ensures.value, known.in-Some.is) in
-    let tag = known.args.tag.now in
-    sym (by_headers (any_names tag false) {input = known.args.input.now} line_is ∙ known.rows.invariant
-      ∙ names_at_end l row row_is
-          (omega (ap length row_is, no_longer 10 l))
-          (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
-          (blank row _ (sym known.len-3.ensures.value ∙ known.if-len-eq1.is) known.element-row.is known.if-row-eq13.is)
-          tag known.rows.found)
-
-pub names_tag-rows-smaller {𝓁} : needs.names_tag-rows-smaller-goal {𝓁}
-names_tag-rows-smaller known =
-    omega only (shared known.rows.rest.now known.before-row.result.now _ known.before-row.ensures.value known.after-rest.ensures.value
-      λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
-
-pub names_tag-rows-preserved {𝓁} : needs.names_tag-rows-preserved-goal {𝓁}
-names_tag-rows-preserved known =
-    let row = known.before-row.result.now in
-    let l = known.rows.rest.now in
-    let row_is = known.before-row.ensures.value in
-    let header = known.in-Some-parse_header.field-0 in
-    let tag = known.args.tag.now in
-    let differs : length row ≢ length l =
-            λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value) in
-    let good : parse_header row ≡ some (header.name.now, header.value.now) =
-            grind_qf only (known.parse_header-header.ensures.value, known.in-Some-parse_header.is) in
-    let other = seen_other row (elim known.not-then-len-eq1.branch [
-              | inl way ↦ inl λ one. way.if-len-eq1.is (known.len-3.ensures.value ∙ one)
-              | inr way ↦ inr (way.element-row.value, way.element-row.is, way.if-row-eq13.is)
-            ]) in
-    let found_is : header_names tag (header.name.now, header.value.now) || known.rows.found ≡ known.after-if-header_names.value =
-            grind_qf only (known.header_names.ensures.value, known.after-if-header_names.branch) in
-    known.rows.invariant
-    ∙ names_row l row row_is (omega only (ap length row_is, no_longer 10 l)) differs other (header.name.now, header.value.now) good
-        tag known.rows.found
-    ∙ (λ i. any_names tag (found_is i) (parse_headers (sym known.after-rest.ensures.value i)))

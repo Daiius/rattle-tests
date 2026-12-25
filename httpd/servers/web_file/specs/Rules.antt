@@ -3,8 +3,8 @@
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
 from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, request_timeout, respond, wanted
 from Rattle.core.specs.Numbers.Int use unsigned
-from Rattle.files.specs use largest, not_modified, path_of, tag_of, tagged_page
-from Rattle.request.specs use names_tag
+from Rattle.files.specs use largest, located, not_modified, not_the_same, outside, partial_page, path_of, tag_of, tagged_page
+from Rattle.request.specs use asks_range, lacks_tag, names_tag
 from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
@@ -17,7 +17,7 @@ from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_ca
 from RattleIntegers.Integer use negsuc, pos
 from native.Bool use leb, ltb
 from native.List use length
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -72,11 +72,12 @@ pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) 
       → IsRead descriptor size call → call.result ≡ pos (suc count) → length contents + size ≤ largest
       → Loading name (calls ++ [ call ]) descriptor tag (contents ++ bytes_read call)
 
--- 探した結果。`unread` は、印だけを調べて読まなかった
+-- 探した結果。`unread` と `stale` は、印だけを調べて読まなかった。`stale` は、client が別の印のものを求めていた
 pub data Found : Type 0 where
   missing : Found
   too_large : Found
   unread : (tag : List ℕ) → Found
+  stale : (tag : List ℕ) → Found
   read : (tag contents : List ℕ) → Found
 
 -- 読み終えて、閉じた。**`read` なら、file の終わり（read が 0 を返す）か、上限まで読んだ。** 途中までの中身を全体として返すことはない
@@ -95,6 +96,9 @@ pub data Fetched (name : List ℕ) : (calls : List Exchange) (found : Found) →
   skipped : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (close : Exchange)
       → Loading name calls descriptor tag [] → IsClose descriptor close
       → Fetched name (calls ++ [ close ]) (unread tag)
+  refused : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (close : Exchange)
+      → Loading name calls descriptor tag [] → IsClose descriptor close
+      → Fetched name (calls ++ [ close ]) (stale tag)
   whole : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) (size : ℕ) (last close : Exchange)
       → Loading name calls descriptor tag contents
       → IsRead descriptor size last → last.result ≡ pos 0 → IsClose descriptor close
@@ -113,23 +117,38 @@ FetchedIn log file name found =
     (calls : List Exchange) × (later : List Exchange) × (calls ++ later ≡ history file log) × Fetched name calls found
 
 -- **304 を返してよいのは、client がいまの印を持っていると言ったときだけ。そう言ったなら、中身は送らない**（RFC 9110 13.1.2 節）。
--- 印があるのは送れる file だけなので（`CanSend`）、条件がなければ 404 や 500 になるものに 304 は返さない（13.2.1 節）
+-- `If-Match` で別の印のものを求めていたら、ほかの条件より先に断る（412、13.2.2 節）。
+-- 印があるのは送れる file だけなので（`CanSend`）、条件がなければ 404 や 500 になるものに 304 や 412 は返さない（13.2.1 節）
 abbrev pub IsRight : (input : List ℕ) → Found → Type 0
 IsRight _ missing = Unit {0}
 IsRight _ too_large = Unit {0}
-IsRight input (unread tag) = names_tag input tag ≡ true
-IsRight input (read tag _) = names_tag input tag ≡ false
+IsRight input (stale tag) = lacks_tag input tag ≡ true
+IsRight input (unread tag) = (lacks_tag input tag ≡ false) × (names_tag input tag ≡ true)
+IsRight input (read tag _) = (lacks_tag input tag ≡ false) × (names_tag input tag ≡ false)
 
 abbrev pub too_large_answer : (stays with_body : Bool) → List ℕ
 too_large_answer stays with_body = cond with_body (file_too_large stays) (head_of (file_too_large stays))
+
+-- 送れる file への応答。範囲を頼まれていれば、その部分（206）か、file の外だという答え（416）。
+-- HEAD と空の file では、範囲を見ずに全体を返す（RFC 9110 14.2 節）
+abbrev pub sent : (stays : Bool) (input tag name contents : List ℕ) (with_body : Bool) → List ℕ
+sent stays input tag name contents with_body =
+    elim (cond (with_body && ltb 0 (length contents)) (asks_range input tag) none) [
+      | none ↦ tagged_page tag name contents with_body stays
+      | some asked ↦ elim (located (length contents) asked) [
+        | some (start, stop) ↦ partial_page tag name contents start stop stays
+        | none ↦ outside tag (length contents) stays
+      ]
+    ]
 
 -- 探した結果への応答。大きすぎる file には 500 を返し、印は付けない
 abbrev pub file_answer : (stays : Bool) (input name : List ℕ) (with_body : Bool) → Found → List ℕ
 file_answer stays input _ _ missing = respond stays input
 file_answer stays _ _ with_body too_large = too_large_answer stays with_body
 file_answer stays _ _ _ (unread tag) = not_modified tag stays
-file_answer stays _ name with_body (read tag contents) =
-    cond (ltb (length contents) largest) (tagged_page tag name contents with_body stays)
+file_answer stays _ _ _ (stale tag) = not_the_same tag stays
+file_answer stays input name with_body (read tag contents) =
+    cond (ltb (length contents) largest) (sent stays input tag name contents with_body)
       (too_large_answer stays with_body)
 
 -- ---- 接続の session

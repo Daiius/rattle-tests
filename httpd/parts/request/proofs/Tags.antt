@@ -42,18 +42,18 @@ shape l (inl short) = (items (after 44 l), next_item l short)
 shape l (inr same) = ([], last_item l same)
 
 -- いまの項目がその印なら、あるとわかる
-pub hit : (tag l : List ℕ) → is_this tag (before 44 l) ≡ true → any_is tag (items l) ≡ true
-hit tag l is =
+pub hit : (weak : Bool) (tag l : List ℕ) → is_this weak tag (before 44 l) ≡ true → any_is weak tag (items l) ≡ true
+hit weak tag l is =
     let bound = no_longer 44 l in
     let (more, split) = shape l (omega only bound) in
-    ap (any_is tag) split ∙ ap (◌|| any_is tag more) is
+    ap (any_is weak tag) split ∙ ap (◌|| any_is weak tag more) is
 
 -- 最後の項目まで違えば、ない
-pub missed : (tag l : List ℕ) → is_this tag (before 44 l) ≡ false → length (before 44 l) ≡ length l
-    → any_is tag (items l) ≡ false
-missed tag l isnt same = ap (any_is tag) (last_item l same) ∙ ap (◌|| false) isnt
+pub missed : (weak : Bool) (tag l : List ℕ) → is_this weak tag (before 44 l) ≡ false → length (before 44 l) ≡ length l
+    → any_is weak tag (items l) ≡ false
+missed weak tag l isnt same = ap (any_is weak tag) (last_item l same) ∙ ap (◌|| false) isnt
 
 -- 違ったなら、残りを見ればよい
-pub onward : (tag l : List ℕ) → is_this tag (before 44 l) ≡ false → length (before 44 l) < length l
-    → any_is tag (items l) ≡ any_is tag (items (after 44 l))
-onward tag l isnt short = ap (any_is tag) (next_item l short) ∙ ap (◌|| any_is tag (items (after 44 l))) isnt
+pub onward : (weak : Bool) (tag l : List ℕ) → is_this weak tag (before 44 l) ≡ false → length (before 44 l) < length l
+    → any_is weak tag (items l) ≡ any_is weak tag (items (after 44 l))
+onward weak tag l isnt short = ap (any_is weak tag) (next_item l short) ∙ ap (◌|| any_is weak tag (items (after 44 l))) isnt

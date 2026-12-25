@@ -27,13 +27,18 @@ tag_of size seconds nanoseconds = [ 34 ] ++ (hex 16 size ++ (hex 16 seconds ++ (
 abbrev pub after_tag : (stays : Bool) → List ℕ
 after_tag = closing (line "Cache-Control: no-cache")
 
+-- 一部だけを頼んでよいことも伝える
 abbrev pub before_tag : List ℕ
-before_tag = new_line ++ text "ETag: "
+before_tag = new_line ++ (line "Accept-Ranges: bytes" ++ text "ETag: ")
 
 -- 印を付けた 200
 abbrev pub tagged_page : (tag name contents : List ℕ) (with_body stays : Bool) → List ℕ
 tagged_page tag name contents with_body stays =
     before_kind ++ (kind_of name ++ (before_size ++ (decimal (length contents) ++ (before_tag ++ (tag ++ (after_tag stays ++ cond with_body contents []))))))
+
+-- 412。client は別の印のものを求めていた。いまの印を伝える
+abbrev pub not_the_same : (tag : List ℕ) (stays : Bool) → List ℕ
+not_the_same tag stays = line "HTTP/1.1 412 Precondition Failed" ++ (text "Content-Length: 0" ++ (before_tag ++ (tag ++ after_tag stays)))
 
 -- 304。本文はなく、`Content-Length` も書かない
 abbrev pub not_modified : (tag : List ℕ) (stays : Bool) → List ℕ

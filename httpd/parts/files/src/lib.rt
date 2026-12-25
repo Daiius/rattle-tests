@@ -118,14 +118,14 @@ fn after_size(stays: bool) -> &'static [u8]
     }
 }
 
-/// 200 の始まりから、`Content-Length` の値までを書く。
-fn append_start(page: &mut [u8], name: &[u8], size: usize) -> usize
-    requires { (length page.old ≡ 66048) × size ≤ 65536 }
-    ensures short { result ≤ 200 }
+/// 応答の始まりから、`Content-Length` の値までを書く。`opening` は、file の種類の手前まで。
+fn append_start(page: &mut [u8], opening: &[u8], name: &[u8], size: usize) -> usize
+    requires { (length page.old ≡ 66048) × size ≤ 65536 × length opening.now ≤ 50 }
+    ensures short { result ≤ 120 }
     ensures same_length { length page.new ≡ length page.old }
-    ensures adds { take result page.new ≡ ((specs.before_kind ++ specs.kind_of name.now) ++ specs.before_size) ++ specs.decimal size }
+    ensures adds { take result page.new ≡ ((opening.now ++ specs.kind_of name.now) ++ specs.before_size) ++ specs.decimal size }
 {
-    let count = append(page, 0, b"HTTP/1.1 200 OK\r\nContent-Type: ");
+    let count = append(page, 0, opening);
     let count = append(page, count, kind_of(name));
     let count = append(page, count, b"\r\nContent-Length: ");
     append_decimal(page, count, size)
@@ -138,10 +138,14 @@ pub fn build(page: &mut [u8], name: &[u8], contents: &[u8], with_body: bool, sta
     ensures fits { result ≤ length page.new }
     ensures value { take result page.new ≡ specs.file_page name.now contents.now with_body stays }
 {
-    let count = append_start(page, name, contents.len());
+    let count = append_start(page, &PLAIN, name, contents.len());
     let count = append(page, count, after_size(stays));
     if with_body { append(page, count, contents) } else { count }
 }
+
+/// 200 と 206 の、file の種類の手前まで
+const PLAIN: [u8; 31] = *b"HTTP/1.1 200 OK\r\nContent-Type: ";
+const PARTIAL: [u8; 44] = *b"HTTP/1.1 206 Partial Content\r\nContent-Type: ";
 
 /// 印の長さ。`"` で囲んだ 16 進 48 桁
 pub const TAG: usize = 50;
@@ -187,7 +191,7 @@ pub fn write_tag(place: &mut [u8], size: u64, seconds: u64, nanoseconds: u64)
 /// 印より後ろの header。
 fn after_tag(stays: bool) -> &'static [u8]
     ensures value { result.now ≡ specs.after_tag stays }
-    ensures short { length result.now ≤ 200 }
+    ensures short { length result.now ≤ 180 }
 {
     if stays {
         b"\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'\r\n\r\n"
@@ -198,12 +202,12 @@ fn after_tag(stays: bool) -> &'static [u8]
 
 /// 印と、それより後ろの header を書き足す。
 fn append_tag(page: &mut [u8], count: usize, tag: &[u8], stays: bool) -> usize
-    requires { (count + 300 ≤ length page.old) × (length tag.now ≡ 50) }
-    ensures size { result ≤ count + 300 }
+    requires { (count + 270 ≤ length page.old) × (length tag.now ≡ 50) }
+    ensures size { result ≤ count + 270 }
     ensures same_length { length page.new ≡ length page.old }
     ensures adds { take result page.new ≡ take count page.old ++ (specs.before_tag ++ (tag.now ++ specs.after_tag stays)) }
 {
-    let count = append(page, count, b"\r\nETag: ");
+    let count = append(page, count, b"\r\nAccept-Ranges: bytes\r\nETag: ");
     let count = append(page, count, tag);
     append(page, count, after_tag(stays))
 }
@@ -215,7 +219,7 @@ pub fn build_tagged(page: &mut [u8], tag: &[u8], name: &[u8], contents: &[u8], w
     ensures same_length { length page.new ≡ length page.old }
     ensures value { take result page.new ≡ specs.tagged_page tag.now name.now contents.now with_body stays }
 {
-    let count = append_start(page, name, contents.len());
+    let count = append_start(page, &PLAIN, name, contents.len());
     let count = append_tag(page, count, tag, stays);
     if with_body { append(page, count, contents) } else { count }
 }
@@ -227,6 +231,75 @@ pub fn build_unmodified(page: &mut [u8], tag: &[u8], stays: bool) -> usize
     ensures value { take result page.new ≡ specs.not_modified tag.now stays }
 {
     let count = append(page, 0, b"HTTP/1.1 304 Not Modified");
+    append_tag(page, count, tag, stays)
+}
+
+/// 「求められた印のものは、もうない」という応答（412）を `page` の先頭に組み立て、その長さを返す。
+pub fn build_not_the_same(page: &mut [u8], tag: &[u8], stays: bool) -> usize
+    requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) }
+    ensures fits { result ≤ length page.new }
+    ensures value { take result page.new ≡ specs.not_the_same tag.now stays }
+{
+    let count = append(page, 0, b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0");
+    append_tag(page, count, tag, stays)
+}
+
+/// 頼まれた範囲が、`size` bytes の file のどこからどこまでか。file の外なら `None`。
+pub fn locate(size: usize, asked: (Option<usize>, Option<usize>)) -> Option<(usize, usize)>
+    requires { size > 0 }
+    ensures value { result ≡ specs.located size asked }
+    ensures inside { elim result [ Some (start, stop) ↦ start < stop × stop ≤ size | None ↦ ⊤ ] }
+{
+    match asked {
+        (Some(first), Some(last)) => {
+            if first < size && first <= last {
+                Some((first, if last < size { last + 1 } else { size }))
+            } else {
+                None
+            }
+        }
+        (Some(first), None) => if first < size { Some((first, size)) } else { None },
+        (None, Some(0)) => None,
+        (None, Some(count)) => Some((if count < size { size - count } else { 0 }, size)),
+        (None, None) => None,
+    }
+}
+
+/// `Content-Range` を書き足す。
+fn append_place(page: &mut [u8], count: usize, start: usize, stop: usize, size: usize) -> usize
+    requires { (count + 50 ≤ length page.old) × start < stop × stop ≤ size × size ≤ 65536 }
+    ensures short { result ≤ count + 41 }
+    ensures same_length { length page.new ≡ length page.old }
+    ensures adds { take result page.new ≡ take count page.old ++ specs.placed_at start stop size }
+{
+    let count = append(page, count, b"\r\nContent-Range: bytes ");
+    let count = append_decimal(page, count, start);
+    let count = append(page, count, b"-");
+    let count = append_decimal(page, count, stop - 1);
+    let count = append(page, count, b"/");
+    append_decimal(page, count, size)
+}
+
+/// file の `start` から `stop` の手前までを返す応答（206）を組み立て、その長さを返す。
+pub fn build_partial(page: &mut [u8], tag: &[u8], name: &[u8], contents: &[u8], start: usize, stop: usize, stays: bool) -> usize
+    requires { (length page.old ≡ 66048) × (length contents.now ≤ 65536) × (length tag.now ≡ 50) × start < stop × stop ≤ length contents.now }
+    ensures fits { result ≤ length page.new }
+    ensures value { take result page.new ≡ specs.partial_page tag.now name.now contents.now start stop stays }
+{
+    let count = append_start(page, &PARTIAL, name, stop - start);
+    let count = append_place(page, count, start, stop, contents.len());
+    let count = append_tag(page, count, tag, stays);
+    append(page, count, contents.split_at(start).1.split_at(stop - start).0)
+}
+
+/// 「頼まれた範囲は file の外」という応答（416）を組み立て、その長さを返す。
+pub fn build_outside(page: &mut [u8], tag: &[u8], size: usize, stays: bool) -> usize
+    requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) × size ≤ 65536 }
+    ensures fits { result ≤ length page.new }
+    ensures value { take result page.new ≡ specs.outside tag.now size stays }
+{
+    let count = append(page, 0, b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nContent-Range: bytes */");
+    let count = append_decimal(page, count, size);
     append_tag(page, count, tag, stays)
 }
 

@@ -15,7 +15,7 @@ from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, n
 from Rattle.web_file.specs.Rules use
     Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, checked, closes, creates, fixed, from_file, full, heard, hears,
-    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, skipped, too_large, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, timed, timed_out,
+    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, timed, timed_out,
     waited, waits, watches, watches_again, whole, whole_request
 from Rattle.web_file.specs.Steps use AllBegun, Came, Checks, HasSaid, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, WantedFromNowOn, found_as
 from Rattle.web_file.specs use instant
@@ -26,9 +26,9 @@ from Rattle.std.specs.System.Time use answer, reading
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.Lemmas.Files {0} use may_ask
 from Rattle.std.specs.Lemmas.Fs use Means, agrees, ghost_for, may_do, may_start, means_it, was_error, was_ok, within_claim
-from Rattle.web_file.crate.proofs.Naming use a_string, is_a_path, is_allowed
+from Rattle.web_file.crate.proofs.Naming use a_string, is_a_path
 from Rattle.core.specs.Numbers.Int use unsigned
-from Rattle.files.specs use largest, path_of, text
+from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.System.Fs.Clauses use
     Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok, next, progress
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
@@ -39,7 +39,7 @@ from Rattle.std.specs.System.Files use WithFiles, is_standard
 from Rattle.std.specs.System.Linux use Appends
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
-from native.List use drop, get_or, length, length-append, length-drop, take
+from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
 from std.Bool use Bool, beq, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -581,7 +581,7 @@ mod _ {𝓁} where
       -- 組み立てた path は `public/<name>` で、終わりに 0 がある
       let path : known.split_at.result.0.now ≡ path_of name =
         path_built known.split_at.ensures.front known.append-size-3.ensures.adds known.append-size-2.ensures.adds known.append-size.ensures.adds in
-      (subst IsString (sym path) (a_string (path_of name) (is_a_path name known.requires.fits.0)), refl)
+      (subst IsString (sym path) (a_string (path_of name) (is_a_path name known.requires.fits)), refl)
 
   pub fetch-open_with-file-requires-clause-agree : needs.fetch-open_with-file-requires-clause-agree-goal {𝓁}
   fetch-open_with-file-requires-clause-agree generics known = agrees generics.FileSession-ghosts.allows
@@ -658,6 +658,26 @@ mod _ {𝓁} where
         (oversized call status close file.descriptor code start.opens start.answers isstatus succeeded
           (omega only (known.size-bytes.ensures.value, ap (λ (it : Status). it.size) inside, known.if-bytes.is)))
 
+  pub fetch-returns-then-lacks_tag-clause-read : needs.fetch-returns-then-lacks_tag-clause-read-goal {𝓁}
+  fetch-returns-then-lacks_tag-clause-read generics known =
+      let file = known.in-Ok.field-0 in
+      let (call, isopen, _, found, _) = known.open_with-file.ensures.value in
+      let start = was_opened known.requires.begun
+        (path_built known.split_at.ensures.front known.append-size-3.ensures.adds known.append-size-2.ensures.adds known.append-size.ensures.adds)
+        isopen (found ∙ ap if_ok known.in-Ok.is) in
+      let (status, isstatus, made, status_is) = known.metadata-status.ensures.value in
+      let session = known.args.session in
+      let name = known.args.name.now in
+      let new = known.borrow-metadata.new in
+      let (close, isclose, over, _) = known.close-then-lacks_tag.ensures.value in
+      let loading = tagged start made isstatus (sym status_is ∙ known.in-Ok-metadata.is)
+          (sym known.is_file.ensures.value ∙ known.if-not-is_file.is) known.if-bytes.is known.size-bytes.ensures.value
+          (known.cast_unsigned.ensures.value ∙ ap (unsigned 64) known.mtime.ensures.value)
+          (known.cast_unsigned-2.ensures.value ∙ ap (unsigned 64) known.mtime_nsec.ensures.value) known.write_tag.ensures.value in
+      subst (λ tag. FetchedFromNowOn session.run name (stale tag)) (sym known.end-tag)
+        (fetched_from_now_on session.run (after new.session close) name (stale known.borrow-write_tag.new) (new.session.calls ++ [ close ])
+          (run_kept start made) over.0 refl (refused new.session.calls new.descriptor known.borrow-write_tag.new close loading isclose))
+
   pub fetch-returns-then-names_tag-clause-read : needs.fetch-returns-then-names_tag-clause-read-goal {𝓁}
   fetch-returns-then-names_tag-clause-read generics known =
       let file = known.in-Ok.field-0 in
@@ -690,16 +710,17 @@ mod _ {𝓁} where
         tagged start made isstatus (sym status_is ∙ known.in-Ok-metadata.is)
           (sym known.is_file.ensures.value ∙ known.if-not-is_file.is) known.if-bytes.is known.size-bytes.ensures.value
           (known.cast_unsigned.ensures.value ∙ ap (unsigned 64) known.mtime.ensures.value)
-          (known.cast_unsigned-2.ensures.value ∙ ap (unsigned 64) known.mtime_nsec.ensures.value) known.write_tag.ensures.value)
+          (known.cast_unsigned-2.ensures.value ∙ ap (unsigned 64) known.mtime_nsec.ensures.value) known.write_tag.ensures.value,
+        ap length known.new-contents.ensures.value ∙ length-replicate 65536 0)
 
   pub fetch-read-requires : needs.fetch-read-requires-goal {𝓁}
   fetch-read-requires generics known =
       let inv = known.loop-count.invariant in
       let contents = known.loop-count.contents in
       let count = known.loop-count.count in
-      let long : length contents ≡ largest = known.loop-count.contents-keeps_length ∙ known.requires.fits.1 in
+      let long : length contents ≡ largest = inv.3 in
       let size_is : length known.split_at_mut-free.result.1.old ≡ largest - count =
-        ap length known.split_at_mut-free.ensures.rest ∙ length-drop count contents ∙ ap (◌- count) long in
+        ap length (known.split_at_mut-free.ensures.rest ∙ ap (drop count) known.deref_mut-contents.ensures.value) ∙ length-drop count contents ∙ ap (◌- count) long in
       let taken : length (take count contents) ≡ count =
         length_take_is count contents (omega only (long, known.loop-count-test.is)) in
       record {
@@ -716,9 +737,9 @@ mod _ {𝓁} where
       let contents = known.loop-count.contents in
       let count = known.loop-count.count in
       let fresh = known.borrow-read.new in
-      let long : length contents ≡ largest = known.loop-count.contents-keeps_length ∙ known.requires.fits.1 in
+      let long : length contents ≡ largest = inv.3 in
       let size_is : length known.split_at_mut-free.result.1.old ≡ largest - count =
-        ap length known.split_at_mut-free.ensures.rest ∙ length-drop count contents ∙ ap (◌- count) long in
+        ap length (known.split_at_mut-free.ensures.rest ∙ ap (drop count) known.deref_mut-contents.ensures.value) ∙ length-drop count contents ∙ ap (◌- count) long in
       let taken : length (take count contents) ≡ count =
         length_take_is count contents (omega only (long, known.loop-count-test.is)) in
       let (call, isread, made, starts, answer) = known.read.ensures.reads in
@@ -728,12 +749,12 @@ mod _ {𝓁} where
       let is_suc : more ≡ suc (more - 1) = omega only (known.in_default.is.0) in
       let at_most : more ≤ largest - count = omega only (isread.at_most, counted, size_is) in
       let front_is : known.split_at_mut-free.result.0.new ≡ take count contents =
-        known.end-value-field-0 ∙ known.split_at_mut-free.ensures.front in
-      let new_is : known.borrow-split_at_mut.new ≡ take count contents ++ fresh =
-        known.split_at_mut-free.ensures.writes_back ∙ (λ i. front_is i ++ known.end-free i) in
+        known.end-value-field-0 ∙ known.split_at_mut-free.ensures.front ∙ ap (take count) known.deref_mut-contents.ensures.value in
+      let new_is : known.borrow-deref_mut.new ≡ take count contents ++ fresh =
+        known.deref_mut-contents.ensures.unnamed-2 ∙ known.split_at_mut-free.ensures.writes_back ∙ (λ i. front_is i ++ known.end-free i) in
       let read_is : take more fresh ≡ bytes_read call = ap (λ n. take n fresh) (sym counted) ∙ starts in
-      let placed_is : take known.count.result known.borrow-split_at_mut.new ≡ take count contents ++ bytes_read call =
-        ap (λ n. take n known.borrow-split_at_mut.new) (known.count.is ∙ ap (◌+ more) (sym taken))
+      let placed_is : take known.count.result known.borrow-deref_mut.new ≡ take count contents ++ bytes_read call =
+        ap (λ n. take n known.borrow-deref_mut.new) (known.count.is ∙ ap (◌+ more) (sym taken))
         ∙ ap (take (length (take count contents) + more)) new_is
         ∙ take_after (take count contents) fresh more ∙ ap (take count contents ++◌) read_is in
       let base =
@@ -745,7 +766,8 @@ mod _ {𝓁} where
       (omega only (known.count.is, at_most, known.loop-count-test.is),
         ap (λ file. file.session.run) (sym made.is) ∙ inv.1,
         subst (λ it. Loading name known.borrow-read-2.new.session.calls known.borrow-read-2.new.descriptor known.borrow-write_tag.new it)
-          (sym placed_is) moved)
+          (sym placed_is) moved,
+        ap length new_is ∙ length-append (take count contents) fresh ∙ omega only (taken, known.borrow-read.length, size_is, known.loop-count-test.is))
 
   pub fetch-returns-in-Err-clause-read : needs.fetch-returns-in-Err-clause-read-goal {𝓁}
   fetch-returns-in-Err-clause-read generics known =
@@ -775,7 +797,7 @@ mod _ {𝓁} where
       let contents = known.loop-count.contents in
       let count = known.loop-count.count in
       let old = known.loop-count.file in
-      let long : length contents ≡ largest = known.loop-count.contents-keeps_length ∙ known.requires.fits.1 in
+      let long : length contents ≡ largest = inv.3 in
       let (close, isclose, over, _) = known.close-2.ensures.value in
       let tag = known.borrow-write_tag.new in
       let final = after known.after-loop-count.file.session close in
@@ -791,9 +813,9 @@ mod _ {𝓁} where
             let taken : length (take count contents) ≡ count =
               length_take_is count contents (omega only (long, way.loop-count-test.is)) in
             let front_is : way.split_at_mut-free.result.0.new ≡ take count contents =
-              way.end-value-field-0 ∙ way.split_at_mut-free.ensures.front in
-            let kept : take count known.args.contents.new ≡ take count contents =
-              ap (take count) (known.end-contents ∙ way.contents-is ∙ way.split_at_mut-free.ensures.writes_back
+              way.end-value-field-0 ∙ way.split_at_mut-free.ensures.front ∙ ap (take count) way.deref_mut-contents.ensures.value in
+            let kept : take count known.after-loop-count.contents ≡ take count contents =
+              ap (take count) (way.contents-is ∙ way.deref_mut-contents.ensures.unnamed-2 ∙ way.split_at_mut-free.ensures.writes_back
                 ∙ ap (◌++ way.split_at_mut-free.result.1.new) front_is)
               ∙ take_front_is count (take count contents) way.split_at_mut-free.result.1.new taken in
             let fetched =
@@ -809,8 +831,8 @@ mod _ {𝓁} where
             let file_is : known.after-loop-count.file ≡ old = way.file-is in
             let full_length : length (take count contents) ≡ largest =
               length_take_is count contents (omega only (long, inv.0)) ∙ omega only (inv.0, way.loop-count-test.is) in
-            let kept : take count known.args.contents.new ≡ take count contents =
-              ap (take count) (known.end-contents ∙ way.contents-is) in
+            let kept : take count known.after-loop-count.contents ≡ take count contents =
+              ap (take count) way.contents-is in
             let fetched =
               full old.session.calls old.descriptor tag (take count contents) close inv.2 full_length
                 (subst (λ d. IsClose d close) (ap (λ file. file.descriptor) file_is) isclose) in
@@ -899,20 +921,16 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
                     let asked : wanted input ≡ some (name, with_body) =
                       ap wanted (sym request) ∙ sym it.wanted.ensures.value
                       ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) way.in-Some-wanted.is in
-                    let contents_is : way.deref-contents.result.now ≡ way.deref_mut-contents.result.new =
-                      way.deref-contents.ensures.value ∙ way.deref_mut-contents.ensures.unnamed-2 in
                     let response_is :
                         known.if-late.response.now
                         ≡ file_answer stays input name with_body
-                            (found_as way.fetch-found.result way.borrow-fetch.new way.deref_mut-contents.result.new) =
+                            (found_as way.fetch-found.result way.borrow-fetch.new) =
                       ap (λ own. own.now) (it.response-is ∙ way.value-is) ∙ way.answer_file-response.ensures.value
-                      ∙ (λ i.
-                        file_answer stays (request i) name with_body
-                          (found_as way.fetch-found.result way.borrow-fetch.new (contents_is i))) in
+                      ∙ ap (λ input. file_answer stays input name with_body (found_as way.fetch-found.result way.borrow-fetch.new)) request in
                     λ now is_now.
                       let (file, fetched) = way.fetch-found.ensures.read now (to_the_file now is_now) in
                       subst (Responds now input stays false) (sym response_is) (from_file stays name with_body file _ asked fetched
-                        (subst (λ input. IsRight input (found_as way.fetch-found.result way.borrow-fetch.new way.deref_mut-contents.result.new))
+                        (subst (λ input. IsRight input (found_as way.fetch-found.result way.borrow-fetch.new))
                           request way.fetch-found.ensures.right))
                 | inr way ↦
                     let none_wanted : wanted input ≡ none =
