@@ -7,8 +7,8 @@
 #![targets("x86_64-linux")]
 
 use answers::{file_too_large, is_ready, pages, persists, respond, wanted};
-use files::{LARGEST, PAGE, TAG, append, build_tagged, build_unmodified, write_tag};
-use request::names_tag;
+use files::{LARGEST, PAGE, TAG, append, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
+use request::{asks_range, names_tag};
 use std::cell::Cell;
 use std::fs::logged::{FileSession, Logged, file_session};
 use std::future::Future;
@@ -52,7 +52,7 @@ const ARRIVALS: [u8; EVENT] = [1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0];
 const ADDRESS: [u8; 16] = [2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// file を探した結果
-#[derive(Clone, Copy)]
+#[derive(Drop)]
 enum Found {
     /// 開けないか、読めない
     Missing,
@@ -60,8 +60,8 @@ enum Found {
     TooLarge,
     /// client が同じ印の応答をもう持っているので、中身は読んでいない
     Unread,
-    /// 読んだ大きさ
-    Read(usize),
+    /// 読んだものと、その大きさ
+    Read(Box<[u8; LARGEST]>, usize),
 }
 
 /// 次に epoll が知らせるまで、ほかの接続に順番を譲る。
@@ -190,16 +190,16 @@ async fn receive(connection: &mut Connection, place: &mut [u8], yields: bool, cr
 }
 
 /// `public/` の中の file を開き、印を `tag` に置き、読み、閉じる。client がその印を持っていれば、読まずに閉じる。
-fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8], contents: &mut [u8]) -> Found
+fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8]) -> Found
     requires claim { specs.IsClaim FileSession-ghosts.allows }
     requires begun { specs.HasBegun session }
-    requires fits { (specs.is_file_name name.now ≡ true) × (length contents.old ≡ specs.largest) }
+    requires fits { specs.is_file_name name.now ≡ true }
     requires asked { specs.WantedFromNowOn session.run name.now }
     requires tag_fits { length tag.old ≡ 50 }
-    ensures room { length contents.new ≡ specs.largest }
+    ensures room { specs.HasRoom result }
     ensures tag_room { length tag.new ≡ 50 }
-    ensures read { specs.FetchedFromNowOn session.run name.now (specs.found_as result tag.new contents.new) }
-    ensures right { specs.IsRight request.now (specs.found_as result tag.new contents.new) }
+    ensures read { specs.FetchedFromNowOn session.run name.now (specs.found_as result tag.new) }
+    ensures right { specs.IsRight request.now (specs.found_as result tag.new) }
 {
     let mut path = [0; 128];
     let size = append(&mut path, 0, b"public/");
@@ -227,6 +227,7 @@ fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8], cont
         let _ = file.close();
         return Found::Unread;
     }
+    let mut contents = Box::new([0; LARGEST]);
     let mut count = 0;
     while count < LARGEST {
         let (_, free) = contents.split_at_mut(count);
@@ -240,7 +241,7 @@ fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8], cont
         }
     }
     let _ = file.close();
-    Found::Read(count)
+    Found::Read(contents, count)
 }
 
 /// file を探した結果から、応答を決める。`page` は応答を組み立てる場所。
@@ -250,22 +251,30 @@ fn answer_file<'a>(
     request: &[u8],
     name: &[u8],
     tag: &[u8],
-    contents: &[u8],
     found: Found,
     with_body: bool,
 ) -> &'a [u8]
-    requires { (length page.old ≡ 66048) × (length contents.now ≡ specs.largest) × (length tag.now ≡ 50) }
-    ensures { result.now ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now contents.now) }
+    requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) × specs.HasRoom found }
+    ensures { result.now ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now) }
 {
     let size = match found {
         Found::Missing => return respond(stays, request),
         Found::TooLarge => return file_too_large(stays, with_body),
         Found::Unread => build_unmodified(page, tag, stays),
-        Found::Read(count) => {
+        Found::Read(contents, count) => {
             if count >= LARGEST {
                 return file_too_large(stays, with_body);
             }
-            build_tagged(page, tag, name, contents.split_at(count).0, with_body, stays)
+            let contents = contents.split_at(count).0;
+            // 空の file には、返せる範囲がない。HEAD では、範囲を見ないことになっている
+            let asked = if with_body && count > 0 { asks_range(request, tag) } else { None };
+            match asked {
+                None => build_tagged(page, tag, name, contents, with_body, stays),
+                Some(asked) => match locate(count, asked) {
+                    Some((start, stop)) => build_partial(page, tag, name, contents, start, stop, stays),
+                    None => build_outside(page, tag, count, stays),
+                },
+            }
         }
     };
     page.split_at(size).0
@@ -359,10 +368,9 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
         } else {
             match wanted(request, &mut place) {
                 Some((name, with_body)) => {
-                    let mut contents = Box::new([0; LARGEST]);
                     let mut tag = [0; TAG];
-                    let found = fetch(session, request, name, &mut tag, &mut *contents);
-                    answer_file(stays, &mut *page, request, name, &tag, &*contents, found, with_body)
+                    let found = fetch(session, request, name, &mut tag);
+                    answer_file(stays, &mut *page, request, name, &tag, found, with_body)
                 }
                 None => respond(stays, request),
             }

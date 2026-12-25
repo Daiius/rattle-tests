@@ -5,16 +5,14 @@ mod Rows ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Traits.Cmp use list_eq
-from Rattle.request.specs.Fields use all_allow, allows_next
 from Rattle.request.specs.Headers use Header, header_lines
 from Rattle.request.specs.Lemmas.Headers use row_size
 from Rattle.request.specs.Lemmas.Rows use next_row, no_row
-from Rattle.request.specs.Tags use any_names, header_names
 from Rattle.request.specs.Parse use
     add, add_to, after, before, body_length, conclude, parse_header, parse_headers, size_from, take_header
 from native.Bool use eqb
 from native.List use get_elem?, length
-from std.Bool use Bool, and-false, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some
@@ -73,11 +71,8 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
         ∙ ap (λ it. cond (is_blank it) (some []) (add (parse_header it) (parse_headers (after 10 l)))) (sym row_is)
 
     -- 空行まで来た
-    ends : is_blank row ≡ true → parse_headers l ≡ some []
+    pub ends : is_blank row ≡ true → parse_headers l ≡ some []
     ends is = opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is
-
-    pub allows_at_end : is_blank row ≡ true → all_allow (parse_headers l) ≡ true
-    allows_at_end is = ap all_allow (ends is)
 
     -- 空行。ヘッダーの終わり
     pub at_end : is_blank row ≡ true → (host : Bool) (length : Option ℕ) (used : ℕ)
@@ -93,36 +88,12 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
     going is = opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is
 
     -- 読める行は、残りの前に付く
-    continues : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header
+    pub continues : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header
         → parse_headers l ≡ add (some header) (parse_headers (after 10 l))
     continues is _ good = going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good
 
-    -- 読めない行
-    pub allows_bad : is_blank row ≡ false → parse_header row ≡ none → all_allow (parse_headers l) ≡ false
-    allows_bad is bad = ap all_allow (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) bad)
-
-    -- 読める行。残りと合わせて判断する
-    pub allows_row : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header
-        → all_allow (parse_headers l) ≡ allows_next header && all_allow (parse_headers (after 10 l))
-    allows_row is header good = ap all_allow (continues is _ good) ∙ go (parse_headers (after 10 l))
-      where
-        go : (others : Option (List Header)) → all_allow (add (some header) others) ≡ allows_next header && all_allow others
-        go none = sym (and-false (allows_next header))
-        go (some _) = refl
-
-    -- `If-None-Match` を探すほう。空行、読める行
-    pub names_at_end : is_blank row ≡ true → (tag : List ℕ) (found : Bool) → any_names tag found (parse_headers l) ≡ found
-    names_at_end is tag found =
-        ap (any_names tag found) (ends is)
-
-    pub names_row : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header → (tag : List ℕ) (found : Bool)
-        → any_names tag found (parse_headers l) ≡ any_names tag (header_names tag header || found) (parse_headers (after 10 l))
-    names_row is header good tag found =
-        ap (any_names tag found) (continues is _ good) ∙ go (parse_headers (after 10 l))
-      where
-        go : (others : Option (List Header)) → any_names tag found (add (some header) others) ≡ any_names tag (header_names tag header || found) others
-        go none = refl
-        go (some _) = refl
+    pub unreadable : is_blank row ≡ false → parse_header row ≡ none → parse_headers l ≡ none
+    unreadable is bad = going is ∙ ap (λ it. add it (parse_headers (after 10 l))) bad
 
     -- 正しい行。状態を更新し、この行の長さ（改行を含む）だけ進む
     pub good_row : is_blank row ≡ false → (name value : List ℕ) → parse_header row ≡ some (name, value)

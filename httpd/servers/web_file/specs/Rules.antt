@@ -3,8 +3,8 @@
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
 from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, request_timeout, respond, wanted
 from Rattle.core.specs.Numbers.Int use unsigned
-from Rattle.files.specs use largest, not_modified, path_of, tag_of, tagged_page
-from Rattle.request.specs use names_tag
+from Rattle.files.specs use largest, located, not_modified, outside, partial_page, path_of, tag_of, tagged_page
+from Rattle.request.specs use asks_range, names_tag
 from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
@@ -17,7 +17,7 @@ from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_ca
 from RattleIntegers.Integer use negsuc, pos
 from native.Bool use leb, ltb
 from native.List use length
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -123,13 +123,25 @@ IsRight input (read tag _) = names_tag input tag ≡ false
 abbrev pub too_large_answer : (stays with_body : Bool) → List ℕ
 too_large_answer stays with_body = cond with_body (file_too_large stays) (head_of (file_too_large stays))
 
+-- 送れる file への応答。範囲を頼まれていれば、その部分（206）か、file の外だという答え（416）。
+-- HEAD と空の file では、範囲を見ずに全体を返す（RFC 9110 14.2 節）
+abbrev pub sent : (stays : Bool) (input tag name contents : List ℕ) (with_body : Bool) → List ℕ
+sent stays input tag name contents with_body =
+    elim (cond (with_body && ltb 0 (length contents)) (asks_range input tag) none) [
+      | none ↦ tagged_page tag name contents with_body stays
+      | some asked ↦ elim (located (length contents) asked) [
+        | some (start, stop) ↦ partial_page tag name contents start stop stays
+        | none ↦ outside tag (length contents) stays
+      ]
+    ]
+
 -- 探した結果への応答。大きすぎる file には 500 を返し、印は付けない
 abbrev pub file_answer : (stays : Bool) (input name : List ℕ) (with_body : Bool) → Found → List ℕ
 file_answer stays input _ _ missing = respond stays input
 file_answer stays _ _ with_body too_large = too_large_answer stays with_body
 file_answer stays _ _ _ (unread tag) = not_modified tag stays
-file_answer stays _ name with_body (read tag contents) =
-    cond (ltb (length contents) largest) (tagged_page tag name contents with_body stays)
+file_answer stays input name with_body (read tag contents) =
+    cond (ltb (length contents) largest) (sent stays input tag name contents with_body)
       (too_large_answer stays with_body)
 
 -- ---- 接続の session

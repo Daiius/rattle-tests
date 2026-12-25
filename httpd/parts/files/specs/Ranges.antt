@@ -1,0 +1,45 @@
+-- file の一部だけを返す応答（RFC 9110 14 節・15.3.7 節・15.5.17 節）。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.files.specs.Pages use before_size, decimal, kind_of
+from Rattle.files.specs.Tags use after_tag, before_tag
+from Rattle.request.specs.Ranges use Asked
+from Rattle.request.specs.Text use line, new_line, text
+from native.Bool use leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List, ◌++◌
+from std.Option use Option, none, some
+
+-- **頼まれた範囲は、file のどこからどこまでか。** `(start, stop)` は、`start` 番目から `stop` の手前まで。
+-- 返せる byte が 1 つもなければ `none`（file の外を指しているとき。逆向きの範囲は、読み取るときに断ってある）。
+-- 終わりが file より後ろなら、file の終わりまで
+abbrev pub located : (size : ℕ) → Asked → Option (ℕ × ℕ)
+located size (some first, some last) = cond (ltb first size && leb first last) (some (first, cond (ltb last size) (last + 1) size)) none
+located size (some first, none) = cond (ltb first size) (some (first, size)) none
+located size (none, some zero) = none
+located size (none, some (suc count)) = some (size - suc count, size)
+located _ (none, none) = none
+
+abbrev pub part : (start stop : ℕ) → List ℕ → List ℕ
+part start stop contents = take (stop - start) (drop start contents)
+
+abbrev pub before_partial_kind : List ℕ
+before_partial_kind = line "HTTP/1.1 206 Partial Content" ++ text "Content-Type: "
+
+-- `Content-Range: bytes 5-9/20`。終わりの番号は、範囲に含まれる
+abbrev pub placed_at : (start stop size : ℕ) → List ℕ
+placed_at start stop size =
+    (new_line ++ text "Content-Range: bytes ") ++ (decimal start ++ (text "-" ++ (decimal (stop - 1) ++ (text "/" ++ decimal size))))
+
+-- **206。本文は、file の `start` から `stop` の手前まで、そのもの**
+abbrev pub partial_page : (tag name contents : List ℕ) (start stop : ℕ) (stays : Bool) → List ℕ
+partial_page tag name contents start stop stays =
+    before_partial_kind ++ (kind_of name ++ (before_size ++ (decimal (stop - start) ++ (placed_at start stop (length contents)
+    ++ (before_tag ++ (tag ++ (after_tag stays ++ part start stop contents)))))))
+
+-- 416。file の大きさだけを伝える
+abbrev pub outside : (tag : List ℕ) (size : ℕ) (stays : Bool) → List ℕ
+outside tag size stays =
+    (line "HTTP/1.1 416 Range Not Satisfiable" ++ (line "Content-Length: 0" ++ text "Content-Range: bytes */"))
+    ++ (decimal size ++ (before_tag ++ (tag ++ after_tag stays)))

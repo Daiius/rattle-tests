@@ -1,0 +1,82 @@
+-- `Range` の読み方（RFC 9110 14 節）。client が file の一部だけを頼むためのヘッダー。
+-- 扱うのは、`bytes=` に続く 1 つの範囲だけ。それ以外は、無視して全体を返してよいことになっている（14.2 節）。
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.request.specs.Fields use content_length, values, word
+from Rattle.request.specs.Headers use Header, same_name
+from Rattle.request.specs.Parse use after, before, parse_headers, parse_line
+from Rattle.request.specs.Text use text
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- 頼まれた範囲。`5-9` は (5, 9)、`5-`（最後まで）は (5, なし)、`-5`（最後の 5 byte）は (なし, 5)
+abbrev pub Asked : Type 0
+Asked = Option ℕ × Option ℕ
+
+-- 終わりが始まりより前にあるものは、正しい範囲ではない
+abbrev pub both_ends : Option ℕ → Option ℕ → Option Asked
+both_ends (some first) (some last) = cond (leb first last) (some (some first, some last)) none
+both_ends _ _ = none
+
+abbrev pub from_first : Option ℕ → Option Asked
+from_first (some first) = some (some first, none)
+from_first none = none
+
+abbrev pub last_ones : Option ℕ → Option Asked
+last_ones (some count) = some (none, some count)
+last_ones none = none
+
+-- 数の読み方は `Content-Length` と同じ
+abbrev pub ends : (first last : List ℕ) → Option Asked
+ends first last =
+    cond (eqb (length first) 0) (last_ones (content_length last))
+      (cond (eqb (length last) 0) (from_first (content_length first)) (both_ends (content_length first) (content_length last)))
+
+-- `=` は 61、`-` は 45。`-` がなければ、範囲ではない
+abbrev pub byte_range : (value : List ℕ) → Option Asked
+byte_range value =
+    let it = word value in
+    let set = after 61 it in
+    let first = before 45 set in
+    cond (same_name (before 61 it) (text "bytes") && ltb (length first) (length set)) (ends first (after 45 set)) none
+
+-- その名前のヘッダーが、ないか（`some none`）、1 つだけか。2 つ以上あれば、どれを信じてよいか分からない（`none`）
+abbrev pub lone : List (List ℕ) → Option (Option (List ℕ))
+lone [] = some none
+lone [ value ] = some (some value)
+lone _ = none
+
+abbrev pub lone_in : (name : List ℕ) → Option (List Header) → Option (Option (List ℕ))
+lone_in name (some headers) = lone (values name headers)
+lone_in _ none = none
+
+-- 途中まで見て `found` があったときの、残りも合わせた答え。上の `lone_in` を、前から順に計算するためのもの
+abbrev pub kept : Option (List ℕ) → List (List ℕ)
+kept (some value) = [ value ]
+kept none = []
+
+abbrev pub lone_after : (found : Option (List ℕ)) (name : List ℕ) → Option (List Header) → Option (Option (List ℕ))
+lone_after found name (some headers) = lone (kept found ++ values name headers)
+lone_after _ _ none = none
+
+-- `If-Range` は「中身がこの印のままなら一部だけ、変わっていたら全体を」の意味。`W/` の付いた印や日付とは、同じとみなさない（13.1.5 節）
+abbrev pub is_same_file : (tag : List ℕ) → Option (Option (List ℕ)) → Bool
+is_same_file _ (some none) = true
+is_same_file tag (some (some value)) = list_eq eqb (word value) tag
+is_same_file _ none = false
+
+abbrev pub range_of : Option (Option (List ℕ)) → Option Asked
+range_of (some (some value)) = byte_range value
+range_of _ = none
+
+abbrev pub range_among : (tag : List ℕ) → Option (List Header) → Option Asked
+range_among tag headers =
+    cond (is_same_file tag (lone_in (text "If-Range") headers)) (range_of (lone_in (text "Range") headers)) none
+
+-- **リクエストが頼んでいる範囲。** `tag` は、いまの file の印
+abbrev pub asks_range : (input tag : List ℕ) → Option Asked
+asks_range input tag = elim (parse_line input) [ some (_, _, rest) ↦ range_among tag (parse_headers rest) | none ↦ none ]

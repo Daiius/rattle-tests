@@ -3,6 +3,7 @@
 --   Headers.antt  ヘッダー 1 行ずつの形
 --   Fields.antt   `Host` と `Content-Length` の値の読み方
 --   Tags.antt     `If-None-Match` の読み方
+--   Ranges.antt   `Range` と `If-Range` の読み方
 --   Parse.antt    読み取りの計算方法。文法と食い違わないことは `lemmas/Meaning.antt` が証明するので、読まなくてよい
 
 pub mod Text
@@ -11,6 +12,7 @@ pub mod Fields
 pub mod Grammar
 pub mod Parse
 pub mod Tags
+pub mod Ranges
 pub mod Lemmas
 
 pub from Rattle.request.specs.Text use line, new_line, text
@@ -19,5 +21,6 @@ pub from Rattle.request.specs.Fields use
     all_allow, allows_next, content_length, is_blank, is_host, is_host_byte, largest, skip_blanks, until_blank, word
 pub from Rattle.request.specs.Grammar use Request, RequestLine, is_method, is_target
 pub from Rattle.request.specs.Parse use
-    add_to, after, before, conclude, parse, parse_header, parse_headers, parse_line, size_from, stays_open, take_header
+    add, add_to, after, before, conclude, parse, parse_header, parse_headers, parse_line, size_from, stays_open, take_header
 pub from Rattle.request.specs.Tags use any_names, header_names, is_this, items, lists_tag, names_tag
+pub from Rattle.request.specs.Ranges use Asked, asks_range, byte_range, is_same_file, lone_in, range_of

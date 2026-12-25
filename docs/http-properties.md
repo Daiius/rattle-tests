@@ -44,6 +44,7 @@ HTTP server に一般に求められる性質（RFC 9110・9112、slowloris な�
 | 開いた file を 1 回ずつ閉じる（fd leak がない） | ✅ | ✅ | `balanced`、`all_closed`。読み取りに失敗したときも閉じる |
 | 返す中身は、実際に読んだ bytes そのもの | ✅ | ✅ | 途中で失敗したものを 200 で返さない |
 | 変わっていない file を送り直さない（`ETag`・304） | ⬜ | ⬜ | `servers/web_file/` は対応した。304 と 200 の使い分けは証明した（`IsRight`）。印は大きさと更新時刻なので、印が同じなら中身も同じことは前提 |
+| file の一部だけを返す（`Range`・206・416） | ⬜ | ⬜ | `servers/web_file/` は対応した。206 の本文が、頼まれた範囲そのものであることを証明した（`partial_page`、`adds_up`）。範囲は 1 つだけで、複数なら全体を返す |
 | 普通の file 以外（FIFO など）を避ける | ⬜ | ⬜ | web の試験で、FIFO が空の 200 になった。`servers/web_file/` は fstat で確かめて 404 にする（`CanSend`） |
 | file の読み取りで全体が止まらない | ⬜ | ⬜ | 1 スレッドなので、disk が遅いと止まる。nginx は `aio threads` で避けられる |
 

@@ -28,6 +28,10 @@ in_a_row a b c d e f =
     append_assoc (((a ++ b) ++ c) ++ d) e f ∙ append_assoc ((a ++ b) ++ c) d (e ++ f)
     ∙ append_assoc (a ++ b) c (d ++ (e ++ f)) ∙ append_assoc a b (c ++ (d ++ (e ++ f)))
 
+pub in_a_long_row : (a b c d e f g : List ℕ)
+    → ((((((a ++ b) ++ c) ++ d) ++ e) ++ f) ++ g) ≡ a ++ (b ++ (c ++ (d ++ (e ++ (f ++ g)))))
+in_a_long_row a b c d e f g = append_assoc ((((a ++ b) ++ c) ++ d) ++ e) f g ∙ in_a_row a b c d e (f ++ g)
+
 -- 名前の判定を、先頭の 1 文字が分かっているときの形に直す
 pub starting_with : (name : List ℕ) (first : ℕ) → get_elem? name 0 ≡ some first
     → is_file_name name ≡ (not (eqb first 46) && every is_file_byte name && leb (length name) 100)

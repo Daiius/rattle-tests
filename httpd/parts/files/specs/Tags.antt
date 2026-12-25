@@ -27,8 +27,9 @@ tag_of size seconds nanoseconds = [ 34 ] ++ (hex 16 size ++ (hex 16 seconds ++ (
 abbrev pub after_tag : (stays : Bool) → List ℕ
 after_tag = closing (line "Cache-Control: no-cache")
 
+-- 一部だけを頼んでよいことも伝える
 abbrev pub before_tag : List ℕ
-before_tag = new_line ++ text "ETag: "
+before_tag = new_line ++ (line "Accept-Ranges: bytes" ++ text "ETag: ")
 
 -- 印を付けた 200
 abbrev pub tagged_page : (tag name contents : List ℕ) (with_body stays : Bool) → List ℕ
