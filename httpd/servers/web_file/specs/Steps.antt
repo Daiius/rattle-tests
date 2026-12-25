@@ -1,7 +1,7 @@
 -- 内部の関数の約束。読まなくてよい
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.files.specs use largest
-from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, missing, most, read, too_large, unread
+from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, missing, most, read, stale, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock
 from Rattle.std.specs.System.Time use reading
@@ -61,6 +61,7 @@ abbrev pub found_as : types.Found → (tag : List ℕ) → Found
 found_as types.Missing _ = missing
 found_as types.TooLarge _ = too_large
 found_as types.Unread tag = unread tag
+found_as types.Stale tag = stale tag
 found_as (types.Read contents count) tag = read tag (take count contents)
 
 -- 読んだものの置き場は、いつも `largest` bytes ある

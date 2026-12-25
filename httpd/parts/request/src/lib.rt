@@ -35,6 +35,7 @@ const HOST: [u8; 4] = *b"Host";
 const TRANSFER_ENCODING: [u8; 17] = *b"Transfer-Encoding";
 const CONTENT_LENGTH: [u8; 14] = *b"Content-Length";
 const CONNECTION: [u8; 10] = *b"Connection";
+const IF_MATCH: [u8; 8] = *b"If-Match";
 const IF_NONE_MATCH: [u8; 13] = *b"If-None-Match";
 const IF_RANGE: [u8; 8] = *b"If-Range";
 const RANGE: [u8; 5] = *b"Range";
@@ -451,23 +452,23 @@ pub fn stays_open(input: &[u8]) -> bool
     }
 }
 
-/// `If-None-Match` の項目 1 つが、その印を指しているか。
-fn is_this(tag: &[u8], item: &[u8]) -> bool
-    ensures { result ≡ specs.is_this tag.now item.now }
+/// 項目 1 つが、その印を指しているか。`weak` なら、`W/` を外して比べる。
+fn is_this(weak: bool, tag: &[u8], item: &[u8]) -> bool
+    ensures { result ≡ specs.is_this weak tag.now item.now }
 {
     let it = word(item);
-    let bare = if it.starts_with(b"W/") { it.split_at(2).1 } else { it };
+    let bare = if weak && it.starts_with(b"W/") { it.split_at(2).1 } else { it };
     bare == tag
 }
 
 /// `,` で区切って並んでいる中に、その印があるか。
-fn lists_tag(tag: &[u8], value: &[u8]) -> bool
-    ensures { result ≡ specs.lists_tag tag.now value.now }
+fn lists_tag(weak: bool, tag: &[u8], value: &[u8]) -> bool
+    ensures { result ≡ specs.lists_tag weak tag.now value.now }
 {
     let mut rest = value;
     'items: loop {
         let item = before(44, rest);
-        if is_this(tag, item) {
+        if is_this(weak, tag, item) {
             return true;
         }
         if item.len() == rest.len() {
@@ -477,30 +478,58 @@ fn lists_tag(tag: &[u8], value: &[u8]) -> bool
     }
 }
 
-fn header_names(tag: &[u8], header: Header<'_>) -> bool
-    ensures { result ≡ specs.header_names tag.now (header.name.now, header.value.now) }
+/// `name` というヘッダーなら、その中に印があるかを `found` に加える。
+fn noted(name: &[u8], weak: bool, tag: &[u8], found: Option<bool>, header: Header<'_>) -> Option<bool>
+    ensures { result ≡ specs.noted name.now weak tag.now found (header.name.now, header.value.now) }
 {
-    same_name(header.name, &IF_NONE_MATCH) && (word(header.value) == b"*" || lists_tag(tag, header.value))
+    if !same_name(header.name, name) {
+        return found;
+    }
+    let was = match found {
+        Some(was) => was,
+        None => false,
+    };
+    Some(word(header.value) == b"*" || lists_tag(weak, tag, header.value) || was)
+}
+
+/// `name` というヘッダーに、その印があるか。ヘッダーがないか、正しいリクエストでなければ `None`。
+fn tag_in(name: &[u8], weak: bool, input: &[u8], tag: &[u8]) -> Option<bool>
+    ensures { result ≡ specs.tag_in name.now weak input.now tag.now }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    let mut rest = line.rest;
+    let mut found = None;
+    'rows: loop {
+        match next_header(rest) {
+            None => return None,
+            Some(None) => return found,
+            Some(Some((header, more))) => {
+                found = noted(name, weak, tag, found, header);
+                rest = more;
+            }
+        }
+    }
 }
 
 /// client が、その印の付いた応答をもう持っていると言っているか。正しいリクエストでなければ `false`。
 pub fn names_tag(input: &[u8], tag: &[u8]) -> bool
     ensures { result ≡ specs.names_tag input.now tag.now }
 {
-    let Some(line) = parse_line(input) else {
-        return false;
-    };
-    let mut rest = line.rest;
-    let mut found = false;
-    'rows: loop {
-        match next_header(rest) {
-            None => return false,
-            Some(None) => return found,
-            Some(Some((header, more))) => {
-                found = header_names(tag, header) || found;
-                rest = more;
-            }
-        }
+    match tag_in(&IF_NONE_MATCH, true, input, tag) {
+        Some(found) => found,
+        None => false,
+    }
+}
+
+/// client が、別の印のものを求めているか。正しいリクエストでなければ `false`。
+pub fn lacks_tag(input: &[u8], tag: &[u8]) -> bool
+    ensures { result ≡ specs.lacks_tag input.now tag.now }
+{
+    match tag_in(&IF_MATCH, false, input, tag) {
+        Some(found) => !found,
+        None => false,
     }
 }
 

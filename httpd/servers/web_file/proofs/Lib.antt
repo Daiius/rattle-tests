@@ -15,7 +15,7 @@ from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, n
 from Rattle.web_file.specs.Rules use
     Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, checked, closes, creates, fixed, from_file, full, heard, hears,
-    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, skipped, too_large, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, timed, timed_out,
+    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, timed, timed_out,
     waited, waits, watches, watches_again, whole, whole_request
 from Rattle.web_file.specs.Steps use AllBegun, Came, Checks, HasSaid, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, WantedFromNowOn, found_as
 from Rattle.web_file.specs use instant
@@ -26,9 +26,9 @@ from Rattle.std.specs.System.Time use answer, reading
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.Lemmas.Files {0} use may_ask
 from Rattle.std.specs.Lemmas.Fs use Means, agrees, ghost_for, may_do, may_start, means_it, was_error, was_ok, within_claim
-from Rattle.web_file.crate.proofs.Naming use a_string, is_a_path, is_allowed
+from Rattle.web_file.crate.proofs.Naming use a_string, is_a_path
 from Rattle.core.specs.Numbers.Int use unsigned
-from Rattle.files.specs use largest, path_of, text
+from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.System.Fs.Clauses use
     Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok, next, progress
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
@@ -657,6 +657,26 @@ mod _ {𝓁} where
       closed_early start made close isclose over.0
         (oversized call status close file.descriptor code start.opens start.answers isstatus succeeded
           (omega only (known.size-bytes.ensures.value, ap (λ (it : Status). it.size) inside, known.if-bytes.is)))
+
+  pub fetch-returns-then-lacks_tag-clause-read : needs.fetch-returns-then-lacks_tag-clause-read-goal {𝓁}
+  fetch-returns-then-lacks_tag-clause-read generics known =
+      let file = known.in-Ok.field-0 in
+      let (call, isopen, _, found, _) = known.open_with-file.ensures.value in
+      let start = was_opened known.requires.begun
+        (path_built known.split_at.ensures.front known.append-size-3.ensures.adds known.append-size-2.ensures.adds known.append-size.ensures.adds)
+        isopen (found ∙ ap if_ok known.in-Ok.is) in
+      let (status, isstatus, made, status_is) = known.metadata-status.ensures.value in
+      let session = known.args.session in
+      let name = known.args.name.now in
+      let new = known.borrow-metadata.new in
+      let (close, isclose, over, _) = known.close-then-lacks_tag.ensures.value in
+      let loading = tagged start made isstatus (sym status_is ∙ known.in-Ok-metadata.is)
+          (sym known.is_file.ensures.value ∙ known.if-not-is_file.is) known.if-bytes.is known.size-bytes.ensures.value
+          (known.cast_unsigned.ensures.value ∙ ap (unsigned 64) known.mtime.ensures.value)
+          (known.cast_unsigned-2.ensures.value ∙ ap (unsigned 64) known.mtime_nsec.ensures.value) known.write_tag.ensures.value in
+      subst (λ tag. FetchedFromNowOn session.run name (stale tag)) (sym known.end-tag)
+        (fetched_from_now_on session.run (after new.session close) name (stale known.borrow-write_tag.new) (new.session.calls ++ [ close ])
+          (run_kept start made) over.0 refl (refused new.session.calls new.descriptor known.borrow-write_tag.new close loading isclose))
 
   pub fetch-returns-then-names_tag-clause-read : needs.fetch-returns-then-names_tag-clause-read-goal {𝓁}
   fetch-returns-then-names_tag-clause-read generics known =

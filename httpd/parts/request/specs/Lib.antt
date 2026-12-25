@@ -22,5 +22,5 @@ pub from Rattle.request.specs.Fields use
 pub from Rattle.request.specs.Grammar use Request, RequestLine, is_method, is_target
 pub from Rattle.request.specs.Parse use
     add, add_to, after, before, conclude, parse, parse_header, parse_headers, parse_line, size_from, stays_open, take_header
-pub from Rattle.request.specs.Tags use any_names, header_names, is_this, items, lists_tag, names_tag
+pub from Rattle.request.specs.Tags use is_this, items, lacks_tag, lists_tag, names_tag, noted, tag_in
 pub from Rattle.request.specs.Ranges use Asked, asks_range, byte_range, is_same_file, lone_in, range_of

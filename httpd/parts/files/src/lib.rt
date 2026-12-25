@@ -234,6 +234,16 @@ pub fn build_unmodified(page: &mut [u8], tag: &[u8], stays: bool) -> usize
     append_tag(page, count, tag, stays)
 }
 
+/// 「求められた印のものは、もうない」という応答（412）を `page` の先頭に組み立て、その長さを返す。
+pub fn build_not_the_same(page: &mut [u8], tag: &[u8], stays: bool) -> usize
+    requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) }
+    ensures fits { result ≤ length page.new }
+    ensures value { take result page.new ≡ specs.not_the_same tag.now stays }
+{
+    let count = append(page, 0, b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0");
+    append_tag(page, count, tag, stays)
+}
+
 /// 頼まれた範囲が、`size` bytes の file のどこからどこまでか。file の外なら `None`。
 pub fn locate(size: usize, asked: (Option<usize>, Option<usize>)) -> Option<(usize, usize)>
     requires { size > 0 }

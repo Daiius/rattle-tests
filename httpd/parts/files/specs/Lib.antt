@@ -18,6 +18,6 @@ pub from Rattle.files.specs.Fetch use
     AT_FDCWD, After, ClosesFile, Ended, Fetched, Fetching, Opened, OpensFile, ReadAll, ReadsOn, closed, done,
     found_in, how, no_file, opening, reading
 pub from Rattle.files.specs.Ranges use before_partial_kind, located, outside, part, partial_page, placed_at
-pub from Rattle.files.specs.Tags use after_tag, before_tag, digit, hex, not_modified, tag_of, tagged_page
+pub from Rattle.files.specs.Tags use after_tag, before_tag, digit, hex, not_modified, not_the_same, tag_of, tagged_page
 pub from Rattle.request.specs use line, new_line, text
 pub from Rattle.std.specs.System.Io use Own, Transfers

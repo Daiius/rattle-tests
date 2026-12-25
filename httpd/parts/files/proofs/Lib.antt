@@ -10,7 +10,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 use Rattle.files.crate.needs as needs
-from Rattle.files.crate.proofs.Building use in_a_long_row, in_a_row, is_a_path, short_name, starting_with, takes_both
+from Rattle.files.crate.proofs.Building use in_a_long_row, in_a_row, is_a_path, starting_with, takes_both
 from Rattle.files.crate.proofs.Ranges use Inside, inside_of
 from Rattle.files.crate.proofs.Tags use one_more_digit
 from Rattle.files.specs use
@@ -18,7 +18,7 @@ from Rattle.files.specs use
     AT_FDCWD, Ended, Opened, Transfers, after_size, before_kind, before_size, closed, decimal, done, found_in, how, is_file_byte,
     hex, before_partial_kind, kind_of, part, placed_at, text, no_file, opening, path_of, reading, located
 from Rattle.files.specs.Lemmas.Records use
-    at_end, fails, joins, length_take, moved, not_negative, nothing, read_after, split_length, take_shortens, took, was_refused
+    at_end, fails, joins, length_take, not_negative, nothing, read_after, split_length, take_shortens, took, was_refused
 from Rattle.request.specs.Headers use every
 from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing, length_joined, read_transfers
 from Rattle.std.specs.System.Io use Exchange, bytes_read
@@ -27,9 +27,8 @@ from RattleDenotation.Platform use SystemRequest
 from RattleGenerated.Prelude use Ok
 from RattleIntegers.Integer use pos
 from RattleStatements.Proofs.OwnCalls use own_steps
-from native.Bool use eqb, leb
 from native.List use drop, length, length-set, set, take
-from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

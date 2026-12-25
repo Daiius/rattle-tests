@@ -11,22 +11,21 @@ pub mod Words
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 use Rattle.request.crate.needs as needs
 from Rattle.request.crate.proofs.Cutting use behind, found_here, no_longer, nothing_behind, nowhere, one_more
 from Rattle.request.crate.proofs.Names use other_length, other_letter, same_letter
 from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked, shorter_after
 from Rattle.request.crate.proofs.Rows use at_end, blank, continues, cut_off, ends, good_row, seen_other, unreadable
 from Rattle.request.crate.proofs.Tags use hit, missed, onward
-from Rattle.request.specs.Tags use any_is, any_names, header_names, is_this, items, names_tag
+from Rattle.request.specs.Tags use any_is, is_this, items
 from Rattle.request.crate.proofs.Words use at_blank, at_letter, front_word, no_longer_word, too_large
-from Rattle.request.specs.Fields use all_allow, allows_next, content_length, filled, is_blank, is_digit, is_host, largest, number, skip_blanks, until_blank, word
+from Rattle.request.specs.Fields use content_length, filled, is_blank, is_digit, is_host, largest, number, until_blank, word
 from Rattle.request.specs.Grammar use Request
 from Rattle.request.specs.Headers use Header, every, same_name
 from Rattle.request.specs.Lemmas.Line use line_sound
 from Rattle.request.specs.Lemmas.Meaning use refused, rest_fits, sound
-from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked
-from Rattle.request.specs.Parse use after, before, add, conclude, parse, set_length, parse_line, parse_header, parse_headers, size_from, stays_open, take_header
+from Rattle.request.specs.Parse use after, before, add, parse, set_length, parse_line, parse_header, parse_headers, size_from, take_header
 from Rattle.request.specs.Text use text
 from Rattle.request.types use Request as Found
 from native.Bool use leb
@@ -336,16 +335,18 @@ next_header-returns known =
 
 pub lists_tag-returns-then-is_this {𝓁} : needs.lists_tag-returns-then-is_this-goal {𝓁}
 lists_tag-returns-then-is_this known =
+    let weak = known.args.weak in
     let tag = known.args.tag.now in
-    sym (known.items.invariant ∙ hit tag known.items.rest.now
-      (ap (is_this tag) (sym known.before-item.ensures.value) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is))
+    sym (known.items.invariant ∙ hit weak tag known.items.rest.now
+      (ap (is_this weak tag) (sym known.before-item.ensures.value) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is))
 
 pub lists_tag-returns-then-len-len {𝓁} : needs.lists_tag-returns-then-len-len-goal {𝓁}
 lists_tag-returns-then-len-len known =
+    let weak = known.args.weak in
     let tag = known.args.tag.now in
     let item_is = known.before-item.ensures.value in
-    sym (known.items.invariant ∙ missed tag known.items.rest.now
-      (ap (is_this tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
+    sym (known.items.invariant ∙ missed weak tag known.items.rest.now
+      (ap (is_this weak tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
       (ap length (sym item_is) ∙ sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value))
 
 mod _ (item l : List ℕ) (item_is : item ≡ before 44 l) (one two : ℕ) (one_is : one ≡ length item) (two_is : two ≡ length l)
@@ -357,13 +358,14 @@ mod _ (item l : List ℕ) (item_is : item ≡ before 44 l) (one two : ℕ) (one_
 
 pub lists_tag-items-preserved {𝓁} : needs.lists_tag-items-preserved-goal {𝓁}
 lists_tag-items-preserved known =
+    let weak = known.args.weak in
     let tag = known.args.tag.now in
     let l = known.items.rest.now in
     let item_is = known.before-item.ensures.value in
     known.items.invariant
-    ∙ onward tag l (ap (is_this tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
+    ∙ onward weak tag l (ap (is_this weak tag) (sym item_is) ∙ sym known.is_this.ensures.value ∙ known.if-is_this.is)
         (comma_there _ l item_is _ _ known.len.ensures.value known.len-2.ensures.value known.if-len-len.is)
-    ∙ ap (λ it. any_is tag (items it)) (sym known.after-rest.ensures.value)
+    ∙ ap (λ it. any_is weak tag (items it)) (sym known.after-rest.ensures.value)
 
 pub lists_tag-items-smaller {𝓁} : needs.lists_tag-items-smaller-goal {𝓁}
 lists_tag-items-smaller known =

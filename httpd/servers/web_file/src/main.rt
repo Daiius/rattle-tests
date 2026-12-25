@@ -7,8 +7,8 @@
 #![targets("x86_64-linux")]
 
 use answers::{file_too_large, is_ready, pages, persists, respond, wanted};
-use files::{LARGEST, PAGE, TAG, append, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
-use request::{asks_range, names_tag};
+use files::{LARGEST, PAGE, TAG, append, build_not_the_same, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
+use request::{asks_range, lacks_tag, names_tag};
 use std::cell::Cell;
 use std::fs::logged::{FileSession, Logged, file_session};
 use std::future::Future;
@@ -60,6 +60,8 @@ enum Found {
     TooLarge,
     /// client が同じ印の応答をもう持っているので、中身は読んでいない
     Unread,
+    /// client が別の印のものを求めているので、読まなかった
+    Stale,
     /// 読んだものと、その大きさ
     Read(Box<[u8; LARGEST]>, usize),
 }
@@ -212,7 +214,7 @@ fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8]) -> F
         let _ = file.close();
         return Found::Missing;
     };
-    // 304 を返してよいのは、条件がなければ 200 を返せるときだけ（RFC 9110 13.2.1 節）。だから、印より先に確かめる
+    // 304 と 412 を返してよいのは、条件がなければ 200 を返せるときだけ（RFC 9110 13.2.1 節）。だから、印より先に確かめる
     if !status.is_file() {
         let _ = file.close();
         return Found::Missing;
@@ -223,6 +225,11 @@ fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8]) -> F
         return Found::TooLarge;
     }
     write_tag(tag, bytes, status.mtime().cast_unsigned(), status.mtime_nsec().cast_unsigned());
+    // `If-Match` は、ほかの条件より先に見る（13.2.2 節）
+    if lacks_tag(request, tag) {
+        let _ = file.close();
+        return Found::Stale;
+    }
     if names_tag(request, tag) {
         let _ = file.close();
         return Found::Unread;
@@ -261,6 +268,7 @@ fn answer_file<'a>(
         Found::Missing => return respond(stays, request),
         Found::TooLarge => return file_too_large(stays, with_body),
         Found::Unread => build_unmodified(page, tag, stays),
+        Found::Stale => build_not_the_same(page, tag, stays),
         Found::Read(contents, count) => {
             if count >= LARGEST {
                 return file_too_large(stays, with_body);

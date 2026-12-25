@@ -76,6 +76,11 @@ check("読めない範囲、複数の範囲、2 つの Range は無視して全�
 check("If-Range が今の印なら 206、違えば全体", is_part(part(["bytes=5-9"], more=f"If-Range: {big_tag}\r\n"), 5, 10) and all(
     is_all(part(["bytes=5-9"], more=f"If-Range: {it}\r\n")) for it in ('"x"', "W/" + big_tag, "Sat, 26 Dec 2026 00:00:00 GMT")))
 check("If-None-Match が先で、合えば 304", part(["bytes=5-9"], more=f"If-None-Match: {big_tag}\r\n").startswith(b"HTTP/1.1 304"))
+is_412 = lambda got: got.startswith(b"HTTP/1.1 412") and body(got) == b"" and tag_in(got) == big_tag
+check("If-Match が違えば 412、合えば続ける", all(is_412(part(["bytes=5-9"], more=f"If-Match: {it}\r\n")) for it in ('"x"', "W/" + big_tag, '"x", "y"')) and all(
+    is_part(part(["bytes=5-9"], more=f"If-Match: {it}\r\n"), 5, 10) for it in (big_tag, "*", '"x", ' + big_tag, f'"x"\r\nIf-Match: {big_tag}')))
+check("If-Match が If-None-Match より先。HEAD も 412", is_412(part([], more=f'If-None-Match: {big_tag}\r\nIf-Match: "x"\r\n')) and is_412(part([], method="HEAD", more='If-Match: "x"\r\n')))
+check("ない file は、If-Match があっても 404", part([], "/nothing", more='If-Match: "x"\r\n').startswith(b"HTTP/1.1 404"))
 got = part(["bytes=5-9"], method="HEAD"); check("HEAD では範囲を見ない", got.startswith(b"HTTP/1.1 200") and body(got) == b"" and f"Content-Length: {end}\r\n".encode() in got)
 open(public + "/empty", "w").close(); got = part(["bytes=0-"], "/empty"); check("空の file は、範囲を頼まれても 200", got.startswith(b"HTTP/1.1 200") and body(got) == b"")
 os.utime(small, ns=(it.st_atime_ns, it.st_mtime_ns + 1)); got = condition(tag)
