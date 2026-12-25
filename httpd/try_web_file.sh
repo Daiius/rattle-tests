@@ -35,6 +35,30 @@ body = lambda answer: answer.split(b"\r\n\r\n", 1)[1]
 
 got, _ = ask("/small"); check("file を返す", got.startswith(b"HTTP/1.1 200") and body(got) == b"hello\n")
 got, _ = ask("/nothing"); check("ない file は 404", got.startswith(b"HTTP/1.1 404"))
+
+# 印（ETag）。同じ印を持っている client には、中身を送らない
+def condition(tag, path="/small", method="GET"):
+    s = connect(); s.sendall(f"{method} {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\nIf-None-Match: {tag}\r\n\r\n".encode()); return rest(s)
+def tag_in(answer): return next((line[6:].decode() for line in answer.split(b"\r\n") if line.startswith(b"ETag: ")), None)
+small = os.path.join(os.path.dirname(sys.argv[1]), "small"); it = os.stat(small)
+got, _ = ask("/small"); tag = tag_in(got)
+wanted = f'"{it.st_size:016x}{it.st_mtime_ns // 10**9:016x}{it.st_mtime_ns % 10**9:016x}"'
+check("印は、大きさと更新時刻", tag == wanted, tag)
+same = lambda got: got.startswith(b"HTTP/1.1 304 Not Modified\r\n") and body(got) == b"" and tag_in(got) == tag
+whole = lambda got: got.startswith(b"HTTP/1.1 200") and body(got) == b"hello\n"
+check("同じ印なら 304", same(condition(tag)))
+check("W/ 付き、* 、いくつか並んだ中にあっても 304", all(same(condition(it)) for it in ("W/" + tag, "*", f'"x", {tag} , "y"')))
+check("違う印なら 200", all(whole(condition(it)) for it in ('"x"', tag[:-1], tag + "x", "")))
+got = condition(tag, method="HEAD"); check("HEAD にも 304", same(got))
+got = condition('"x"', method="HEAD"); check("違う印の HEAD は、本文のない 200", got.startswith(b"HTTP/1.1 200") and body(got) == b"" and tag_in(got) == tag)
+check("ない file は、* でも 404", condition("*", "/nothing").startswith(b"HTTP/1.1 404"))
+s = connect(); s.sendall(f"GET /small HTTP/1.1\r\nHost: a\r\nIf-None-Match: {tag}\r\n\r\n".encode()); time.sleep(0.2); first = s.recv(65536)
+s.sendall(request("/small")); check("304 のあとも、同じ接続で続けられる", same(first) and whole(rest(s)))
+os.utime(small, ns=(it.st_atime_ns, it.st_mtime_ns + 1)); got = condition(tag)
+check("更新時刻が 1 ナノ秒でも違えば、新しい印で 200", whole(got) and tag_in(got) != tag)
+os.utime(small, ns=(0, -1)); got = condition(tag)
+check("1970 年より前の更新時刻でも応答する", whole(got) and same(condition(tag)) is False and tag_in(condition(tag_in(got))) == tag_in(got), tag_in(got))
+
 silent = [connect() for _ in range(20)]
 got, took = ask("/small"); check("黙った接続が 20 本あっても、すぐ応答する", body(got) == b"hello\n" and took < 0.5, f"{took:.3f} 秒")
 slow = connect(small=True); slow.sendall(request("/big")); time.sleep(0.3)

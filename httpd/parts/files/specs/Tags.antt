@@ -1,0 +1,46 @@
+-- file の印（`ETag`、RFC 9110 8.8.3 節）と、印を付けた応答。
+-- 印は、file の大きさと更新時刻を並べたもの。**どちらかが違えば、印も違う**（`proofs/Tags.antt` の `tells_apart`）。
+-- 中身を変えても大きさも更新時刻も変わらなければ、印は同じになる。それが起こらないことは前提である。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌
+from Rattle.files.specs.Pages use before_kind, before_size, decimal, kind_of, unless_staying
+from Rattle.request.specs.Text use line, new_line, text
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- 16 進の数字 1 つ
+abbrev pub digit : ℕ → ℕ
+digit value = cond (ltb value 10) (48 + value) (87 + value)
+
+-- 16 進で、ちょうど `width` 桁
+abbrev pub hex : (width value : ℕ) → List ℕ
+hex zero _ = []
+hex (suc width) value = hex width (value / 16) ++ [ digit (value % 16) ]
+
+-- `"` は 34。印は必ず `"` で囲む
+abbrev pub tag_of : (size seconds nanoseconds : ℕ) → List ℕ
+tag_of size seconds nanoseconds = [ 34 ] ++ (hex 16 size ++ (hex 16 seconds ++ (hex 16 nanoseconds ++ [ 34 ])))
+
+-- 印より後ろの header。`no-cache` は「保存してよいが、使う前に毎回確かめる」の意味
+abbrev pub after_tag : (stays : Bool) → List ℕ
+after_tag stays =
+    new_line
+    ++ unless_staying stays
+    ++ line "Cache-Control: no-cache"
+    ++ line "X-Content-Type-Options: nosniff"
+    ++ line "Content-Security-Policy: default-src 'self'"
+    ++ new_line
+
+abbrev pub before_tag : List ℕ
+before_tag = new_line ++ text "ETag: "
+
+-- 印を付けた 200
+abbrev pub tagged_page : (tag name contents : List ℕ) (with_body stays : Bool) → List ℕ
+tagged_page tag name contents with_body stays =
+    before_kind ++ (kind_of name ++ (before_size ++ (decimal (length contents) ++ (before_tag ++ (tag ++ (after_tag stays ++ cond with_body contents []))))))
+
+-- 304。本文はなく、`Content-Length` も書かない
+abbrev pub not_modified : (tag : List ℕ) (stays : Bool) → List ℕ
+not_modified tag stays = text "HTTP/1.1 304 Not Modified" ++ (before_tag ++ (tag ++ after_tag stays))

@@ -3,15 +3,18 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Building
 pub mod Meaning
+pub mod Tags
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 use Rattle.files.crate.needs as needs
 from Rattle.files.crate.proofs.Building use in_a_row, is_a_path, short_name, starting_with, takes_both
+from Rattle.files.crate.proofs.Tags use one_more_digit
 from Rattle.files.specs use
+    after_tag, before_tag,
     AT_FDCWD, Ended, Opened, Transfers, after_size, before_kind, before_size, closed, decimal, done, found_in, how, is_file_byte,
-    kind_of, no_file, opening, path_of, reading
+    hex, kind_of, no_file, opening, path_of, reading
 from Rattle.files.specs.Lemmas.Records use
     at_end, fails, joins, length_take, moved, not_negative, nothing, read_after, split_length, take_shortens, took, was_refused
 from Rattle.request.specs.Headers use every
@@ -23,8 +26,8 @@ from RattleGenerated.Prelude use Ok
 from RattleIntegers.Integer use pos
 from RattleStatements.Proofs.OwnCalls use own_steps
 from native.Bool use eqb, leb
-from native.List use drop, length, take
-from std.Bool use cond, false, not, true, ◌&&◌
+from native.List use drop, length, length-set, set, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -79,6 +82,55 @@ build-returns known =
           (λ i. take (way.value-is i) ((known.end-page ∙ way.page-is) i))
           ∙ five ∙ sym (append_nothing _) ∙ shape []
           ∙ ap (λ it. before_kind ++ (kind_of name ++ (before_size ++ (decimal (length known.args.contents.now) ++ (after ++ cond it known.args.contents.now []))))) (sym way.if-with_body.is)
+    ]
+
+-- ---- file の印
+
+pub append_hex-loop-at-preserved {𝓁} : needs.append_hex-loop-at-preserved-goal {𝓁}
+append_hex-loop-at-preserved known =
+    let (few, size, so_far) = known.loop-at.invariant in
+    let next = known.at.is in
+    (omega only (next, few), length-set known.loop-at.digits known.at.result known.digit-digits.result ∙ size,
+      so_far ∙ one_more_digit known.loop-at.at known.at.result known.loop-at.left known.digit-digits.result known.loop-at.digits
+          next known.loop-at-test.is (omega only (few, size)) known.digit-digits.ensures.value
+        ∙ ap (λ left. hex known.at.result left ++ drop known.at.result (set known.loop-at.digits known.at.result known.digit-digits.result))
+            (sym known.left.is))
+
+pub append_tag-returns-clause-adds {𝓁} : needs.append_tag-returns-clause-adds-goal {𝓁}
+append_tag-returns-clause-adds known =
+    let front = take known.args.count known.args.page.old in
+    let tag = known.args.tag.now in
+    let two = known.append-count-2.ensures.adds ∙ ap (◌++ tag) known.append-count.ensures.adds in
+    ap (take known.append.result) known.end-page ∙ known.append.ensures.adds
+    ∙ (λ i. two i ++ known.after_tag.ensures.value i)
+    ∙ append_assoc (front ++ before_tag) tag (after_tag known.args.stays)
+    ∙ append_assoc front before_tag (tag ++ after_tag known.args.stays)
+
+pub build_tagged-returns {𝓁} : needs.build_tagged-returns-goal {𝓁}
+build_tagged-returns known =
+    let name = known.args.name.now in
+    let tag = known.args.tag.now in
+    let contents = known.args.contents.now in
+    let after = after_tag known.args.stays in
+    let rest = before_tag ++ (tag ++ after) in
+    let one = known.append-count.ensures.adds in
+    let two = known.append-count-2.ensures.adds ∙ λ i. one i ++ known.kind_of.ensures.value i in
+    let three = known.append-count-3.ensures.adds ∙ ap (◌++ before_size) two in
+    let four = known.append_decimal-count.ensures.adds ∙ λ i. three i ++ decimal (known.len.ensures.value i) in
+    let five = known.append_tag-count.ensures.adds ∙ ap (◌++ rest) four in
+    let inner : (end : List ℕ) → rest ++ end ≡ before_tag ++ (tag ++ (after ++ end)) =
+          λ end. append_assoc before_tag (tag ++ after) end ∙ ap (before_tag ++◌) (append_assoc tag after end) in
+    let shape : (end : List ℕ) → _ ≡ before_kind ++ (kind_of name ++ (before_size ++ (decimal (length contents) ++ (before_tag ++ (tag ++ (after ++ end)))))) =
+          λ end. in_a_row before_kind (kind_of name) before_size (decimal (length contents)) rest end
+            ∙ ap (λ it. before_kind ++ (kind_of name ++ (before_size ++ (decimal (length contents) ++ it)))) (inner end) in
+    let chosen = λ (it : Bool). before_kind ++ (kind_of name ++ (before_size ++ (decimal (length contents) ++ (before_tag ++ (tag ++ (after ++ cond it contents [])))))) in
+    elim known.if-with_body.branch [
+      | inl way ↦
+          (λ i. take (way.value-is i) ((known.end-page ∙ way.page-is) i))
+          ∙ way.append.ensures.adds ∙ ap (◌++ contents) five ∙ shape contents ∙ ap chosen (sym way.if-with_body.is)
+      | inr way ↦
+          (λ i. take (way.value-is i) ((known.end-page ∙ way.page-is) i))
+          ∙ five ∙ sym (append_nothing _) ∙ shape [] ∙ ap chosen (sym way.if-with_body.is)
     ]
 
 -- ---- 読む

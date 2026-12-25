@@ -1,0 +1,59 @@
+-- `,` で区切るループのための補題。
+from RattleGenerated.Prelude use ThisTarget
+mod Tags ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.request.crate.proofs.Cutting use no_longer
+from Rattle.request.specs.Parse use after, before
+from Rattle.request.specs.Tags use any_is, is_this, items, onto
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- `,` がなければ、全体が 1 つの項目
+pub last_item : (l : List ℕ) → length (before 44 l) ≡ length l → items l ≡ [ before 44 l ]
+last_item [] _ = refl
+last_item (x ∷ rest) same = go (last_item rest) (eqb x 44) same
+  where
+    go : (length (before 44 rest) ≡ length rest → items rest ≡ [ before 44 rest ])
+        → (comma : Bool) → length (cond comma [] (x ∷ before 44 rest)) ≡ suc (length rest)
+        → cond comma ([] ∷ items rest) (onto x (items rest)) ≡ [ cond comma [] (x ∷ before 44 rest) ]
+    go _ true same = absurd omega
+    go ih false same = ap (onto x) (ih omega)
+
+-- あれば、その前が 1 つの項目で、後ろに続きがある
+pub next_item : (l : List ℕ) → length (before 44 l) < length l → items l ≡ before 44 l ∷ items (after 44 l)
+next_item [] short = absurd omega
+next_item (x ∷ rest) short = go (next_item rest) (eqb x 44) short
+  where
+    go : (length (before 44 rest) < length rest → items rest ≡ before 44 rest ∷ items (after 44 rest))
+        → (comma : Bool) → length (cond comma [] (x ∷ before 44 rest)) < suc (length rest)
+        → cond comma ([] ∷ items rest) (onto x (items rest))
+          ≡ cond comma [] (x ∷ before 44 rest) ∷ items (cond comma rest (after 44 rest))
+    go _ true _ = refl
+    go ih false short = ap (onto x) (ih omega)
+
+shape : (tag l : List ℕ) → (length (before 44 l) < length l) ⊎ (length (before 44 l) ≡ length l)
+    → (more : List (List ℕ)) × (items l ≡ before 44 l ∷ more)
+shape tag l (inl short) = (items (after 44 l), next_item l short)
+shape tag l (inr same) = ([], last_item l same)
+
+-- いまの項目がその印なら、あるとわかる
+pub hit : (tag l : List ℕ) → is_this tag (before 44 l) ≡ true → any_is tag (items l) ≡ true
+hit tag l is =
+    let bound = no_longer 44 l in
+    let (more, split) = shape tag l (omega only bound) in
+    ap (any_is tag) split ∙ ap (◌|| any_is tag more) is
+
+-- 最後の項目まで違えば、ない
+pub missed : (tag l : List ℕ) → is_this tag (before 44 l) ≡ false → length (before 44 l) ≡ length l
+    → any_is tag (items l) ≡ false
+missed tag l isnt same = ap (any_is tag) (last_item l same) ∙ ap (◌|| false) isnt
+
+-- 違ったなら、残りを見ればよい
+pub onward : (tag l : List ℕ) → is_this tag (before 44 l) ≡ false → length (before 44 l) < length l
+    → any_is tag (items l) ≡ any_is tag (items (after 44 l))
+onward tag l isnt short = ap (any_is tag) (next_item l short) ∙ ap (◌|| any_is tag (items (after 44 l))) isnt

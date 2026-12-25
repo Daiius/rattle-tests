@@ -9,11 +9,12 @@ from Rattle.request.specs.Fields use all_allow, allows_next
 from Rattle.request.specs.Headers use Header, header_lines
 from Rattle.request.specs.Lemmas.Headers use row_size
 from Rattle.request.specs.Lemmas.Rows use next_row, no_row
+from Rattle.request.specs.Tags use any_names, header_names
 from Rattle.request.specs.Parse use
     add, add_to, after, before, body_length, conclude, parse_header, parse_headers, size_from, take_header
 from native.Bool use eqb
 from native.List use get_elem?, length
-from std.Bool use Bool, and-false, cond, false, true, ◌&&◌
+from std.Bool use Bool, and-false, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some
@@ -99,6 +100,24 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
       where
         go : (others : Option (List Header)) → all_allow (add (some header) others) ≡ allows_next header && all_allow others
         go none = sym (and-false (allows_next header))
+        go (some _) = refl
+
+    -- `If-None-Match` を探すほう。空行、読めない行、読める行
+    pub names_at_end : is_blank row ≡ true → (tag : List ℕ) (found : Bool) → any_names tag found (parse_headers l) ≡ found
+    names_at_end is tag found =
+        ap (any_names tag found) (opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is)
+
+    pub names_bad : is_blank row ≡ false → parse_header row ≡ none → (tag : List ℕ) (found : Bool)
+        → any_names tag found (parse_headers l) ≡ false
+    names_bad is bad tag found = ap (any_names tag found) (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) bad)
+
+    pub names_row : is_blank row ≡ false → (header : Header) → parse_header row ≡ some header → (tag : List ℕ) (found : Bool)
+        → any_names tag found (parse_headers l) ≡ any_names tag (header_names tag header || found) (parse_headers (after 10 l))
+    names_row is header good tag found =
+        ap (any_names tag found) (going is ∙ ap (λ it. add it (parse_headers (after 10 l))) good) ∙ go (parse_headers (after 10 l))
+      where
+        go : (others : Option (List Header)) → any_names tag found (add (some header) others) ≡ any_names tag (header_names tag header || found) others
+        go none = refl
         go (some _) = refl
 
     -- 正しい行。状態を更新し、この行の長さ（改行を含む）だけ進む

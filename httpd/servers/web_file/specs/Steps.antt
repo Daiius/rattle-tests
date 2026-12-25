@@ -1,6 +1,6 @@
 -- 内部の関数の約束。読まなくてよい
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.web_file.specs.Rules use Between, FetchedIn, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, most
+from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, missing, most, read, unread
 from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock
 from Rattle.std.specs.System.Time use reading
@@ -8,6 +8,7 @@ from RattleDenotation.Platform use Exchange
 from std.Bool use Bool
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start
+use Rattle.web_file.types as types
 from native.List use length, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -51,8 +52,14 @@ FromNowOn run Fact = (now : Log) → MayBe run now → Fact now
 abbrev pub WantedFromNowOn : Run → (name : List ℕ) → Type 0
 WantedFromNowOn run name = FromNowOn run λ now. Wants now name
 
-abbrev pub FetchedFromNowOn : Run → (name : List ℕ) (found : Option (List ℕ)) → Type 0
+abbrev pub FetchedFromNowOn : Run → (name : List ℕ) (found : Found) → Type 0
 FetchedFromNowOn run name found = FromNowOn run λ now. (file : ℕ) × FetchedIn now file name found
+
+-- コードの側の結果を、約束の側の結果に直す
+abbrev pub found_as : types.Found → (tag contents : List ℕ) → Found
+found_as types.Missing _ _ = missing
+found_as types.Unread tag _ = unread tag
+found_as (types.Read count) tag contents = read tag (take count contents)
 
 -- 始めただけで、まだ何もしていない session
 abbrev pub HasBegun : Session → Type 0

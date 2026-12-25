@@ -1,12 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌≤◌
-from Rattle.files.crate.given use is_file_name-given, read_all-given
-from Rattle.files.specs use Transfers, is_file_byte
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.files.crate.given use append_hex-given, is_file_name-given, read_all-given
+from Rattle.files.specs use Transfers, hex, is_file_byte
 from Rattle.request.specs.Headers use every
 from Rattle.std.specs.System.Io use Exchange
-from native.List use length, take
+from native.List use drop, length, take
 from std.List use List, [], ◌++◌
 from std.Path use ◌≡◌
 
@@ -22,4 +22,11 @@ read_all = record {
       (now.count ≤ 65536) × (length now.contents.old ≡ 65536)
       × (reads : List Exchange) × (now.io.old ++ reads ≡ now.io.now)
       × Transfers now.file now.file reads (take now.count now.contents.old) [];
+}
+
+-- 後ろの桁から埋めていく。`at` より後ろはもう決まっていて、前は `left` の桁になる
+abbrev pub append_hex {𝓁} : append_hex-given {𝓁, _}
+append_hex = record {
+  loop-at = λ now.
+      (now.at ≤ 16) × (length now.digits ≡ 16) × (hex 16 now.value ≡ hex now.at now.left ++ drop now.at now.digits);
 }

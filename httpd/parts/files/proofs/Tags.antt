@@ -1,0 +1,87 @@
+-- file の印についての証明。
+--   tells_apart  **大きさか更新時刻が違えば、印も違う**
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.files.specs.Tags use digit, hex, tag_of
+from Rattle.std.specs.Lemmas.Io use append_assoc, length_joined
+from native.Bool use ltb
+from native.List use drop, length, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- 後ろの桁から埋めるループ
+
+drop_here : (at value : ℕ) (l : List ℕ) → at < length l → drop at (set l at value) ≡ value ∷ drop (suc at) l
+drop_here _ _ [] few = absurd (omega only few)
+drop_here zero _ (_ ∷ _) _ = refl
+drop_here (suc at) value (_ ∷ rest) few = drop_here at value rest (omega only few)
+
+pub one_more_digit : (at next left value : ℕ) (digits : List ℕ) → next ≡ at - 1 → 0 < at → at ≤ length digits
+    → value ≡ digit (left % 16) → hex at left ++ drop at digits ≡ hex next (left / 16) ++ drop next (set digits next value)
+one_more_digit zero _ _ _ _ _ some_left _ _ = absurd (omega only some_left)
+one_more_digit (suc at) next left value digits is _ few value_is =
+    let same : next ≡ at = omega only is in
+    append_assoc (hex at (left / 16)) [ digit (left % 16) ] (drop (suc at) digits)
+    ∙ ap (λ it. hex at (left / 16) ++ (it ∷ drop (suc at) digits)) (sym value_is)
+    ∙ ap (hex at (left / 16) ++◌) (sym (drop_here at value digits (omega only few)))
+    ∙ ap (λ n. hex n (left / 16) ++ drop n (set digits n value)) (sym same)
+
+-- ---- 印が違うこと
+
+digits_long : (width value : ℕ) → length (hex width value) ≡ width
+digits_long zero _ = refl
+digits_long (suc width) value = omega (length_joined (hex width (value / 16)) [ digit (value % 16) ], digits_long width (value / 16))
+
+-- 同じ長さで切り分ける
+same_parts : (a b c d : List ℕ) → length a ≡ length c → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
+same_parts [] _ [] _ _ is = (refl, is)
+same_parts [] _ (_ ∷ _) _ long _ = absurd (omega only long)
+same_parts (_ ∷ _) _ [] _ long _ = absurd (omega only long)
+same_parts (x ∷ a) b (y ∷ c) d long is =
+    let first : x ≡ y = cc only is in
+    let others : a ++ b ≡ c ++ d = cc only is in
+    let (front, back) = same_parts a b c d (omega only long) others in
+    ((λ i. first i ∷ front i), back)
+
+same_digit : (a b : ℕ) → a < 16 → b < 16 → digit a ≡ digit b → a ≡ b
+same_digit a b small few = go (ltb a 10) refl (ltb b 10) refl
+  where
+    go : (x : Bool) → ltb a 10 ≡ x → (y : Bool) → ltb b 10 ≡ y → cond x (48 + a) (87 + a) ≡ cond y (48 + b) (87 + b) → a ≡ b
+    go true _ true _ is = omega only is
+    go false _ false _ is = omega only is
+    go true low false high is = let small : a < 10 = grind only low in absurd (omega only (is, small))
+    go false high true low is = let small : b < 10 = grind only low in absurd (omega only (is, small))
+
+-- `width` 桁に収まる
+abbrev Fits : (width value : ℕ) → Type 0
+Fits zero value = value ≡ 0
+Fits (suc width) value = Fits width (value / 16)
+
+same_value : (width a b : ℕ) → Fits width a → Fits width b → hex width a ≡ hex width b → a ≡ b
+same_value zero _ _ none nothing _ = none ∙ sym nothing
+same_value (suc width) a b fits few is =
+    let (front, back) = same_parts (hex width (a / 16)) [ digit (a % 16) ] (hex width (b / 16)) [ digit (b % 16) ]
+          (digits_long width (a / 16) ∙ sym (digits_long width (b / 16))) is in
+    let above : a / 16 ≡ b / 16 = same_value width (a / 16) (b / 16) fits few front in
+    let digits : digit (a % 16) ≡ digit (b % 16) = cc only back in
+    let below : a % 16 ≡ b % 16 = same_digit (a % 16) (b % 16) omega omega digits in
+    omega only (above, below)
+
+word_fits : (value : ℕ) → value < 2 ^ 64 → Fits 16 value
+word_fits value small = omega only small
+
+-- **印が同じなら、大きさも更新時刻も同じ。** 3 つの数は、どれも 64 bit に収まるとする
+pub tells_apart : (size seconds nanoseconds size' seconds' nanoseconds' : ℕ)
+    → (size < 2 ^ 64) × (seconds < 2 ^ 64) × (nanoseconds < 2 ^ 64)
+    → (size' < 2 ^ 64) × (seconds' < 2 ^ 64) × (nanoseconds' < 2 ^ 64)
+    → tag_of size seconds nanoseconds ≡ tag_of size' seconds' nanoseconds'
+    → (size ≡ size') × (seconds ≡ seconds') × (nanoseconds ≡ nanoseconds')
+tells_apart size seconds nanoseconds size' seconds' nanoseconds' (a, b, c) (d, e, f) is =
+    let quoted = same_parts [ 34 ] _ [ 34 ] _ refl is in
+    let one = same_parts (hex 16 size) _ (hex 16 size') _ (digits_long 16 size ∙ sym (digits_long 16 size')) quoted.1 in
+    let two = same_parts (hex 16 seconds) _ (hex 16 seconds') _ (digits_long 16 seconds ∙ sym (digits_long 16 seconds')) one.1 in
+    let three = same_parts (hex 16 nanoseconds) _ (hex 16 nanoseconds') _ (digits_long 16 nanoseconds ∙ sym (digits_long 16 nanoseconds')) two.1 in
+    (same_value 16 size size' (word_fits size a) (word_fits size' d) one.0,
+      same_value 16 seconds seconds' (word_fits seconds b) (word_fits seconds' e) two.0,
+      same_value 16 nanoseconds nanoseconds' (word_fits nanoseconds c) (word_fits nanoseconds' f) three.0)

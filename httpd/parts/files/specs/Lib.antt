@@ -2,9 +2,11 @@
 --   Names.antt  **どの名前なら配信してよいか**
 --   Fetch.antt  開いてから閉じるまでの system call
 --   Pages.antt  応答の形
+--   Tags.antt   file の印（`ETag`）と、印を付けた応答
 
 pub mod Names
 pub mod Pages
+pub mod Tags
 pub mod Fetch
 pub mod Lemmas
 
@@ -13,5 +15,6 @@ pub from Rattle.files.specs.Pages use after_size, before_kind, before_size, deci
 pub from Rattle.files.specs.Fetch use
     AT_FDCWD, After, ClosesFile, Ended, Fetched, Fetching, Opened, OpensFile, ReadAll, ReadsOn, closed, done,
     found_in, how, no_file, opening, reading
+pub from Rattle.files.specs.Tags use after_tag, before_tag, digit, hex, not_modified, tag_of, tagged_page
 pub from Rattle.request.specs use line, new_line, text
 pub from Rattle.std.specs.System.Io use Own, Transfers
