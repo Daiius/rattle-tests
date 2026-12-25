@@ -1,7 +1,7 @@
 -- file を開いた結果と、session の履歴の読み方。
 from Prim.Native.Nat use ℕ
 from Rattle.files.specs use path_of, tag_of, text
-from Rattle.web_file.specs.Rules use Fetched, Found, Loading, OpensFile, described, tag_for
+from Rattle.web_file.specs.Rules use CanSend, Fetched, Found, Loading, OpensFile, described, tag_for
 from Rattle.web_file.specs.Steps use FetchedFromNowOn, HasBegun
 from RattleDenotation.Platform use Exchange
 from Rattle.std.specs.System.Fs.Clauses use OpenFile, after, file_for
@@ -73,8 +73,8 @@ same_tag is a b c = is ∙ λ i. tag_of (a i) (b i) (c i)
 
 -- 印を作ったところ。まだ何も読んでいない
 pub begin_loading : (name : List ℕ) (opening status : Exchange) (descriptor code : ℕ) {calls : List Exchange} {own : ℕ} {tag : List ℕ}
-    → OpensFile name opening → opening.result ≡ pos descriptor → IsStatus descriptor status → status.result ≡ pos code
+    → OpensFile name opening → opening.result ≡ pos descriptor → IsStatus descriptor status → status.result ≡ pos code → CanSend (status_in status)
     → [ a_start, opening, status ] ≡ calls → descriptor ≡ own → tag_for (status_in status) ≡ tag
     → Loading name calls own tag []
-begin_loading name opening status descriptor code opens answered asks succeeded calls_are same tag_is =
-    transport (λ i. Loading name (calls_are i) (same i) (tag_is i) []) (described opening status descriptor code opens answered asks succeeded)
+begin_loading name opening status descriptor code opens answered asks succeeded sendable calls_are same tag_is =
+    transport (λ i. Loading name (calls_are i) (same i) (tag_is i) []) (described opening status descriptor code opens answered asks succeeded sendable)

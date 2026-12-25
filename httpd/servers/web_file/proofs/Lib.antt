@@ -15,13 +15,13 @@ from Rattle.web_file.crate.proofs.Files use begin_loading, just_opened, same_tag
 from Rattle.web_file.specs.Rules use
     Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, checked, closes, creates, fixed, from_file, full, heard, hears,
-    is_late, describes, described, file_answer, IsRight, missing, unread, read, no_status, skipped, tag_for, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, timed, timed_out,
+    is_late, describes, described, file_answer, IsRight, missing, unread, read, no_status, skipped, tag_for, too_large, not_file, oversized, CanSend, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, timed, timed_out,
     waited, waits, watches, watches_again, whole, whole_request
 from Rattle.web_file.specs.Steps use AllBegun, Came, Checks, HasSaid, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, WantedFromNowOn, found_as
 from Rattle.web_file.specs use instant
 from Rattle.std.specs.System.Fs.Control use IsClock
 from Rattle.std.specs.System.Fs.Paths use done
-from Rattle.std.specs.System.Fs.Status use IsStatus, Status, status_in
+from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use answer, reading
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.Lemmas.Files {0} use may_ask
@@ -647,6 +647,52 @@ mod _ {𝓁} where
         (no_status call status close file.descriptor n opens_it answer_is isstatus failed
           (subst (λ d. IsClose d close) (ap (λ (it : OpenFile). it.descriptor) (sym made.is)) isclose))
 
+  pub fetch-returns-then-not-is_file-clause-read : needs.fetch-returns-then-not-is_file-clause-read-goal {𝓁}
+  fetch-returns-then-not-is_file-clause-read generics known =
+      let name = known.args.name.now in
+      let file = known.in-Ok.field-0 in
+      let (call, isopen, _, found, _) = known.open_with-file.ensures.value in
+      let session = known.args.session in
+      let path : known.split_at.result.0.now ≡ path_of name =
+        known.split_at.ensures.front ∙ known.append-size-3.ensures.adds
+        ∙ built name _ _ known.append-size-2.ensures.adds known.append-size.ensures.adds in
+      let (calls_are, answer_is, run_is) =
+        just_opened session call file known.requires.begun (found ∙ ap if_ok known.in-Ok.is) in
+      let opens_it : OpensFile name call = subst (λ it. IsOpenWith 0xa0900 0 it call) path isopen in
+      let (status, isstatus, made, status_is) = known.metadata-status.ensures.value in
+      let new = known.borrow-metadata.new in
+      let (code, succeeded, inside) = was_status status (sym status_is ∙ known.in-Ok-metadata.is) in
+      let (close, isclose, over, _) = known.close-then-not-is_file.ensures.value in
+      fetched_from_now_on session.run (after new.session close) name missing [ a_start, call, status, close ]
+        (ap (λ (it : OpenFile). it.session.run) (sym made.is) ∙ run_is) over.0
+        (ap (λ (it : OpenFile). it.session.calls ++ [ close ]) (sym made.is) ∙ ap (λ calls. (calls ++ [ status ]) ++ [ close ]) calls_are)
+        (not_file call status close file.descriptor code opens_it answer_is isstatus succeeded
+          (ap is_file inside ∙ sym known.is_file.ensures.value ∙ known.if-not-is_file.is)
+          (subst (λ d. IsClose d close) (ap (λ (it : OpenFile). it.descriptor) (sym made.is)) isclose))
+
+  pub fetch-returns-then-bytes-clause-read : needs.fetch-returns-then-bytes-clause-read-goal {𝓁}
+  fetch-returns-then-bytes-clause-read generics known =
+      let name = known.args.name.now in
+      let file = known.in-Ok.field-0 in
+      let (call, isopen, _, found, _) = known.open_with-file.ensures.value in
+      let session = known.args.session in
+      let path : known.split_at.result.0.now ≡ path_of name =
+        known.split_at.ensures.front ∙ known.append-size-3.ensures.adds
+        ∙ built name _ _ known.append-size-2.ensures.adds known.append-size.ensures.adds in
+      let (calls_are, answer_is, run_is) =
+        just_opened session call file known.requires.begun (found ∙ ap if_ok known.in-Ok.is) in
+      let opens_it : OpensFile name call = subst (λ it. IsOpenWith 0xa0900 0 it call) path isopen in
+      let (status, isstatus, made, status_is) = known.metadata-status.ensures.value in
+      let new = known.borrow-metadata.new in
+      let (code, succeeded, inside) = was_status status (sym status_is ∙ known.in-Ok-metadata.is) in
+      let (close, isclose, over, _) = known.close-then-bytes.ensures.value in
+      fetched_from_now_on session.run (after new.session close) name too_large [ a_start, call, status, close ]
+        (ap (λ (it : OpenFile). it.session.run) (sym made.is) ∙ run_is) over.0
+        (ap (λ (it : OpenFile). it.session.calls ++ [ close ]) (sym made.is) ∙ ap (λ calls. (calls ++ [ status ]) ++ [ close ]) calls_are)
+        (oversized call status close file.descriptor code opens_it answer_is isstatus succeeded
+          (omega only (known.size-bytes.ensures.value, ap (λ (it : Status). it.size) inside, known.if-bytes.is))
+          (subst (λ d. IsClose d close) (ap (λ (it : OpenFile). it.descriptor) (sym made.is)) isclose))
+
   pub fetch-returns-then-names_tag-clause-read : needs.fetch-returns-then-names_tag-clause-read-goal {𝓁}
   fetch-returns-then-names_tag-clause-read generics known =
       let name = known.args.name.now in
@@ -662,16 +708,20 @@ mod _ {𝓁} where
       let (status, isstatus, made, status_is) = known.metadata-status.ensures.value in
       let new = known.borrow-metadata.new in
       let (code, succeeded, inside) = was_status status (sym status_is ∙ known.in-Ok-metadata.is) in
+      let size_is : known.size-bytes.result ≡ (status_in status).size =
+        known.size-bytes.ensures.value ∙ ap (λ (it : Status). it.size) (sym inside) in
+      let sendable : CanSend (status_in status) =
+        (ap is_file inside ∙ sym known.is_file.ensures.value ∙ known.if-not-is_file.is, omega only (size_is, known.if-bytes.is)) in
       let tag_is : known.borrow-write_tag.new ≡ tag_for (status_in status) =
         same_tag known.write_tag.ensures.value
-          (known.size.ensures.value ∙ ap (λ (it : Status). it.size) (sym inside))
+          size_is
           (known.cast_unsigned.ensures.value ∙ ap (unsigned 64) (known.mtime.ensures.value ∙ ap (λ (it : Status). it.modified.seconds) (sym inside)))
           (known.cast_unsigned-2.ensures.value ∙ ap (unsigned 64) (known.mtime_nsec.ensures.value ∙ ap (λ (it : Status). it.modified.nanoseconds) (sym inside))) in
       let calls_now : new.session.calls ≡ [ a_start, call, status ] =
         ap (λ (it : OpenFile). it.session.calls) (sym made.is) ∙ ap (◌++ [ status ]) calls_are in
       let run_now : new.session.run ≡ session.run = ap (λ (it : OpenFile). it.session.run) (sym made.is) ∙ run_is in
       let loading : Loading name new.session.calls new.descriptor known.borrow-write_tag.new [] =
-        begin_loading name call status file.descriptor code opens_it answer_is isstatus succeeded
+        begin_loading name call status file.descriptor code opens_it answer_is isstatus succeeded sendable
           (sym calls_now) (ap (λ (it : OpenFile). it.descriptor) made.is) (sym tag_is) in
       let (close, isclose, over, _) = known.close-then-names_tag.ensures.value in
       subst (λ tag. FetchedFromNowOn session.run name (unread tag)) (sym known.end-tag)
@@ -693,16 +743,20 @@ mod _ {𝓁} where
       let (status, isstatus, made, status_is) = known.metadata-status.ensures.value in
       let new = known.borrow-metadata.new in
       let (code, succeeded, inside) = was_status status (sym status_is ∙ known.in-Ok-metadata.is) in
+      let size_is : known.size-bytes.result ≡ (status_in status).size =
+        known.size-bytes.ensures.value ∙ ap (λ (it : Status). it.size) (sym inside) in
+      let sendable : CanSend (status_in status) =
+        (ap is_file inside ∙ sym known.is_file.ensures.value ∙ known.if-not-is_file.is, omega only (size_is, known.if-bytes.is)) in
       let tag_is : known.borrow-write_tag.new ≡ tag_for (status_in status) =
         same_tag known.write_tag.ensures.value
-          (known.size.ensures.value ∙ ap (λ (it : Status). it.size) (sym inside))
+          size_is
           (known.cast_unsigned.ensures.value ∙ ap (unsigned 64) (known.mtime.ensures.value ∙ ap (λ (it : Status). it.modified.seconds) (sym inside)))
           (known.cast_unsigned-2.ensures.value ∙ ap (unsigned 64) (known.mtime_nsec.ensures.value ∙ ap (λ (it : Status). it.modified.nanoseconds) (sym inside))) in
       let calls_now : new.session.calls ≡ [ a_start, call, status ] =
         ap (λ (it : OpenFile). it.session.calls) (sym made.is) ∙ ap (◌++ [ status ]) calls_are in
       let run_now : new.session.run ≡ session.run = ap (λ (it : OpenFile). it.session.run) (sym made.is) ∙ run_is in
       let loading : Loading name new.session.calls new.descriptor known.borrow-write_tag.new [] =
-        begin_loading name call status file.descriptor code opens_it answer_is isstatus succeeded
+        begin_loading name call status file.descriptor code opens_it answer_is isstatus succeeded sendable
           (sym calls_now) (ap (λ (it : OpenFile). it.descriptor) made.is) (sym tag_is) in
       (omega, run_now, loading)
 

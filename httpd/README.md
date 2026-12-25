@@ -90,7 +90,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - 区切り方は、ヘッダー、本文の始まり、全体の長さも含めて 1 通りしかない（`parts/request/lemmas/Meaning.antt` の `only_one`）。
 - 後ろに何が続いても読み方は変わらない（同じファイルの `longer`）。本文が少しずつ届いても、答えは同じ。
 - どんな入力でもパニックせずに終わる。システムコールは呼ばない。
-- `names_tag` は、`If-None-Match` にその印（`ETag`）があるかを答える（`specs/Tags.antt`）。いくつかの行に分かれていても、`W/` が付いていても、`*` でも読む。
+- `names_tag` は、`If-None-Match` にその印（`ETag`）があるかを答える（`specs/Tags.antt`）。いくつかの行に分かれていても、`W/` が付いていても読む。`*` は、値の全体が `*` のときだけ「何でもよい」と読む。
 
 文法の決まり:
 
@@ -109,7 +109,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
 - `HTTP/1.0`、`http://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
-`broken/request_*` は、読み取りをわざと壊した 26 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
+`broken/request_*` は、読み取りをわざと壊した 27 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
@@ -435,6 +435,7 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - **file の 200 には印（`ETag`）を付け、client が同じ印を持っていれば、中身を読まずに 304 を返す。** 304 を返すのは、リクエストの `If-None-Match` に
   いまの印があるときだけで、200 を返すのはないときだけ（`IsRight`）。印は、中身と同じ descriptor への fstat の答えで決まり（`tag_for`）、必ず中身より先に調べる（`Loading`）。
   後から調べると、読んだあとに変わった file の印を、古い中身に付けてしまう。
+- 印を付けるのは、普通の file で、上限より小さいものだけ（`CanSend`）。directory と FIFO は 404、大きすぎる file は 500 で、どれも読まずに決め、条件が付いていても 304 にしない。
 - file 以外の応答は `parts/answers/` の `respond` で、epoll 版と同じ。file の応答は、印と `Cache-Control: no-cache`（保存してよいが、使う前に毎回確かめる）が epoll 版と違う。
 
 保証しないこと（listener 版との違い）:
@@ -453,4 +454,4 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - slot を譲ること。空きがないのに接続が並んでいたら、次のリクエストを待つだけの接続を 1 本閉じる。
   最後の slot が埋まったときは、待ち受ける socket を epoll に登録し直し（`epoll_ctl_mod`）、並んでいると知らせがあったときだけ閉じる。どちらも `try_keepalive.sh web_file` で確かめる。
 
-`broken/web_file_*` は、わざと壊した 37 件。
+`broken/web_file_*` は、わざと壊した 39 件。

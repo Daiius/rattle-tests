@@ -432,7 +432,7 @@ fn is_this(tag: &[u8], item: &[u8]) -> bool
 {
     let it = word(item);
     let bare = if it.starts_with(b"W/") { it.split_at(2).1 } else { it };
-    bare == tag || it == b"*"
+    bare == tag
 }
 
 /// `,` で区切って並んでいる中に、その印があるか。
@@ -455,7 +455,7 @@ fn lists_tag(tag: &[u8], value: &[u8]) -> bool
 fn header_names(tag: &[u8], header: Header<'_>) -> bool
     ensures { result ≡ specs.header_names tag.now (header.name.now, header.value.now) }
 {
-    same_name(header.name, &IF_NONE_MATCH) && lists_tag(tag, header.value)
+    same_name(header.name, &IF_NONE_MATCH) && (word(header.value) == b"*" || lists_tag(tag, header.value))
 }
 
 /// client が、その印の付いた応答をもう持っていると言っているか。正しいリクエストでなければ `false`。

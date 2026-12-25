@@ -9,7 +9,7 @@ from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
 from Rattle.std.specs.System.Fs.Control use IsClock, IsShutdown, clock
-from Rattle.std.specs.System.Fs.Status use IsStatus, Status, status_in
+from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read, bytes_written
 from RattleDenotation.Platform use Exchange, SystemRequest
@@ -56,12 +56,16 @@ OpensFile name = IsOpenWith open_flags 0 (path_of name)
 abbrev pub tag_for : Status → List ℕ
 tag_for it = tag_of it.size (unsigned 64 it.modified.seconds) (unsigned 64 it.modified.nanoseconds)
 
+-- 中身を送れる file か。普通の file で（directory や FIFO ではなく）、上限より小さい
+abbrev pub CanSend : Status → Type 0
+CanSend it = (is_file it ≡ true) × it.size < largest
+
 -- 開いて印を作り、読んでいる途中。最初の `a_start` は system call ではなく、「この session は、このあと file を開く」という印。
 -- **印は、必ず中身より先に調べる。** 後から調べると、読んだ後に変わった file の印を、古い中身に付けてしまう。
 -- `contents` はこれまでに読んだ全部。どの read も 1 byte 以上を返していて、合わせて `largest` bytes まで
 pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) → Type 0 where
   described : (opening status : Exchange) (descriptor code : ℕ) → OpensFile name opening → opening.result ≡ pos descriptor
-      → IsStatus descriptor status → status.result ≡ pos code
+      → IsStatus descriptor status → status.result ≡ pos code → CanSend (status_in status)
       → Loading name [ a_start, opening, status ] descriptor (tag_for (status_in status)) []
   loaded : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) (size count : ℕ) (call : Exchange)
       → Loading name calls descriptor tag contents
@@ -71,6 +75,7 @@ pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) 
 -- 探した結果。`unread` は、印だけを調べて読まなかった
 pub data Found : Type 0 where
   missing : Found
+  too_large : Found
   unread : (tag : List ℕ) → Found
   read : (tag contents : List ℕ) → Found
 
@@ -81,6 +86,12 @@ pub data Fetched (name : List ℕ) : (calls : List Exchange) (found : Found) →
   no_status : (opening status close : Exchange) (descriptor error : ℕ) → OpensFile name opening → opening.result ≡ pos descriptor
       → IsStatus descriptor status → status.result ≡ negsuc error → IsClose descriptor close
       → Fetched name [ a_start, opening, status, close ] missing
+  not_file : (opening status close : Exchange) (descriptor code : ℕ) → OpensFile name opening → opening.result ≡ pos descriptor
+      → IsStatus descriptor status → status.result ≡ pos code → is_file (status_in status) ≡ false → IsClose descriptor close
+      → Fetched name [ a_start, opening, status, close ] missing
+  oversized : (opening status close : Exchange) (descriptor code : ℕ) → OpensFile name opening → opening.result ≡ pos descriptor
+      → IsStatus descriptor status → status.result ≡ pos code → largest ≤ (status_in status).size → IsClose descriptor close
+      → Fetched name [ a_start, opening, status, close ] too_large
   skipped : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (close : Exchange)
       → Loading name calls descriptor tag [] → IsClose descriptor close
       → Fetched name (calls ++ [ close ]) (unread tag)
@@ -101,15 +112,18 @@ abbrev pub FetchedIn : (log : Log) (file : ℕ) (name : List ℕ) (found : Found
 FetchedIn log file name found =
     (calls : List Exchange) × (later : List Exchange) × (calls ++ later ≡ history file log) × Fetched name calls found
 
--- **304 を返してよいのは、client がいまの印を持っていると言ったときだけ。そう言ったなら、中身は送らない**（RFC 9110 13.1.2 節）
+-- **304 を返してよいのは、client がいまの印を持っていると言ったときだけ。そう言ったなら、中身は送らない**（RFC 9110 13.1.2 節）。
+-- 印があるのは送れる file だけなので（`CanSend`）、条件がなければ 404 や 500 になるものに 304 は返さない（13.2.1 節）
 abbrev pub IsRight : (input : List ℕ) → Found → Type 0
 IsRight _ missing = Unit {0}
+IsRight _ too_large = Unit {0}
 IsRight input (unread tag) = names_tag input tag ≡ true
 IsRight input (read tag _) = names_tag input tag ≡ false
 
 -- 探した結果への応答。大きすぎる file には 500 を返し、印は付けない
 abbrev pub file_answer : (stays : Bool) (input name : List ℕ) (with_body : Bool) → Found → List ℕ
 file_answer stays input _ _ missing = respond stays input
+file_answer stays _ _ with_body too_large = cond with_body (file_too_large stays) (head_of (file_too_large stays))
 file_answer stays _ _ _ (unread tag) = not_modified tag stays
 file_answer stays _ name with_body (read tag contents) =
     cond (ltb (length contents) largest) (tagged_page tag name contents with_body stays)

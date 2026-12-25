@@ -14,11 +14,11 @@ from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 
--- 1 つの項目が今の印を指しているか。`W/` は「弱い印」の意味で、ここでは外して比べる。`*` は「何かあればよい」
+-- 1 つの項目が今の印を指しているか。`W/` は「弱い印」の意味で、ここでは外して比べる
 abbrev pub is_this : (tag item : List ℕ) → Bool
 is_this tag item =
     let it = word item in
-    list_eq eqb (cond (starts_with eqb it (text "W/")) (drop 2 it) it) tag || list_eq eqb it (text "*")
+    list_eq eqb (cond (starts_with eqb it (text "W/")) (drop 2 it) it) tag
 
 abbrev pub onto : (byte : ℕ) → List (List ℕ) → List (List ℕ)
 onto byte [] = [ [ byte ] ]
@@ -36,8 +36,12 @@ any_is tag (item ∷ more) = is_this tag item || any_is tag more
 abbrev pub lists_tag : (tag value : List ℕ) → Bool
 lists_tag tag value = any_is tag (items value)
 
+-- `*` は「何かあればよい」の意味。値の全体が `*` のときだけで、印と並べることはできない。`"a,*,b"` は、そういう名前の 1 つの印である
+abbrev pub is_any : (value : List ℕ) → Bool
+is_any value = list_eq eqb (word value) (text "*")
+
 abbrev pub header_names : (tag : List ℕ) → Header → Bool
-header_names tag (name, value) = same_name name (text "If-None-Match") && lists_tag tag value
+header_names tag (name, value) = same_name name (text "If-None-Match") && (is_any value || lists_tag tag value)
 
 -- `found` は、それより前のヘッダーにあったか。ヘッダーが読めなければ、ないとみなす
 abbrev pub any_names : (tag : List ℕ) (found : Bool) → Option (List Header) → Bool

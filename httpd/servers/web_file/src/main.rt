@@ -56,6 +56,8 @@ const ADDRESS: [u8; 16] = [2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 enum Found {
     /// 開けないか、読めない
     Missing,
+    /// 大きすぎて送れない
+    TooLarge,
     /// client が同じ印の応答をもう持っているので、中身は読んでいない
     Unread,
     /// 読んだ大きさ
@@ -210,7 +212,17 @@ fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8], cont
         let _ = file.close();
         return Found::Missing;
     };
-    write_tag(tag, status.size(), status.mtime().cast_unsigned(), status.mtime_nsec().cast_unsigned());
+    // 304 を返してよいのは、条件がなければ 200 を返せるときだけ（RFC 9110 13.2.1 節）。だから、印より先に確かめる
+    if !status.is_file() {
+        let _ = file.close();
+        return Found::Missing;
+    }
+    let bytes = status.size();
+    if bytes >= LARGEST as u64 {
+        let _ = file.close();
+        return Found::TooLarge;
+    }
+    write_tag(tag, bytes, status.mtime().cast_unsigned(), status.mtime_nsec().cast_unsigned());
     if names_tag(request, tag) {
         let _ = file.close();
         return Found::Unread;
@@ -247,6 +259,7 @@ fn answer_file<'a>(
 {
     let size = match found {
         Found::Missing => return respond(stays, request),
+        Found::TooLarge => return file_too_large(stays, with_body),
         Found::Unread => build_unmodified(page, tag, stays),
         Found::Read(count) => {
             if count >= LARGEST {

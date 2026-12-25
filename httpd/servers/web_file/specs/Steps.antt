@@ -1,6 +1,6 @@
 -- 内部の関数の約束。読まなくてよい
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, missing, most, read, unread
+from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, missing, most, read, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock
 from Rattle.std.specs.System.Time use reading
@@ -58,6 +58,7 @@ FetchedFromNowOn run name found = FromNowOn run λ now. (file : ℕ) × FetchedI
 -- コードの側の結果を、約束の側の結果に直す
 abbrev pub found_as : types.Found → (tag contents : List ℕ) → Found
 found_as types.Missing _ _ = missing
+found_as types.TooLarge _ _ = too_large
 found_as types.Unread tag _ = unread tag
 found_as (types.Read count) tag contents = read tag (take count contents)
 

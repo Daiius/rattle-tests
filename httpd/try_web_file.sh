@@ -51,6 +51,10 @@ check("W/ 付き、* 、いくつか並んだ中にあっても 304", all(same(c
 check("違う印なら 200", all(whole(condition(it)) for it in ('"x"', tag[:-1], tag + "x", "")))
 got = condition(tag, method="HEAD"); check("HEAD にも 304", same(got))
 got = condition('"x"', method="HEAD"); check("違う印の HEAD は、本文のない 200", got.startswith(b"HTTP/1.1 200") and body(got) == b"" and tag_in(got) == tag)
+check("引用符の中の * は、印の一部として読む", all(whole(condition(it)) for it in ('"a,*,b"', '"x", *')))
+public = os.path.dirname(sys.argv[1]); os.mkdir(public + "/folder"); os.mkfifo(public + "/pipe"); open(public + "/huge", "wb").write(b"x" * 65536)
+check("directory と FIFO は 404、大きすぎる file は 500。* を付けても 304 にしない", all(
+    condition(it, "/" + name).startswith(b"HTTP/1.1 " + code) for name, code in (("folder", b"404"), ("pipe", b"404"), ("huge", b"500")) for it in ("*", '"x"')))
 check("ない file は、* でも 404", condition("*", "/nothing").startswith(b"HTTP/1.1 404"))
 s = connect(); s.sendall(f"GET /small HTTP/1.1\r\nHost: a\r\nIf-None-Match: {tag}\r\n\r\n".encode()); time.sleep(0.2); first = s.recv(65536)
 s.sendall(request("/small")); check("304 のあとも、同じ接続で続けられる", same(first) and whole(rest(s)))

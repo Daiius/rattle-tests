@@ -65,8 +65,10 @@ REQUEST = {
     "first_row_only": ("`Connection` を、最初のヘッダーでしか探さない。", "        if !allows_next(header) {\n            return false;\n        }\n",
                        "        if !allows_next(header) {\n            return false;\n        }\n        if line.target.len() < row.len() {\n            return true;\n        }\n"),
     # ---- `If-None-Match`
-    "tag_by_prefix": ("印の先頭が合っていれば、同じ印とみなす。", "bare == tag || it", "tag.starts_with(bare) || it"),
+    "tag_by_prefix": ("印の先頭が合っていれば、同じ印とみなす。", "    bare == tag\n", "    tag.starts_with(bare)\n"),
     "first_tag_only": ("`,` で並んだ印の、最初の 1 つしか見ない。", "if item.len() == rest.len() {", "if item.len() <= rest.len() {"),
+    "star_among_tags": ("ほかの印と並んだ `*` も、「何でもよい」と読む。`\"a,*,b\"` という 1 つの印を取り違える。",
+                        "    bare == tag\n", '    bare == tag || it == b"*"\n'),
     "refuses_weak": ("`W/` の付いた印を、別の印とみなす。", 'if it.starts_with(b"W/") {', 'if it.starts_with(b"w/") {'),
     "last_row_only": ("`If-None-Match` がいくつかの行に分かれていると、最後の 1 行しか見ない。",
                       "found = header_names(tag, header) || found;", "found = header_names(tag, header) || row.len() == 0;"),
@@ -416,10 +418,12 @@ WEB_FILE = {
     "ignores_tag": ("client が同じ印を持っていても、毎回 200 で全部を送る。", "if names_tag(request, tag) {", 'if names_tag(b"", tag) {'),
     "rounds_time": ("更新時刻をマイクロ秒に丸めて印にする。短い間に 2 回書き換えると、古い中身のまま 304 になる。",
                     "status.mtime_nsec().cast_unsigned());", "status.mtime_nsec().cast_unsigned() / 1000 * 1000);"),
-    "forgets_size": ("印に大きさを入れない。", "write_tag(tag, status.size(),", "write_tag(tag, status.size() * 0,"),
+    "forgets_size": ("印に大きさを入れない。", "write_tag(tag, bytes,", "write_tag(tag, bytes * 0,"),
     "reads_before_tag": ("印を調べる前に読み始める。その間に変わった file の印を、古い中身に付けてしまう。",
                          "    let Ok(status) = Logged::metadata(&mut file) else {",
                          "    let _ = file.read(&mut *contents);\n    let Ok(status) = Logged::metadata(&mut file) else {"),
+    "tags_too_large": ("大きすぎて送れない file にも印を付ける。条件がなければ 500 なのに、`*` を送られると 304 を返す。",
+                       "if bytes >= LARGEST as u64 {", "if bytes > LARGEST as u64 {"),
     "unread_as_read": ("304 と決めて読まなかった file を、空の file として 200 で返す。", "return Found::Unread;", "return Found::Read(0);"),
     "stays_after_304": ("304 のときだけ、閉じるのに「続ける」と伝える。", "build_unmodified(page, tag, stays)", "build_unmodified(page, tag, true)"),
 }
@@ -472,6 +476,8 @@ make("web_file", "sends_when_late", "時間内か時間切れかを取り違え�
      [("if-is_late-eq0", "if-is_late-eq")])
 make("web_file", "stays_after_close", "「閉じる」と伝えたときに続け、「続ける」と伝えたときに閉じる。",
      [("        if !stays {\n", "        if stays {\n")], [("if-not-stays", "if-stays")])
+make("web_file", "tags_directory", "普通の file かどうかを逆に見る。directory に印を付け、`*` を送られると 304 を返す。",
+     [("if !status.is_file() {", "if status.is_file() {")], [("not-is_file", "is_file")])
 if ONLY_CHECK:
     old = [made.name for made in sorted(TARGET.iterdir())
            if files_of(made) != files_of(ROOT / "broken" / made.name)
@@ -480,4 +486,4 @@ if ONLY_CHECK:
     if old:
         sys.exit(f"broken/ が古い（{len(old)} 件。{old[0]} など）。httpd/make_broken.py で作り直す")
     sys.exit()
-print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件、web_file（証明も合わせるもの）2 件")
+print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件、web_file（証明も合わせるもの）3 件")
