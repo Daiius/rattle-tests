@@ -4,10 +4,10 @@ check.sh が書き出す（手で直さない）。
 
 ## driver_carries_over
 
-source: `fbc8525116a55230`、Rattle: `f3536f265`
+source: `65512c4d2ef8a12d`、Rattle: `042a9ed4a`
 
 ```
-error: `record {if-was_read-is_read : record {is : Equal {𝓁} Bool (beq known.in-Some.field-0.0 way.is_read.result) true}}` has no field `value-is` — its fields 
+error: as printed, the two types first differ where one has `known.args.now` (expected), at the start, and the other has `cond true known.in-Some.field-0.1 know
 ```
 
 ## driver_claims_all

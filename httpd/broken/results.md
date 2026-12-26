@@ -1268,7 +1268,7 @@ goal loop-byte-preserved, line 151 : is_value.loop-byte { this-call = this-call;
 
 ## web_file_always_unmodified
 
-source: `831defc1afb667d5`、Rattle: `19512ac4a`
+source: `6d72046fa4f8036f`、Rattle: `19512ac4a`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -1277,7 +1277,7 @@ goal returns-then-names_tag-clause-right, line 238 : ⟦specs.IsRight request.no
 
 ## web_file_follows_symlinks
 
-source: `fa5f36c9f8b8c6ec`、Rattle: `19512ac4a`
+source: `ebe4116b9139bbaa`、Rattle: `19512ac4a`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
@@ -1287,7 +1287,7 @@ error: as printed, the two types first differ where one has `657664` (expected),
 
 ## web_file_forgets_listener
 
-source: `c00b6fed0a3096c2`、Rattle: `19512ac4a`
+source: `164ad85ff145f519`、Rattle: `19512ac4a`
 
 ```
 error: `needs.main-epoll_ctl_mod-requires-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-requires-goal` that can be nam
@@ -1298,7 +1298,7 @@ goal epoll_ctl_del-always, line 490 : AtEveryEvent (λ now. os-linux-epoll_ctl_d
 
 ## web_file_opens_unasked
 
-source: `79e1eb0adc6cab52`、Rattle: `19512ac4a`
+source: `87a8673614467e58`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
@@ -1307,7 +1307,7 @@ error: as printed, the two types first differ where one has `way.in-Some-wanted.
 
 ## web_file_outside_as_whole
 
-source: `0d7393fb84a1f7b2`、Rattle: `19512ac4a`
+source: `98e40d3b102e1c53`、Rattle: `19512ac4a`
 
 ```
 error: `answer_file` has goals that its tactic doesn't prove
@@ -1316,7 +1316,7 @@ goal returns, line 291 : ⟦result.now ≡ specs.file_answer stays request.now n
 
 ## web_file_sends_from_start
 
-source: `01f8aadb64412ac7`、Rattle: `19512ac4a`
+source: `275503d6bd863eb9`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1326,7 +1326,7 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_stays_after_cut
 
-source: `af2764025924364c`、Rattle: `19512ac4a`
+source: `dc8a60ec59f9b883`、Rattle: `19512ac4a`
 
 ```
 error: `send` has goals that its tactic doesn't prove
