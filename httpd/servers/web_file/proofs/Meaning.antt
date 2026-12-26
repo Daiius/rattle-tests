@@ -3,28 +3,33 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Meaning ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.answers.specs use is_ready, persists, request_timeout, respond, wanted
-from Rattle.files.specs use largest
+from Rattle.files.specs use largest, path_of
 from Rattle.request.specs use asks_range, lacks_tag, line, names_tag, text
-from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsRead, IsWrite
-from Rattle.std.specs.System.Fs.Control use IsShutdown
-from Rattle.std.specs.System.Fs.Status use IsStatus, is_file, status_in
+from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
+from Rattle.std.specs.System.Fs.Control use IsClock, IsShutdown
+from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read
 from Rattle.web_file.specs.Rules use
-    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Wants,
+    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Serving, Wants,
     accept_flags, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, heard, hears, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
-    paused, ran_out, read, refused, reuses, said, says, sets_up, shuts, skipped, tag_for, timed, timed_out, too_large, unread, waited, waits, watches, watches_again, whole, whole_request
+    paused, ran_out, read, refused, reuses, said, says, sets_up, stale, shuts, skipped, tag_for, timed, timed_out, too_large, unread, waited, waits, watches, watches_again, whole, whole_request
 from RattleDenotation.Platform use Exchange
-from RattleDescriptions.Io.Sessions use Log, a_start, history
+from RattleDescriptions.Io.Sessions use Log, a_start, history, then_call
 from RattleIntegers.Integer use negsuc, pos
+from native.Bool use leb
 from native.List use length
 from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- 制限時間の判定が false なら、過ぎた時間は制限より短い
+below : (limit spent : ℕ) → leb limit spent ≡ false → spent < limit
+below _ _ is = grind only is
 
 -- ---- 304 と 412（always_unmodified、ignores_tag、ignores_if_match、none_match_first）
 
@@ -432,6 +437,80 @@ says_after_hearing _ _ _ _ _ _ _ _ _ (timed stays late input response calls d st
 says_after_hearing _ _ _ _ _ _ _ _ _ (said stays late input response calls d started now sent _ call earlier _ _) =
     let (before, rest, is, over) = says_after_hearing stays late input response calls d started (some now) sent earlier in
     (before, rest ++ [ call ], one_more _ _ rest call is, over)
+
+-- ---- 許される理由の中身
+
+-- 書くときの約束。直前の時計で時間内で、書くのは、正しい応答の、すでに送った分のすぐ続き
+what_may_be_written : (log : Log) (calls : List Exchange) (descriptor : ℕ) (bytes : List ℕ) → MaySay log calls descriptor bytes
+    → (stays late : Bool) × (started now : ℕ) × (input sent response rest : List ℕ)
+      × Saying stays late input response calls descriptor started (some now) sent × (now - started < 10 * 10 ^ 9)
+      × Responds log input stays late response × (sent ++ (bytes ++ rest) ≡ response)
+what_may_be_written _ _ _ _ (stays, late, started, now, input, sent, response, rest, saying, in_time, right, is) =
+    (stays, late, started, now, input, sent, response, rest, saying, below _ _ in_time, right, is)
+
+-- リクエストを読むのは、10 秒以内で、まだそろっておらず、4096 byte に達していないときだけ
+when_to_hear : (calls : List Exchange) (descriptor : ℕ) → MayHear calls descriptor
+    → (started now : ℕ) × (input : List ℕ) × Hearing calls descriptor started (some now) input × (now - started < 10 * 10 ^ 9)
+      × (is_ready input ≡ false) × (length input < 4096)
+when_to_hear _ _ (started, now, input, hearing, in_time, unready, short) = (started, now, input, hearing, below _ _ in_time, unready, short)
+
+-- 読み捨てるのは、2 秒以内で、まだ 8 MiB に達していないときだけ
+when_to_drain : (calls : List Exchange) (descriptor : ℕ) → MayDrain calls descriptor
+    → (started now total : ℕ) × Draining calls descriptor started (some now) total × (now - started < 2 * 10 ^ 9) × (total < 8388608)
+when_to_drain _ _ (started, now, total, draining, in_time, little) = (started, now, total, draining, below _ _ in_time, little)
+
+-- 書き込み側を閉じるのは、「閉じる」と伝えた応答を、最後まで送ったあとだけ
+when_to_shut : (calls : List Exchange) (descriptor : ℕ) → MayShut calls descriptor
+    → (late : Bool) × (input response : List ℕ) × (started : ℕ) × (last : Option ℕ)
+      × Saying false late input response calls descriptor started last response
+when_to_shut _ _ facts = facts
+
+-- file を開くのは、そろって届いたリクエストが、その名前を指しているときだけ
+when_to_open : (log : Log) (name : List ℕ) → Wants log name
+    → (connection descriptor : ℕ) × (calls later : List Exchange) × (input : List ℕ) × (with_body : Bool)
+      × (calls ++ later ≡ history connection log) × IsReady input × (wanted input ≡ some (name, with_body))
+when_to_open _ _ (connection, descriptor, calls, later, input, with_body, is, heard_it, wants) =
+    (connection, descriptor, calls, later, input, with_body, is, (heard_all calls descriptor input heard_it).0, wants)
+
+-- 印を調べるのは、`O_NOFOLLOW` を付けて開いた直後だけ
+when_to_describe : (calls : List Exchange) (descriptor : ℕ) → MayDescribe calls descriptor
+    → (name : List ℕ) × (opening : Exchange) × (calls ≡ [ a_start, opening ]) × IsOpenWith 0xa0900 0 (path_of name) opening
+      × (opening.result ≡ pos descriptor)
+when_to_describe _ _ facts = facts
+
+-- file を読むのは、調べ終えたあとで、合わせて 64 KiB に収まるときだけ
+when_to_load : (calls : List Exchange) (descriptor size : ℕ) → MayLoad calls descriptor size
+    → (name tag contents : List ℕ) × Loading name calls descriptor tag contents × (length contents + size ≤ 65536)
+when_to_load _ _ _ facts = facts
+
+-- ---- 小さな定義の中身
+
+ready_means : (input : List ℕ) → IsReady input → (is_ready input ≡ true) ⊎ (4096 ≤ length input)
+ready_means _ is = is
+
+can_send_means : (it : Status) → CanSend it → (is_file it ≡ true) × (it.size < 65536)
+can_send_means _ is = is
+
+reads_means : (call : Exchange) → Reads call → IsClock call × (code : ℕ) × (call.result ≡ pos code)
+reads_means _ is = is
+
+-- EAGAIN だけ。ほかの error は「まだ届いていない」ではない
+nothing_yet_means : (call : Exchange) → IsNothingYet call → call.result ≡ negsuc 10
+nothing_yet_means _ is = is
+
+-- 412 は、別の印のものを求められたときだけ
+no_412_unasked : (input tag : List ℕ) → lacks_tag input tag ≡ false → IsRight input (stale tag) → ⊥
+no_412_unasked _ _ has lacks = absurd (cc only (has, lacks))
+
+-- 応答に使う file の中身は、この log にある session で実際に読んだもの
+from_this_log : (log : Log) (file : ℕ) (name : List ℕ) (found : Found) → FetchedIn log file name found
+    → (calls later : List Exchange) × (calls ++ later ≡ history file log) × Fetched name calls found
+from_this_log _ _ _ _ facts = facts
+
+-- log のどの call も、その前までの log で許されている
+every_call_is_next : (earlier : Log) (session : ℕ) (call : Exchange) → Serving (then_call earlier session call)
+    → Serving earlier × IsNext earlier call session
+every_call_is_next _ _ _ facts = facts
 
 -- ---- 前提を満たす例
 

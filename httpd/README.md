@@ -41,7 +41,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 ### そのほか
 
 - `examples/` リクエストの例の一覧と、文法・parser・別の実装との突き合わせ（下の節）
-- `weaken_specs.py` `web_file` の約束の条件を 1 つずつ外し、`proofs/Meaning.antt` の補題が気付くかを見る（約 1 分）。約束か補題を変えたら動かす
+- `weaken_specs.py` `web_file` か `epoll` の約束の条件を 1 つずつ外し、`proofs/Meaning.antt` の補題が気付くかを見る（1 つの crate で約 1 分）。約束か補題を変えたら動かす
 - `broken/` わざと壊した版。`../check.sh httpd` が、すべて拒否されることも確かめる
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
@@ -469,6 +469,6 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 
 約束が意図したことを言えているかは、`proofs/Meaning.antt` の補題が確かめる。「印を持っていると言っていない client に 304 は返せない」
 「開いた file は必ず閉じる」のように、約束から言えるはずのことを書いてある。コードには触れないので、正しい版の検査の中で数秒で済み、CI でも毎回確かめられる。
-補題に漏れがないかは `../weaken_specs.py` が見る。約束の条件を 1 つずつ外し、どの補題も落ちなければ、その条件を表示する。
+補題に漏れがないかは `../weaken_specs.py web_file` が見る。`specs/Rules.antt` の規則と定義の条件を 1 つずつ外し、どの補題も落ちなければ、その条件を表示する。
 
 補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（7 件）で見る。
