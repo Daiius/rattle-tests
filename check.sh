@@ -40,7 +40,11 @@ if ((${#good[@]})); then
   else status=1; echo "失敗あり（out/good.log）"; grep -E '^error|^    goal' out/good.log | cut -c1-200 | head -40; fi
 fi
 if ((${#bad[@]})); then
-  tools/bazel.sh build "${bad[@]/#///}" > out/broken.log 2>&1
+  # Rattle は theorem 1 件に 3,520 MB を予約するが、壊した版が使うのは 1 GB ほど。空きがあれば、2 件ではなく 4 件を並べる。
+  # 予約どおりに大きい std の証明は上で済んでいるので、ここだけ増やす。足りずに止まった版は、拒否に数えない（record_refusals.py）
+  free=$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo); room=()
+  if ((free > 7000)); then room=(--local_resources=memory=14200); fi
+  tools/bazel.sh build "${room[@]}" "${bad[@]/#///}" > out/broken.log 2>&1
   python3 tools/record_refusals.py "${bad[@]}" || status=1
 fi
 exit $status
