@@ -273,61 +273,22 @@ JOURNAL = {
     "wrong_status": ("応答の 10 文字目ではなく、9 文字目から status を取る。", "back(response, 9)", "back(response, 8)"),
 }
 
+# 約束の側は `servers/epoll/proofs/Meaning.antt` の補題が試す。ここには、約束が実際のコードに付いているかを見る代表を、関数ごとに置く
 EPOLL = {
-    # ---- slot と file descriptor
     "leaks_fd": ("会話が終わっても閉じずに、slot だけを空ける。",
                  "        unsafe { linux::close(slot.connection.descriptor()) };\n", "", ["turn-close-always", "turn-returns"]),
-    "keeps_closed_slot": ("閉じたあと、slot を空けない。閉じた番号を使い続け、もう 1 回閉じることにもなる。",
-                          "        slot.is_open = false;\n", "        slot.is_open = true;\n"),
-    "closes_waiting": ("待ちになった接続も閉じる。", "        slot.is_open = false;\n    }\n",
-                       "        slot.is_open = false;\n    } else {\n        unsafe { linux::close(slot.connection.descriptor()) };\n    }\n"),
-    "reuses_open_slot": ("これから使う slot ではなく、slot 0 が空いているかを見て受け付ける。使用中の slot を上書きし、前の接続は閉じられないまま忘れられる。",
-                         "if trying && !slots[number].is_open {", "if trying && !slots[0].is_open {"),
-    "forgets_to_open": ("待ちになった接続を、slot に記録しない。", "            slot.is_open = true;\n            return Arrival::One;", "            return Arrival::One;"),
-    "drives_empty_slot": ("空いた slot も進めようとする。閉じたあとの番号で読み書きする。",
-                          "    if !slot.is_open {\n        return;", "    if !slot.is_open {\n        slot.connection.drive(ready, crowded);\n        return;"),
-    "closes_listener": ("登録できなかった接続ではなく、待ち受け用の socket を閉じる。", "linux::close(client)", "linux::close(listener)"),
-    # ---- epoll への登録
-    "wrong_number": ("どの接続も、slot 0 の目印で登録する。自分の番が来たことに気づけない。", "128, number, 0", "128, 0, 0"),
     "ignores_registration": ("epoll に登録できなかった接続とも、会話を始める。",
                              "            return Arrival::One;\n        }\n    }\n",
                              "            return Arrival::One;\n        }\n    } else {\n        slot.connection.start(client, 0);\n    }\n"),
-    "blocking_accept": ("SOCK_NONBLOCK を付けずに受け付ける。1 つの read が待たされると、全体が止まる。",
-                        "linux::accept4_no_address(listener, 0, 0, 0x80800)", "linux::accept4_no_address(listener, 0, 0, 0x80000)"),
-    # ---- 知らせへの応じ方
-    "ignores_news": ("知らせのあった slot は進めずに眠り、知らせのない slot だけを進める。その client には応答が来ない。",
-                     "turn(&mut slots[number], news.ready[number], stopping || crowded && trying);", "turn(&mut slots[number], !news.ready[number], stopping || crowded && trying);"),
-    "misses_last_news": ("最後の知らせを読み落とす。", "if (index as isize) < count {", "if (index as isize) + 1 < count {"),
     "wrong_event_offset": ("知らせの目印を、違う場所から読む。", "events[index * EVENT + 4]", "events[index * EVENT]"),
-    "swaps_news": ("隣の slot の知らせを見る。", "news.ready[number], stopping || crowded && trying);", "news.ready[SLOTS - 1 - number], stopping || crowded && trying);"),
-    "ignores_arrival": ("新しい接続の知らせを、あべこべに読む。", "News { ready, arrived, called }", "News { ready, arrived: !arrived, called }"),
-    "forgets_arrivals": ("slot が埋まっていて受け付けられなかった接続のことを、次の回には忘れる。", "        let crowded = pending;\n", "        let crowded = pending;\n        pending = false;\n"),
     "sleeps_with_free_slot": ("眠ってよいかの判断が、あべこべ。空いた slot と並んでいる接続があるのに、1 秒眠る。",
                               "let time = if again { 0 } else { 1000 };", "let time = if again { 1000 } else { 0 };"),
-    "gives_up_accepting": ("accept が 1 回失敗したら、並んでいる接続のことを忘れる。", "                    Arrival::Refused => {\n", "                    Arrival::Refused => {\n                        pending = false;\n"),
-    "stops_round": ("accept が失敗したら、その回を打ち切る。後ろの slot の知らせが消える。",
-                    "                    Arrival::Refused => {\n                        trying = false;\n                        again = false;\n",
-                    "                    Arrival::Refused => {\n                        again = false;\n                        break;\n",
-                    ["main-loop-stopping-preserved", "main-is_queued-then-trying-always"]),
     "never_yields": ("待たせている接続があっても、遊んでいる接続に譲らせない。32 本の keep-alive で、ほかの client を締め出せる。",
                      "let crowded = pending;", "let crowded = false;"),
-    "forgets_crowd": ("受け付けきれなかったことを、新しい知らせがあるかどうかと取り違える。", "let crowded = pending;", "let crowded = news.arrived;"),
-    "never_checks": ("最後の slot を埋めたあと、まだ並んでいるかを確かめずに眠る。次の周で、誰も待っていないのに、遊んでいる接続を閉じる。",
-                     "        if trying {\n            if is_queued", "        let trying = false;\n        if trying {\n            if is_queued"),
     "misreads_check": ("並んでいるかどうかを、あべこべに読む。待っている client を忘れて眠る。", "linux::poll(&mut entry, 1, 0) != 0", "linux::poll(&mut entry, 1, 0) == 0"),
-    "trusts_failed_check": ("調べるのに失敗したときに、並んでいないとみなす。", "linux::poll(&mut entry, 1, 0) != 0", "linux::poll(&mut entry, 1, 0) > 0"),
-    "checks_epoll": ("待ち受け用の socket ではなく、epoll の file descriptor を調べる。", "            if is_queued(listener)", "            if is_queued(epoll)"),
-    "sleeps_long": ("1 秒ではなく 100 秒まで眠る。その間、時間切れを見に行かない。", "{ 0 } else { 1000 }", "{ 0 } else { 100000 }"),
-    # ---- 終わり方
-    "misses_call": ("signal の知らせを読み捨てる。頼まれても終わらない。", "News { ready, arrived, called }", "News { ready, arrived, called: false }"),
     "forgets_sigterm": ("SIGINT だけを受け取る。SIGTERM は block したまま、誰も読まない。", "&[2, 64, 0, 0, 0, 0, 0, 0]", "&[2, 0, 0, 0, 0, 0, 0, 0]"),
     "stops_uncalled": ("新しい接続の知らせを、終わるように頼まれたと取り違える。", "News { ready, arrived, called }", "News { ready, arrived, called: arrived }"),
-    "keeps_accepting": ("待ち受けをやめたことを覚えない。そのあとも、受け付けようとする。", "            stopping = true;", "            stopping = false;"),
-    "wrong_shutdown": ("SHUT_RD ではなく SHUT_WR を渡す。待ち受けは続いてしまう。", "linux::shutdown(listener, 0);", "linux::shutdown(listener, 1);"),
-    "exits_early": ("処理中の接続を残して終わる。", "if stopping && is_empty(&slots) {", "if stopping {"),
     "misses_first_slot": ("最初の slot を見ずに、全部空いたとみなす。", "    for number in 0..SLOTS {\n        if slots[number].is_open {\n            return", "    for number in 1..SLOTS {\n        if slots[number].is_open {\n            return"),
-    "waits_for_idle": ("終わるように頼まれても、遊んでいる接続が時間切れになるまで待つ。", "stopping || crowded && trying);", "{\n                let stopping = false;\n                stopping || crowded && trying\n            });"),
-    "exits_as_failure": ("頼まれたとおりに終わったのに、失敗の終了 status を返す。", "if stopping && is_empty(&slots) {\n            return 0;", "if stopping && is_empty(&slots) {\n            return 1;"),
 }
 
 # 何か所も変えるもの。(説明, コードの置き換え, 証明の置き換え)

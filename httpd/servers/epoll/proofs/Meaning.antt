@@ -4,18 +4,21 @@
 --   at_most_33      どの時点でも、開いたままなのは 33 個まで。接続が 32 と、file が 1 つである
 --   leaves_nothing  頼まれて終わるときは、接続も file も、残さず閉じてある
 --   exits_when_asked  正常に終わるのは、signal の知らせがあったときだけ
+--   last_step       合間から合間への 1 歩は、眠るか、待ち受けについて 1 回呼び出すか、slot 1 つの番。どれも、してよいときにだけ起きる
+--   nobody_waits    「並んでいる接続はない」と思っているなら、そう分かった呼び出しがある
+-- 条件の漏れは `httpd/weaken_specs.py epoll` で探す。
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
-from Rattle.connection.specs use Conversation, Earlier, Ended, IsIdle, IsWaiting, IsWhole, Round, none_yet, one_more
+from Rattle.connection.specs use Blocked, Conversation, Earlier, Ended, IsIdle, IsWaiting, IsWhole, Round, WaitsOn, none_yet, one_more
 from Rattle.epoll.specs use quiet as quiet_door
 from Rattle.epoll.specs use
-    Accepts, Between, Bound, Door, Exits, IsDone, Listening, MayClose, Prepared, Preparing, Reports, Resting, Serving, Succeeded, Turned, Underway, Visit, Waits,
-    Wakes, Watching, accepting, asks, binds, blocks, called, closes, closing, creates, due, empty, is_called, is_shut, keeps, listens, no_connection, none_queued, not_accepted, opens, overdue, queued, ready, refused, registers, reuses, shut, shuts, slots, some_queued, still_queued,
-    stop_mark, stop_signals, subscribing, turn, visiting, waited, waiting, watches
+    Accepts, Admits, Belongs, Between, Binds, Bound, Checks, Continues, Door, Exits, Failed, Handles, Hears, IsDone, IsDraining, Listening, MayClose, MaySleep, NotIdle, Opens, Prepared, Preparing, Reports, Resting, Reuses, Serving, Subscribing, Succeeded, Turned, Unable, Underway, Visit, Waits,
+    Wakes, Watching, WatchesListener, WatchesSignals, Yields, accepting, asks, binds, blocks, called, closes, closing, creates, due, empty, is_called, is_due, is_pressing, is_shut, is_unsure, keeps, listens, no_connection, none_queued, not_accepted, opens, overdue, queued, ready, refused, registers, reuses, shut, shuts, slots, some_queued, still_queued,
+    stop_mark, stop_signals, subscribing, takes_new, turn, visiting, waited, waiting, watches
 from Rattle.std.specs.System.Io use Exchange
 from Rattle.std.specs.System.Linux use Appends, request
-from Rattle.std.specs.System.Signals use IsSubscribing, Subscribes, has_asked, has_backed_out, has_opened
+from Rattle.std.specs.System.Signals use Fails, IsSubscribing, Subscribes, has_asked, has_backed_out, has_opened
 from RattleGenerated.Prelude use Ok
 from Rattle.talk.specs use Talk
 use Rattle.talk.specs.Lemmas.Counts as counts
@@ -26,7 +29,7 @@ from RattleGuarantees.Calls use count, is_named
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.List use get_or, get_or-replicate, get_or-set-ne, get_or-set_same, length, length-replicate, length-set, replicate, set
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
@@ -391,3 +394,318 @@ only_when_asked door _ _ (turn _ records _ _ before now _ _ it _ _ _ _ _) is = o
 pub exits_when_asked : (calls : List Exchange) → Exits 0 calls → WasAsked calls
 exits_when_asked _ (inl (never, _)) = absurd (cc only never)
 exits_when_asked calls (inr (_, (_, _, records, _, it, _))) = only_when_asked shut records calls it refl
+
+-- ---- 準備（Preparing・Prepared の「成功したときだけ」）
+
+-- 待ち始めたなら、準備の呼び出しは全部成功していて、どれも前の呼び出しが返した file descriptor を使っている
+pub all_prepared : (listener epoll : ℕ) (calls : List Exchange) → Prepared listener epoll calls
+    → (opening reusing binding listening creating watching asking adding : Exchange) × (signals : ℕ)
+      × (opening.result ≡ pos listener) × Succeeded reusing × Succeeded binding × Succeeded listening
+      × (creating.result ≡ pos epoll) × Succeeded watching × (asking.result ≡ pos signals)
+      × WatchesSignals epoll signals adding × Succeeded adding
+all_prepared _ _ _ (_, (_, creating, watching, _, (_, listening, _, (opening, reusing, binding, _, _, is_listener, _, reused, _, bound_ok), _, listened), _, is_epoll, _, watched),
+    (_, signals, _, asking, adding, _, _, _, is_signals, adds, added)) =
+    (opening, reusing, binding, listening, creating, watching, asking, adding, signals,
+      is_listener, reused, bound_ok, listened, is_epoll, watched, is_signals, adds, added)
+
+-- ---- 眠る前と、起きたあと
+
+further : (calls before rest more : List Exchange) → calls ≡ before ++ rest → calls ++ more ≡ before ++ (rest ++ more)
+further _ before rest more is = ap (◌++ more) is ∙ append_assoc before rest more
+
+-- 眠ってよいところ。前の知らせに全部応じていて、待ち受けについて分からないことがなく、すぐ起きるのでなければ、することが残っていない
+abbrev SleepsWell : (listener epoll time : ℕ) (before : List Exchange) → Type 0
+SleepsWell listener epoll time before =
+    (records : List (List Exchange)) × (owed : List Bool) × (door : Door) × Between listener epoll records owed door before
+    × ((number : ℕ) → number < slots → get_or owed number false ≡ true → ⊥)
+    × ((time ≡ 0) ⊎ MaySleep door records) × (is_called door ≡ false) × (is_unsure door ≡ false)
+    × (is_shut door ≡ true → IsDraining listener epoll records)
+
+-- **まだ眠っていないか、最後に眠ったのが、眠ってよいところだった。** `before` も `Between` なので、その前の眠りにも同じことが言える
+pub last_sleep : (listener epoll : ℕ) (records : List (List Exchange)) (owed : List Bool) (door : Door) (calls : List Exchange)
+    → Between listener epoll records owed door calls
+    → ((first rest : List Exchange) × (calls ≡ first ++ rest) × Prepared listener epoll first)
+      ⊎ ((before rest : List Exchange) × (call : Exchange) × (time : ℕ) × (heard : List Bool) × (calls ≡ before ++ (call ∷ rest))
+        × Waits epoll time call × SleepsWell listener epoll time before × Hears call heard)
+last_sleep _ _ _ _ _ _ (ready calls it) = inl (calls, [], sym (append-nil calls), it)
+last_sleep _ _ _ _ _ _ (waited records owed heard door _ time before call it handled may calm sure draining waits hears _) =
+    inr (before, [], call, time, heard, refl, waits, (records, owed, door, it, handled, may, calm, sure, draining), hears)
+last_sleep l e _ _ _ _ (no_connection records owed door before call it _ _ _) =
+    elim (last_sleep l e records owed door before it) [
+      | inl (first, rest, is, facts) ↦ inl (first, rest ++ [ call ], further _ first rest [ call ] is, facts)
+      | inr (early, rest, wait, time, heard, is, waits, well, hears) ↦ inr (early, rest ++ [ call ], wait, time, heard, further _ early (wait ∷ rest) [ call ] is, waits, well, hears)
+    ]
+last_sleep l e _ _ _ _ (not_accepted records owed door before call it _ _ _) =
+    elim (last_sleep l e records owed door before it) [
+      | inl (first, rest, is, facts) ↦ inl (first, rest ++ [ call ], further _ first rest [ call ] is, facts)
+      | inr (early, rest, wait, time, heard, is, waits, well, hears) ↦ inr (early, rest ++ [ call ], wait, time, heard, further _ early (wait ∷ rest) [ call ] is, waits, well, hears)
+    ]
+last_sleep l e _ _ _ _ (none_queued records owed door before call it _ _ _) =
+    elim (last_sleep l e records owed door before it) [
+      | inl (first, rest, is, facts) ↦ inl (first, rest ++ [ call ], further _ first rest [ call ] is, facts)
+      | inr (early, rest, wait, time, heard, is, waits, well, hears) ↦ inr (early, rest ++ [ call ], wait, time, heard, further _ early (wait ∷ rest) [ call ] is, waits, well, hears)
+    ]
+last_sleep l e _ _ _ _ (some_queued records owed door before call it _ _ _ _) =
+    elim (last_sleep l e records owed door before it) [
+      | inl (first, rest, is, facts) ↦ inl (first, rest ++ [ call ], further _ first rest [ call ] is, facts)
+      | inr (early, rest, wait, time, heard, is, waits, well, hears) ↦ inr (early, rest ++ [ call ], wait, time, heard, further _ early (wait ∷ rest) [ call ] is, waits, well, hears)
+    ]
+last_sleep l e _ _ _ _ (still_queued records owed before call it _ _) =
+    elim (last_sleep l e records owed overdue before it) [
+      | inl (first, rest, is, facts) ↦ inl (first, rest ++ [ call ], further _ first rest [ call ] is, facts)
+      | inr (early, rest, wait, time, heard, is, waits, well, hears) ↦ inr (early, rest ++ [ call ], wait, time, heard, further _ early (wait ∷ rest) [ call ] is, waits, well, hears)
+    ]
+last_sleep l e _ _ _ _ (shuts records owed before call it _) =
+    elim (last_sleep l e records owed called before it) [
+      | inl (first, rest, is, facts) ↦ inl (first, rest ++ [ call ], further _ first rest [ call ] is, facts)
+      | inr (early, rest, wait, time, heard, is, waits, well, hears) ↦ inr (early, rest ++ [ call ], wait, time, heard, further _ early (wait ∷ rest) [ call ] is, waits, well, hears)
+    ]
+last_sleep l e _ _ _ _ (turn _ records owed door before now _ _ it _ _ _ _ _) =
+    elim (last_sleep l e records owed door before it) [
+      | inl (first, rest, is, facts) ↦ inl (first, rest ++ now, further _ first rest now is, facts)
+      | inr (early, rest, wait, time, heard, is, waits, well, hears) ↦ inr (early, rest ++ now, wait, time, heard, further _ early (wait ∷ rest) now is, waits, well, hears)
+    ]
+
+-- 起きて受け取った知らせは、どれも、応じる印に残る
+news_is_owed : (call : Exchange) (owed : List Bool) (number : ℕ) → Hears call owed → number < slots → Reports call number
+    → get_or owed number false ≡ true
+news_is_owed _ _ number hears few reported = hears number few reported
+
+-- 空いた slot があって、並んでいるかもしれないなら、眠れない
+no_sleep_with_room : (door : Door) → is_due door ≡ true → MaySleep door (replicate slots []) → ⊥
+unfolding replicate
+no_sleep_with_room _ is may = may is 0 omega refl
+
+-- 新しい接続の知らせがあったのに、来ていないことにはできない。signal の知らせも同じ
+arrival_is_kept : (call : Exchange) (after : Door) → Reports call slots → Continues quiet_door call after → after ≡ due
+arrival_is_kept _ _ _ (inl is) = is
+arrival_is_kept _ _ reported (inr (_, none)) = absurd (none reported)
+
+crowd_is_kept : (call : Exchange) (after : Door) → Wakes overdue call after → (after ≡ called) ⊎ (after ≡ overdue)
+crowd_is_kept _ _ (inl (is, _)) = inl is
+crowd_is_kept _ _ (inr (_, is)) = inr is
+
+call_is_kept : (call : Exchange) (after : Door) → Reports call stop_mark → Wakes quiet_door call after → after ≡ called
+call_is_kept _ _ _ (inl (is, _)) = is
+call_is_kept _ _ reported (inr (none, _)) = absurd (none reported)
+
+shut_for_good : (call : Exchange) (after : Door) → Wakes shut call after → after ≡ shut
+shut_for_good _ _ is = is
+
+-- ---- 待ち受けの状態には理由がある
+
+-- 「並んでいない」と思っているなら、まだ何もしていないか、accept が EAGAIN だったか、poll が 0 を返したか、知らせがなかったか
+-- **それも、受け付けてよいときに調べた結果だけ**
+abbrev NobodyWaits : (listener epoll : ℕ) (calls : List Exchange) → Type 0
+NobodyWaits listener epoll calls =
+    ((first rest : List Exchange) × (calls ≡ first ++ rest) × Prepared listener epoll first)
+    ⊎ ((before rest : List Exchange) × (call : Exchange) × (calls ≡ before ++ (call ∷ rest))
+      × ((Accepts listener call × Blocked call) ⊎ ((Checks listener call × (call.result ≡ pos 0)) ⊎ (Reports call slots → ⊥))))
+
+nobody_waits : (listener epoll : ℕ) (records : List (List Exchange)) (owed : List Bool) (door : Door) (calls : List Exchange)
+    → Between listener epoll records owed door calls → door ≡ quiet_door → NobodyWaits listener epoll calls
+nobody_waits _ _ _ _ _ _ (ready calls it) _ = inl (calls, [], sym (append-nil calls), it)
+nobody_waits _ _ _ _ _ _ (waited _ _ _ quiet_door _ _ before call _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ quiet_door _ _ before call _ _ _ _ _ _ _ _ (inr (_, inl due_now))) is = absurd (cc only (due_now, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ quiet_door _ _ before call _ _ _ _ _ _ _ _ (inr (_, inr (_, none)))) _ =
+    inr (before, [], call, refl, inr (inr none))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ due _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ due _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ queued _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ queued _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ overdue _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ overdue _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ refused _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ refused _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ called _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ called _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+nobody_waits _ _ _ _ _ _ (waited _ _ _ shut _ _ _ _ _ _ _ _ _ _ _ _ still) is = absurd (cc only (still, is))
+nobody_waits _ _ _ _ _ _ (no_connection _ _ _ before call _ _ accept blocked) _ = inr (before, [], call, refl, inl (accept, blocked))
+nobody_waits _ _ _ _ _ _ (none_queued _ _ _ before call _ _ checks none) _ = inr (before, [], call, refl, inr (inl (checks, none)))
+nobody_waits _ _ _ _ _ _ (not_accepted _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+nobody_waits _ _ _ _ _ _ (some_queued _ _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+nobody_waits _ _ _ _ _ _ (still_queued _ _ _ _ _ _ _) never = absurd (cc only never)
+nobody_waits _ _ _ _ _ _ (shuts _ _ _ _ _ _) never = absurd (cc only never)
+nobody_waits l e _ _ _ _ (turn _ records owed door before now _ _ it _ _ _ _ _) is =
+    elim (nobody_waits l e records owed door before it is) [
+      | inl (first, rest, same, prepared_it) ↦ inl (first, rest ++ now, further _ first rest now same, prepared_it)
+      | inr (early, rest, call, same, why) ↦ inr (early, rest ++ now, call, further _ early (call ∷ rest) now same, why)
+    ]
+
+-- 「まだ並んでいる」と思っているのは、譲らせている途中でないときに poll で調べて、いないとは言われなかったから
+still_there : (listener epoll : ℕ) (records : List (List Exchange)) (owed : List Bool) (door : Door) (calls : List Exchange)
+    → Between listener epoll records owed door calls → door ≡ queued
+    → (before rest : List Exchange) × (call : Exchange) × (earlier : Door) × (calls ≡ before ++ (call ∷ rest)) × Checks listener call
+      × (call.result ≡ pos 0 → ⊥) × (takes_new earlier ≡ true) × (is_pressing earlier ≡ false)
+still_there _ _ _ _ _ _ (some_queued _ _ earlier before call _ open_now calm checks there) _ =
+    (before, [], call, earlier, refl, checks, there, open_now, calm)
+still_there _ _ _ _ _ _ (ready _ _) never = absurd (cc only never)
+still_there _ _ _ _ _ _ (no_connection _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+still_there _ _ _ _ _ _ (not_accepted _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+still_there _ _ _ _ _ _ (none_queued _ _ _ _ _ _ _ _ _) never = absurd (cc only never)
+still_there _ _ _ _ _ _ (still_queued _ _ _ _ _ _ _) never = absurd (cc only never)
+still_there _ _ _ _ _ _ (shuts _ _ _ _ _ _) never = absurd (cc only never)
+still_there _ _ _ _ _ _ (waited _ _ _ quiet_door _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+still_there _ _ _ _ _ _ (waited _ _ _ quiet_door _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, inl due_now))) is = absurd (cc only (due_now, is))
+still_there _ _ _ _ _ _ (waited _ _ _ quiet_door _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, inr (same, _)))) is = absurd (cc only (same, is))
+still_there _ _ _ _ _ _ (waited _ _ _ due _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+still_there _ _ _ _ _ _ (waited _ _ _ due _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+still_there _ _ _ _ _ _ (waited _ _ _ queued _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+still_there _ _ _ _ _ _ (waited _ _ _ queued _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+still_there _ _ _ _ _ _ (waited _ _ _ overdue _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+still_there _ _ _ _ _ _ (waited _ _ _ overdue _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+still_there _ _ _ _ _ _ (waited _ _ _ refused _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+still_there _ _ _ _ _ _ (waited _ _ _ refused _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+still_there _ _ _ _ _ _ (waited _ _ _ called _ _ _ _ _ _ _ _ _ _ _ _ (inl (called_now, _))) is = absurd (cc only (called_now, is))
+still_there _ _ _ _ _ _ (waited _ _ _ called _ _ _ _ _ _ _ _ _ _ _ _ (inr (_, still))) is = absurd (cc only (still, is))
+still_there _ _ _ _ _ _ (waited _ _ _ shut _ _ _ _ _ _ _ _ _ _ _ _ still) is = absurd (cc only (still, is))
+still_there l e _ _ _ _ (turn _ records owed door before now _ _ it _ _ _ _ _) is =
+    let (early, rest, call, earlier, same, checks, there, open_now, calm) = still_there l e records owed door before it is in
+    (early, rest ++ now, call, earlier, further _ early (call ∷ rest) now same, checks, there, open_now, calm)
+
+-- ---- slot の番
+
+-- 最後の番の形。頼まれたあとの番はなく、待ち受けをやめたあとは受け付けず、知らせには応じ、譲るべきなら譲っている
+abbrev GoodTurn : (listener epoll : ℕ) (before now : List Exchange) → Type 0
+GoodTurn listener epoll before now =
+    (records : List (List Exchange)) × (owed : List Bool) × (door : Door) × (number : ℕ) × (left : List Exchange)
+    × Between listener epoll records owed door before × (is_called door ≡ false)
+    × (door ≡ shut → get_or records number [] ≡ [] → now ≡ [])
+    × (get_or owed number false ≡ true → (left ≡ []) ⊎ ((client : ℕ) × WaitsOn client now))
+    × ((door ≡ overdue) ⊎ (door ≡ shut) → (get_or records number [] ≡ [] → ⊥)
+      → (left ≡ []) ⊎ ((client : ℕ) × (it : Visit listener epoll number client left) × (IsIdle it.talks.round → ⊥)))
+
+presses : (door : Door) → (door ≡ overdue) ⊎ (door ≡ shut) → is_pressing door ≡ true
+presses _ (inl is) = ap is_pressing is
+presses _ (inr is) = ap is_pressing is
+
+waits_on : {now left : List Exchange} → (left ≡ []) ⊎ ((client : ℕ) × Belongs client left × WaitsOn client now)
+    → (left ≡ []) ⊎ ((client : ℕ) × WaitsOn client now)
+waits_on (inl is) = inl is
+waits_on (inr (client, _, waits)) = inr (client, waits)
+
+-- どの番も、上の形をしている
+turns_well : (listener epoll number : ℕ) (records : List (List Exchange)) (owed : List Bool) (door : Door) (before now left : List Exchange)
+    → Between listener epoll records owed door before → is_called door ≡ false → Admits door (get_or records number []) now
+    → Handles (get_or owed number false) now left → Yields listener epoll number door (get_or records number []) left
+    → GoodTurn listener epoll before now
+turns_well _ _ number records owed door _ _ left it calm admits handles yields =
+    (records, owed, door, number, left, it, calm, λ is. admits (ap is_shut is), λ is. waits_on (handles is), λ is. yields (presses door is))
+
+-- 待ち受けをやめて眠るなら、処理中の接続が残っている。1 本もないのに眠り続けることはない
+no_sleep_when_done : (listener epoll : ℕ) → IsDraining listener epoll (replicate slots []) → ⊥
+no_sleep_when_done _ _ (_, (number, few, busy)) = busy (get_or-replicate [] [] slots few)
+
+-- ---- 終わり方
+
+-- 失敗の status で終わるなら、最後の呼び出しが失敗したか、signal を止めるところで失敗したか
+fails_for_a_reason : (calls : List Exchange) → Exits 1 calls
+    → ((earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Failed last × Preparing calls)
+      ⊎ ((listener epoll : ℕ) × (before : List Exchange) × (error : ℕ) × Watching listener epoll before × Fails stop_signals before calls error)
+fails_for_a_reason _ (inl (_, inl (preparing_it, earlier, last, is, broke))) = inl (earlier, last, is, broke, preparing_it)
+fails_for_a_reason _ (inl (_, inr facts)) = inr facts
+fails_for_a_reason _ (inr (never, _)) = absurd (cc only never)
+
+-- 全部閉じ終えたのに、失敗の status を返すことはない
+other_statuses : (status : ℕ) (calls : List Exchange) → 1 < status → Exits status calls → ⊥
+other_statuses _ _ more (inl (is, _)) = absurd (omega only (more, is))
+other_statuses _ _ more (inr (is, _)) = absurd (omega only (more, is))
+
+-- ---- 1 歩ごとの理由
+
+-- 待ち受けについて 1 回だけ呼び出した。**頼まれたあとと、待ち受けをやめたあとには、受け付けも調べもしない**
+abbrev AsksWell : (listener epoll : ℕ) (before now : List Exchange) (after : Door) → Type 0
+AsksWell listener epoll before now after =
+    (records : List (List Exchange)) × (owed : List Bool) × (door : Door) × (call : Exchange) × (now ≡ [ call ])
+    × Between listener epoll records owed door before
+    × (((takes_new door ≡ true) × ((Accepts listener call × (Blocked call ⊎ Failed call))
+        ⊎ (Checks listener call × ((after ≡ quiet_door) ⊎ (call.result ≡ pos 0 → ⊥)))))
+      ⊎ ((door ≡ called) × (after ≡ shut)))
+
+-- **合間から合間への 1 歩は、眠るか、待ち受けについて 1 回呼び出すか、slot 1 つの番か、のどれか。** どれも、上の形をしている。
+-- `before` も `Between` なので、すべての 1 歩について同じことが言える
+pub last_step : (listener epoll : ℕ) (records : List (List Exchange)) (owed : List Bool) (door : Door) (calls : List Exchange)
+    → Between listener epoll records owed door calls
+    → Prepared listener epoll calls
+      ⊎ ((before now : List Exchange) × (calls ≡ before ++ now)
+        × (((time : ℕ) × (call : Exchange) × (now ≡ [ call ]) × Waits epoll time call × SleepsWell listener epoll time before)
+          ⊎ (AsksWell listener epoll before now door ⊎ GoodTurn listener epoll before now)))
+last_step _ _ _ _ _ _ (ready _ it) = inl it
+last_step _ _ _ _ _ _ (waited records owed _ door _ time before call it handled may calm sure draining waits _ _) =
+    inr (before, [ call ], refl, inl (time, call, refl, waits, (records, owed, door, it, handled, may, calm, sure, draining)))
+last_step _ _ _ _ _ _ (no_connection records owed door before call it open_now accept blocked) =
+    inr (before, [ call ], refl, inr (inl (records, owed, door, call, refl, it, inl (open_now, inl (accept, inl blocked)))))
+last_step _ _ _ _ _ _ (not_accepted records owed door before call it open_now accept broke) =
+    inr (before, [ call ], refl, inr (inl (records, owed, door, call, refl, it, inl (open_now, inl (accept, inr broke)))))
+last_step _ _ _ _ _ _ (none_queued records owed door before call it open_now checks _) =
+    inr (before, [ call ], refl, inr (inl (records, owed, door, call, refl, it, inl (open_now, inr (checks, inl refl)))))
+last_step _ _ _ _ _ _ (some_queued records owed door before call it open_now _ checks there) =
+    inr (before, [ call ], refl, inr (inl (records, owed, door, call, refl, it, inl (open_now, inr (checks, inr there)))))
+last_step _ _ _ _ _ _ (still_queued records owed before call it checks there) =
+    inr (before, [ call ], refl, inr (inl (records, owed, overdue, call, refl, it, inl (refl, inr (checks, inr there)))))
+last_step _ _ _ _ _ _ (shuts records owed before call it _) =
+    inr (before, [ call ], refl, inr (inl (records, owed, called, call, refl, it, inr (refl, refl))))
+last_step l e _ _ _ _ (turn number records owed door before now left _ it calm admits handles yields _) =
+    inr (before, now, refl, inr (inr (turns_well l e number records owed door before now left it calm admits handles yields)))
+
+-- 番の途中でも同じ。頼まれたら新しい番を始めず、待ち受けをやめたあとの空いた slot では何もしない
+abbrev MidTurn : (calls : List Exchange) → Type 0
+MidTurn calls =
+    (listener epoll number : ℕ) × (records : List (List Exchange)) × (owed : List Bool) × (door : Door) × (before now : List Exchange)
+    × (before ++ now ≡ calls) × Between listener epoll records owed door before × (is_called door ≡ false)
+    × (door ≡ shut → get_or records number [] ≡ [] → now ≡ [])
+
+pub at_any_time : (calls : List Exchange) → Serving calls
+    → Preparing calls
+      ⊎ (((listener epoll : ℕ) × (records : List (List Exchange)) × (owed : List Bool) × (door : Door) × Between listener epoll records owed door calls)
+        ⊎ MidTurn calls)
+at_any_time _ (inl it) = inl it
+at_any_time _ (inr (l, e, records, owed, door, inl it)) = inr (inl (l, e, records, owed, door, it))
+at_any_time _ (inr (l, e, records, owed, door, inr (number, before, now, is, _, it, calm, admits, _))) =
+    inr (inr (l, e, number, records, owed, door, before, now, is, it, calm, λ was. admits (ap is_shut was)))
+
+-- 合間に開いている接続は、epoll に登録できている。登録できないまま待つと、二度と起こされない
+rests_registered : (listener epoll number : ℕ) (left : List Exchange) → Resting listener epoll number left
+    → (left ≡ []) ⊎ ((client : ℕ) × (it : Visit listener epoll number client left) × Succeeded it.adding × IsWaiting it.talks.round)
+rests_registered _ _ _ _ empty = inl refl
+rests_registered _ _ _ _ (waiting client _ it added waits) = inr (client, it, added, waits)
+
+-- 待ち受けをやめて眠るときは、遊んでいる接続を残していない
+none_idle : (listener epoll : ℕ) (records : List (List Exchange)) → IsDraining listener epoll records
+    → (number : ℕ) → number < slots → NotIdle listener epoll number (get_or records number [])
+none_idle _ _ _ (rest, _) = rest
+
+-- 知らせに応じたと言えるのは、**その slot の接続**を読み書きしたとき。ほかの接続ではない
+answers_its_own : (now rest : List Exchange) (accept : Exchange) → Handles true now (accept ∷ rest)
+    → (client : ℕ) × (accept.result ≡ pos client) × WaitsOn client now
+answers_its_own _ _ _ handles = elim (handles refl) [ inl never ↦ absurd (cc only never) | inr (client, its, waits) ↦ (client, its, waits) ]
+
+-- ---- 準備の途中
+
+-- 2 つ目からの呼び出しは、最初の `socket` が返した listener を使っている。`bind` の前には、`setsockopt` が成功している
+first_step : (calls : List Exchange) → Preparing calls
+    → ((call : Exchange) × (calls ≡ [ call ]) × Opens call)
+      ⊎ (((listener : ℕ) × (opening call : Exchange) × (calls ≡ [ opening, call ]) × (opening.result ≡ pos listener) × Reuses listener call)
+      ⊎ (((listener : ℕ) × (opening reusing call : Exchange) × (calls ≡ [ opening, reusing, call ]) × (opening.result ≡ pos listener)
+        × Succeeded reusing × Binds listener call)
+      ⊎ (((listener epoll : ℕ) × (before : List Exchange) × (creating call : Exchange) × (calls ≡ before ++ [ creating, call ])
+        × (creating.result ≡ pos epoll) × WatchesListener epoll listener call)
+      ⊎ (((listener : ℕ) × (before rest : List Exchange) × (calls ≡ before ++ rest)
+        × (Bound listener before ⊎ Listening listener before))
+      ⊎ ((listener epoll : ℕ) × (before : List Exchange) × Watching listener epoll before × Subscribing epoll before calls)))))
+first_step _ (opens call it) = inl (call, refl, it)
+first_step _ (reuses listener opening call _ is it) = inr (inl (listener, opening, call, refl, is, it))
+first_step _ (binds listener opening reusing call _ is _ ok it) = inr (inr (inl (listener, opening, reusing, call, refl, is, ok, it)))
+first_step _ (watches listener epoll before creating call _ _ is it) = inr (inr (inr (inl (listener, epoll, before, creating, call, refl, is, it))))
+first_step _ (listens listener before call it _) = inr (inr (inr (inr (inl (listener, before, [ call ], refl, inl it)))))
+first_step _ (creates listener before call it _) = inr (inr (inr (inr (inl (listener, before, [ call ], refl, inr it)))))
+first_step _ (subscribing listener epoll before now it more) = inr (inr (inr (inr (inr (listener, epoll, before, it, more)))))
+
+-- signal を登録するときは、signalfd が返した file descriptor を使う
+registers_what_it_opened : (epoll : ℕ) (before now : List Exchange) → Subscribing epoll before now
+    → IsSubscribing stop_signals before now
+      ⊎ ((middle : List Exchange) × (opening : Exchange) × ((now ≡ middle ++ [ opening ])
+        ⊎ ((signals : ℕ) × (call : Exchange) × (now ≡ middle ++ [ opening, call ]) × (opening.result ≡ pos signals) × WatchesSignals epoll signals call)))
+registers_what_it_opened _ _ _ (blocks _ it) = inl it
+registers_what_it_opened _ _ _ (asks _ middle call _ _) = inr (middle, call, inl refl)
+registers_what_it_opened _ _ _ (registers _ signals middle opening call _ _ is it) = inr (middle, opening, inr (signals, call, refl, is, it))

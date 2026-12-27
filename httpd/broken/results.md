@@ -463,142 +463,17 @@ error: `receive` has goals that its tactic doesn't prove
 goal returns-then-count-gt0, line 47 : receive-io-ensures-as-written { } io.old read.io (at_return this-call) args.buffer (option-Option-make-Some ℕ count.resul
 ```
 
-## epoll_blocking_accept
-
-source: `668408f3f65f59de`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `526336` (expected) and the other has `524288` (found)
-error: `welcome` has goals that its tactic doesn't prove
-goal returns-then-answer-lt0, line 165 : welcome-io-ensures-as-written { } io.old accept4_no_address-answer.io (at_return this-call) args.slot args.listener arg
-```
-
-## epoll_checks_epoll
-
-source: `fea227512a39fab8`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types first differ where one has `known.in-Some-watch.field-0` (expected) and the other has `known.in-Some.field-0` (
-error: `known.in-Some-watch.field-0` ≟ `known.in-Some.field-0`: does not hold (this comparison, made at this position, had to wait for a metavariable; it failed
-```
-
-## epoll_closes_listener
-
-source: `e0f41b5dc356eefa`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.client.result` (expected) and the other has `known.args.listener` (found)
-```
-
-## epoll_closes_waiting
-
-source: `81e97c846965f802`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `(io_after {𝓁} known.io.old known.drive.io).new` (expected), at the start, and the other has `way.cl
-error: `turn` has goals that its tactic doesn't prove
-goal close-else-not-drive-always, line 155 : AtEveryEvent (λ now. os-linux-close-io-always-as-written { } drive.io now this-call descriptor-else-not-drive.resul
-```
-
-## epoll_drives_empty_slot
-
-source: `686df936631b95e5`、Rattle: `f3536f265`
-
-```
-error: expected type `known.io.old ++ [] ≡ known.drive.io`, but this has type `known.drive.io ++ [] ≡ known.drive.io`
-error: as printed, the two types differ only where one has `record {is_open = known.args.slot.old.is_open; connection = known.borrow-drive.new} whole` (expected
-error: expected type `known.args.slot.old.is_open ≡ true`, but this has type `Equal {𝓁} Bool known.args.slot.old.is_open false`
-error: a tuple pattern takes apart a `×` type, but this binds a `Keeps listener epoll number known.args.slot.old false whole`
-error: record `needs.turn-known-6` has no field `drive` (did you mean `drive-2`?)
-error: record `needs.turn-known-8` has no field `drive` (did you mean `drive-2`?)
-error: `turn` has goals that its tactic doesn't prove
-goal drive-2-always, line 152 : AtEveryEvent (λ now. impl-Connection-drive-io-always-as-written { } io.old now this-call { old = args.slot.old.connection; new =
-```
-
-## epoll_exits_as_failure
-
-source: `9a0de580ed9b1a84`、Rattle: `f3536f265`
-
-```
-error: expected type `◌≡◌ {A = ℕ} 1 0`, but this has type `◌≡◌ {A = ℕ} 1 1`
-```
-
-## epoll_exits_early
-
-source: `520e50f98e4c98a2`、Rattle: `f3536f265`
-
-```
-error: `needs.main-returns-then-is_empty-goal`: module `Rattle.epoll_exits_early.crate.needs` has no `main-returns-then-is_empty-goal` that can be named from he
-error: record `needs.main-known-18` has no field `not-then-stopping`
-error: record `needs.main-known-31` has no field `not-then-stopping`
-error: record `needs.main-known-47` has no field `after-if-stopping-2` (did you mean `after-if-stopping`?) (an operator that touches a label is read as a part o
-error: record `needs.main-known-57` has no field `after-if-stopping-2` (did you mean `after-if-stopping`?) (an operator that touches a label is read as a part o
-error: record `needs.main-known-65` has no field `after-if-stopping-2` (did you mean `after-if-stopping`?) (an operator that touches a label is read as a part o
-error: `main` has goals that its tactic doesn't prove
-goal returns-then-stopping, line 224 : main-io-ensures-as-written { } no_events loop-stopping.io (at_return this-call) 0
-```
-
-## epoll_forgets_arrivals
-
-source: `89a5abded1159c1b`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `(known.loop-stopping.pending || known.read_news-news.result.arrived)`
-```
-
-## epoll_forgets_crowd
-
-source: `902de399717d5612`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.read_news-news.result.arrived` (expected) and the other has `known.loop-stoppi
-error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
-```
-
 ## epoll_forgets_sigterm
 
-source: `47ec2b820527740e`、Rattle: `f3536f265`
+source: `d5be12073e126ed6`、Rattle: `19512ac4a`
 
 ```
 error: computed as far as they go, the two types differ only where one has `64` (expected) and the other has `0` (found)
 ```
 
-## epoll_forgets_to_open
-
-source: `6bbf58587378a7dc`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types are `Keeps known.args.listener known.args.epoll known.args.number record {is_open = known.args.slot.old.i…[165 
-```
-
-## epoll_gives_up_accepting
-
-source: `4e23eb132e07f89a`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `false` (expected), right after `… known.loop-stopping.pending known.after-if-called.stopping`, and 
-```
-
-## epoll_ignores_arrival
-
-source: `507a7db00717bf41`、Rattle: `f3536f265`
-
-```
-error: `read_news` has goals that its tactic doesn't prove
-goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arrived result.called 34⟧ where events = args.events, count = args.count, result = { 
-```
-
-## epoll_ignores_news
-
-source: `efeacf903f40d4fd`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `known.element-news-ready.value` (expected), right after `After (Taken`, and the other has `(not kno
-```
-
 ## epoll_ignores_registration
 
-source: `c81e7bfb94acb739`、Rattle: `f3536f265`
+source: `6c75fd20df264d24`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `(io_after {𝓁} known.accept4_no_address-answer.io known.epoll_ctl_add.io).new`
@@ -606,25 +481,9 @@ error: `welcome` has goals that its tactic doesn't prove
 goal start-else-epoll_ctl_add-eq0-always, line 175 : AtEveryEvent (λ now. impl-Connection-start-io-always-as-written { } epoll_ctl_add.io now this-call { old = 
 ```
 
-## epoll_keeps_accepting
-
-source: `3beca96b9734263e`、Rattle: `f3536f265`
-
-```
-error: expected type `known.after-if-called.stopping ≡ true`, but this has type `Equal {𝓁} Bool known.after-if-called.stopping false`
-```
-
-## epoll_keeps_closed_slot
-
-source: `e4ced87eaa59c87c`、Rattle: `f3536f265`
-
-```
-error: expected type `known.args.slot.new.is_open ≡ false`, but this has type `known.args.slot.new.is_open ≡ true`
-```
-
 ## epoll_leaks_fd
 
-source: `155dfc50335af828`、Rattle: `f3536f265`
+source: `86fe7d13c7547767`、Rattle: `19512ac4a`
 
 ```
 error: `turn` has goals that its tactic doesn't prove
@@ -633,150 +492,53 @@ goal returns, line 153 : turn-io-ensures-as-written { } io.old drive.io (at_retu
 
 ## epoll_misreads_check
 
-source: `b6e37f272256c312`、Rattle: `f3536f265`
+source: `3f3252dd4e8d0ae6`、Rattle: `19512ac4a`
 
 ```
 error: `is_queued` has goals that its tactic doesn't prove
 goal returns, line 187 : is_queued-io-ensures-as-written { } io.old poll.io (at_return this-call) args.listener (integer_eq poll.result (pos 0))
 ```
 
-## epoll_misses_call
-
-source: `e9c0dad56c1728b0`、Rattle: `f3536f265`
-
-```
-error: `read_news` has goals that its tactic doesn't prove
-goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arrived result.called 34⟧ where events = args.events, count = args.count, result = { 
-```
-
 ## epoll_misses_first_slot
 
-source: `81c9eed59568fe77`、Rattle: `f3536f265`
+source: `67cae5a6222452ce`、Rattle: `19512ac4a`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
 ```
 
-## epoll_misses_last_news
-
-source: `f5a94b5e1a129f35`、Rattle: `f3536f265`
-
-```
-error: expected type `pos known.loop-index.index <ℤ known.args.count`, but this has type `pos known.loop-index.index +ℤ pos 1 <ℤ known.args.count`
-```
-
-## epoll_never_checks
-
-source: `284f45faab37348f`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `false` (expected), right after `… known.after-if-called.stopping known.loop-number.pending`, and th
-```
-
 ## epoll_never_yields
 
-source: `bf9aee033af84345`、Rattle: `f3536f265`
+source: `480d16c0e8d08d2d`、Rattle: `19512ac4a`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `known.loop-stopping.pending` (found)
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
 ```
 
-## epoll_reuses_open_slot
-
-source: `a9c6ece86001144d`、Rattle: `f3536f265`
-
-```
-error: expected type `get_elem? (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number ≡ some (?3 this_target kno
-error: `record {if-again-in-One : record {is : Equal {𝓁} Bool known.loop-number.again false}; element-slots-4 : record {value : Slot-Value; is : IsItem {𝓁} Slot
-error: `main` has goals that its tactic doesn't prove
-goal welcome-requires, line 243 : welcome-io-requires-as-written { } turn.io this-call { old = element-slots-3.value; new = borrow-welcome.new; } in-Some.field-
-```
-
-## epoll_sleeps_long
-
-source: `8a75ad6422eded32`、Rattle: `f3536f265`
-
-```
-error: expected type `known.if-again.time ≡ 1000`, but this has type `Equal {𝓁} ℕ known.if-again.time 100000`
-```
-
 ## epoll_sleeps_with_free_slot
 
-source: `b67e54c0c8bba353`、Rattle: `f3536f265`
+source: `7557c5f2e6394afc`、Rattle: `19512ac4a`
 
 ```
 error: expected type `known.if-again.time ≡ 0`, but this has type `Equal {𝓁} ℕ known.if-again.time 1000`
 ```
 
-## epoll_stops_round
-
-source: `cbbac6cef985a86c`、Rattle: `f3536f265`
-
-```
-error: write a tuple or a record's pattern, a variable or `_` here
-error: `main` has goals that its tactic doesn't prove
-goal is_queued-then-trying-always, line 268 : AtEveryEvent (λ now. is_queued-io-always-as-written { } after-loop-number.io now this-call in-Some.field-0) (λ now
-goal loop-stopping-preserved, line 276 : main.loop-stopping { this-call = this-call; args = args; listener = in-Some.field-0; epoll = in-Some-watch.field-0; slo
-```
-
 ## epoll_stops_uncalled
 
-source: `5de20d5448a12a3a`、Rattle: `f3536f265`
+source: `7085e75e304f835f`、Rattle: `19512ac4a`
 
 ```
 error: `read_news` has goals that its tactic doesn't prove
 goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arrived result.called 34⟧ where events = args.events, count = args.count, result = { 
 ```
 
-## epoll_swaps_news
-
-source: `e28552b298a5998f`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.loop-number.number` (expected) and the other has `(31 - known.loop-number.numb
-```
-
-## epoll_trusts_failed_check
-
-source: `86e10a469c4bc1fa`、Rattle: `f3536f265`
-
-```
-error: `is_queued` has goals that its tactic doesn't prove
-goal returns, line 187 : is_queued-io-ensures-as-written { } io.old poll.io (at_return this-call) args.listener (integer_lt (pos 0) poll.result)
-```
-
-## epoll_waits_for_idle
-
-source: `6b4ac0fc5b66c92f`、Rattle: `f3536f265`
-
-```
-error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
-```
-
 ## epoll_wrong_event_offset
 
-source: `1b5cd4a9c54dc68f`、Rattle: `f3536f265`
+source: `363847b03d1f6d4d`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `12` (expected), right after `get_elem? known.args.events.now (known.loop-index.index *`, and the ot
-```
-
-## epoll_wrong_number
-
-source: `4338ad3e4f4289d2`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types differ only where one has `known.args.number` (expected), right after `Underway known.args.listener known.args.epoll`, and the 
-error: computed as far as they go, the two types differ only where one has `known.args.number` (expected) and the other has `0` (found)
-```
-
-## epoll_wrong_shutdown
-
-source: `bc4bdff45af21b52`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `0` (expected) and the other has `1` (found)
 ```
 
 ## false_success
