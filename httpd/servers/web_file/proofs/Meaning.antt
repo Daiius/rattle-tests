@@ -5,16 +5,17 @@ mod Meaning ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.answers.specs use file_too_large, head_of, is_ready, late_answer, persists, respond, wanted
+from Rattle.dates.specs use stamped
 from Rattle.files.specs use largest, located, outside, partial_page, path_of, tagged_page
 from Rattle.request.specs use Asked, asks_range, lacks_tag, line, names_tag, text
 from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
-from Rattle.std.specs.System.Fs.Control use IsClock, IsShutdown
+from Rattle.std.specs.System.Fs.Control use IsClock, IsDate, IsShutdown
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read
 from Rattle.std.specs.System.Sockets use address_bytes
 from Rattle.web_file.specs.Rules use
-    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Serving, Wants,
+    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Says, Serving, Wants, dated, dates, today_at, today_of,
     accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, heard, hears, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
     paused, ran_out, read, refused, reuses, said, says, sent, sets_up, stale, shuts, skipped, tag_for, timed, timed_out, too_large, too_large_answer, unread, waited, waits, watches, watches_again, whole, whole_request
 from RattleDenotation.Platform use Exchange
@@ -121,11 +122,11 @@ hearing_starts_once _ _ _ _ _ (waited calls d started now input _ call earlier _
     (before, rest ++ [ call ], first, one_more _ _ rest call is, began, reads, same)
 
 -- 送信でも、比べている時刻は、直前に実際に読めた時計のもの
-saying_just_checked : (stays late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started now : ℕ) (sent : List ℕ)
-    → Saying stays late input response calls descriptor started (some now) sent
+saying_just_checked : (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor started now : ℕ) (sent : List ℕ)
+    → Saying stays late input today response calls descriptor started (some now) sent
     → (before : List Exchange) × (clock : Exchange) × (calls ≡ before ++ [ clock ]) × Reads clock × (now ≡ reading clock)
-saying_just_checked _ _ _ _ _ _ _ _ _ (answering _ _ _ _ before _ clock _ _ reads) = (before, clock, refl, reads, refl)
-saying_just_checked _ _ _ _ _ _ _ _ _ (timed _ _ _ _ before _ _ _ _ clock _ reads) = (before, clock, refl, reads, refl)
+saying_just_checked _ _ _ _ _ _ _ _ _ _ (answering _ _ _ _ _ before _ clock _ _ reads) = (before, clock, refl, reads, refl)
+saying_just_checked _ _ _ _ _ _ _ _ _ _ (timed _ _ _ _ _ before _ _ _ _ clock _ reads) = (before, clock, refl, reads, refl)
 
 -- ---- 何に、どう応答するか（answers_early、forgets_late、says_close_then_stays、claims_keep_alive）
 
@@ -146,13 +147,13 @@ says_what_it_does _ _ _ _ _ (fixed _ _) = refl
 says_what_it_does _ _ _ _ nothing (from_file _ _ _ _ _ is _ _) = absurd (cc only (nothing, is))
 
 -- 「続ける」と伝えたなら、時間切れではなく、届いたのはちょうど 1 リクエスト分で、client も閉じるよう頼んでいない
-stays_when_it_may : (late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ)
-    → Saying true late input response calls descriptor started last sent → (late ≡ false) × (persists input ≡ true)
-stays_when_it_may _ _ _ _ _ _ _ _ (answering _ _ _ _ _ _ _ _ may _) = may refl
-stays_when_it_may _ _ _ _ _ _ _ _ (timed _ late input response calls d started last sent _ earlier _) =
-    stays_when_it_may late input response calls d started last sent earlier
-stays_when_it_may _ _ _ _ _ _ _ _ (said _ late input response calls d started now sent _ _ earlier _ _) =
-    stays_when_it_may late input response calls d started (some now) sent earlier
+stays_when_it_may : (late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ)
+    → Saying true late input today response calls descriptor started last sent → (late ≡ false) × (persists input ≡ true)
+stays_when_it_may _ _ _ _ _ _ _ _ _ (answering _ _ _ _ _ _ _ _ _ may _) = may refl
+stays_when_it_may _ _ _ _ _ _ _ _ _ (timed _ late input today response calls d started last sent _ earlier _) =
+    stays_when_it_may late input today response calls d started last sent earlier
+stays_when_it_may _ _ _ _ _ _ _ _ _ (said _ late input today response calls d started now sent _ _ earlier _ _) =
+    stays_when_it_may late input today response calls d started (some now) sent earlier
 
 -- ---- 応答のあと（stays_after_close、stays_after_cut、shuts_after_cut）
 
@@ -160,31 +161,32 @@ stays_when_it_may _ _ _ _ _ _ _ _ (said _ late input response calls d started no
 next_after_all_said : (calls : List Exchange) (descriptor : ℕ) → Between calls descriptor
     → ((call : Exchange) × (listener : ℕ) × (calls ≡ [ call ]) × IsAccept listener accept_flags call
         × (call.result ≡ pos descriptor))
-      ⊎ ((started : ℕ) × (last : Option ℕ) × (late : Bool) × (input response : List ℕ)
-        × Saying true late input response calls descriptor started last response)
+      ⊎ ((started : ℕ) × (last : Option ℕ) × (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ)
+        × Saying true late input today response calls descriptor started last response)
 next_after_all_said _ _ (accepted call listener _ accepting is) = inl (call, listener, refl, accepting, is)
-next_after_all_said _ _ (answered _ _ started last late input response all_said) = inr (started, last, late, input, response, all_said)
+next_after_all_said _ _ (answered _ _ started last late input today response all_said) =
+    inr (started, last, late, input, today, response, all_said)
 
 -- 読み捨てているなら、その前に、「閉じる」と伝えた応答を**全部**送り終えている
 drains_after_all_said : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ)
     → Draining calls descriptor started last total
     → (before rest : List Exchange) × (calls ≡ before ++ rest) × (began : ℕ) × (checked_at : Option ℕ) × (late : Bool)
-      × (input response : List ℕ) × Saying false late input response before descriptor began checked_at response
+      × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × Saying false late input today response before descriptor began checked_at response
       × (call : Exchange) × (after : List Exchange) × (code : ℕ) × (rest ≡ call ∷ after) × IsShutdown descriptor 1 call × (call.result ≡ pos code)
-drains_after_all_said _ _ _ _ _ (half_closed late input response before _ began checked_at call clock all_said shutting (code, closed) _) =
-    (before, [ call, clock ], append_assoc before [ call ] [ clock ], began, checked_at, late, input, response, all_said,
+drains_after_all_said _ _ _ _ _ (half_closed late input today response before _ began checked_at call clock all_said shutting (code, closed) _) =
+    (before, [ call, clock ], append_assoc before [ call ] [ clock ], began, checked_at, late, input, today, response, all_said,
       call, [ clock ], code, refl, shutting, closed)
 drains_after_all_said _ _ _ _ _ (clocked calls d started last total clock earlier _) =
-    let (before, rest, is, began, at, late, input, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
-    (before, rest ++ [ clock ], one_more _ _ rest clock is, began, at, late, input, response, all_said,
+    let (before, rest, is, began, at, late, input, today, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
+    (before, rest ++ [ clock ], one_more _ _ rest clock is, began, at, late, input, today, response, all_said,
       half, after ++ [ clock ], code, ap (◌++ [ clock ]) first, shutting, closed)
 drains_after_all_said _ _ _ _ _ (drained calls d started last total _ _ call earlier _ _) =
-    let (before, rest, is, began, at, late, input, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
-    (before, rest ++ [ call ], one_more _ _ rest call is, began, at, late, input, response, all_said,
+    let (before, rest, is, began, at, late, input, today, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
+    (before, rest ++ [ call ], one_more _ _ rest call is, began, at, late, input, today, response, all_said,
       half, after ++ [ call ], code, ap (◌++ [ call ]) first, shutting, closed)
 drains_after_all_said _ _ _ _ _ (paused calls d started last total _ call earlier _ _) =
-    let (before, rest, is, began, at, late, input, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
-    (before, rest ++ [ call ], one_more _ _ rest call is, began, at, late, input, response, all_said,
+    let (before, rest, is, began, at, late, input, today, response, all_said, half, after, code, first, shutting, closed) = drains_after_all_said calls d started last total earlier in
+    (before, rest ++ [ call ], one_more _ _ rest call is, began, at, late, input, today, response, all_said,
       half, after ++ [ call ], code, ap (◌++ [ call ]) first, shutting, closed)
 
 -- ---- 時間内だけ（reads_when_late、sends_when_late、ignores_clock、restarts_clock）
@@ -197,11 +199,11 @@ hears_in_time _ _ _ _ (heard before _ _ now earlier _ _ call hearing in_time _ _
 hears_in_time _ _ _ _ (waited before _ _ now earlier _ call hearing in_time _ _) = (before, now, earlier, call, refl, hearing, in_time)
 
 -- 送信の write も同じ
-says_in_time : (stays late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (sent : List ℕ)
-    → Saying stays late input response calls descriptor started none sent
+says_in_time : (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (sent : List ℕ)
+    → Saying stays late input today response calls descriptor started none sent
     → (before : List Exchange) × (now : ℕ) × (bytes : List ℕ) × (call : Exchange) × (calls ≡ before ++ [ call ])
       × IsWrite descriptor bytes call × (is_late started now ≡ false)
-says_in_time _ _ _ _ _ _ _ _ (said _ _ _ _ before _ _ now _ bytes call _ in_time writes) =
+says_in_time _ _ _ _ _ _ _ _ _ (said _ _ _ _ _ before _ _ now _ bytes call _ in_time writes) =
     (before, now, bytes, call, refl, writes, in_time)
 
 -- 時間切れとして扱うのは、直前に読んだ時計で、本当に時間を過ぎていたときだけ
@@ -243,6 +245,7 @@ opens_only_wanted _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
 opens_only_wanted _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+opens_only_wanted _ _ _ is (dates it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (closes _ it) = absurd (cc only (is, it))
 
 -- 書けるのは、正しい応答の、まだ送っていない部分だけ
@@ -266,6 +269,7 @@ writes_only_answers _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request)
 writes_only_answers _ _ _ _ (says descriptor bytes it may) = (descriptor, bytes, it, may)
 writes_only_answers _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
 writes_only_answers _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+writes_only_answers _ _ _ is (dates it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (closes _ it) = absurd (cc only (is, it))
 
 -- 片側を閉じられるのは書き込み側だけで、「閉じる」と伝えた応答を全部送り終えたあとだけ
@@ -289,6 +293,7 @@ shuts_only_after_all _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request
 shuts_only_after_all _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ _ (shuts descriptor it may) = (descriptor, it, may)
 shuts_only_after_all _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+shuts_only_after_all _ _ _ is (dates it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (closes _ it) = absurd (cc only (is, it))
 
 -- 大きさと更新時刻を調べられるのは、開いた直後の file だけ
@@ -312,6 +317,7 @@ describes_only_opened _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.reques
 describes_only_opened _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
 describes_only_opened _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+describes_only_opened _ _ _ is (dates it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (closes _ it) = absurd (cc only (is, it))
 
 -- 読めるのは、時間内の受信か、開いた file か、応答のあとの読み捨てか、のどれかだけ
@@ -337,6 +343,7 @@ reads_for_a_reason _ _ _ _ (loads descriptor size it may) = (descriptor, size, i
 reads_for_a_reason _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
 reads_for_a_reason _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
 reads_for_a_reason _ _ _ _ (drains descriptor size it may) = (descriptor, size, it, inr (inr may))
+reads_for_a_reason _ _ _ is (dates it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (closes _ it) = absurd (cc only (is, it))
 
 -- ---- 開いた file のその後（trusts_failed_read、cuts_large_file、tags_directory）
@@ -419,7 +426,7 @@ reads_what_it_has _ _ _ _ _ (loaded calls _ _ earlier size count call _ reading_
 -- 読み捨ての最後の call は、読めた時計か、続けてよい read
 draining_ends_well : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ)
     → Draining calls descriptor started last total → EndsWell calls descriptor last
-draining_ends_well _ _ _ _ _ (half_closed _ _ _ before _ _ _ call clock _ _ _ reads) = (before ++ [ call ], clock, refl, reads, refl)
+draining_ends_well _ _ _ _ _ (half_closed _ _ _ _ before _ _ _ call clock _ _ _ reads) = (before ++ [ call ], clock, refl, reads, refl)
 draining_ends_well _ _ _ _ _ (clocked before _ _ _ _ clock _ reads) = (before, clock, refl, reads, refl)
 draining_ends_well _ _ _ _ _ (drained before _ _ _ _ size count call _ reads some_came) =
     (before, size, call, refl, reads, inl (count, some_came))
@@ -427,27 +434,57 @@ draining_ends_well _ _ _ _ _ (paused before _ _ _ _ size call _ reads nothing_ye
 
 -- ---- 受信と応答のつながり（answers_early）
 
--- 応答の途中なら、その前に受信を終えている。応答しているのは、そのとき届いていた `input` に対して
-says_after_hearing : (stays late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ)
-    (sent : List ℕ) → Saying stays late input response calls descriptor started last sent
-    → (before rest : List Exchange) × (calls ≡ before ++ rest) × HasHeard before descriptor input late
-says_after_hearing _ _ _ _ _ _ _ _ _ (answering _ _ _ _ before _ clock over _ _) = (before, [ clock ], refl, over)
-says_after_hearing _ _ _ _ _ _ _ _ _ (timed stays late input response calls d started last sent clock earlier _) =
-    let (before, rest, is, over) = says_after_hearing stays late input response calls d started last sent earlier in
-    (before, rest ++ [ clock ], one_more _ _ rest clock is, over)
-says_after_hearing _ _ _ _ _ _ _ _ _ (said stays late input response calls d started now sent _ call earlier _ _) =
-    let (before, rest, is, over) = says_after_hearing stays late input response calls d started (some now) sent earlier in
-    (before, rest ++ [ call ], one_more _ _ rest call is, over)
+-- 応答の途中なら、その前に受信を終え、**そのすぐあとに日時の時計を読んでいる**。応答しているのは、そのとき届いていた `input` に対して。
+-- `today` は、この接続で、この応答のために実際に読んだ時計の値である。前の応答で読んだ値や、別の接続で読んだ値は使えない
+says_after_hearing : (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange)
+    (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ)
+    → Saying stays late input today response calls descriptor started last sent
+    → (before rest : List Exchange) × (date : Exchange) × (calls ≡ before ++ (date ∷ rest)) × HasHeard before descriptor input late
+      × IsDate date × (today ≡ today_of date)
+says_after_hearing _ _ _ _ _ _ _ _ _ _ (answering _ _ _ _ _ _ _ clock (dated before _ _ _ date over asks) _ _) =
+    (before, [ clock ], date, append_assoc before [ date ] [ clock ], over, asks, refl)
+says_after_hearing _ _ _ _ _ _ _ _ _ _ (timed stays late input today response calls d started last sent clock earlier _) =
+    let (before, rest, date, is, over, asks, same) = says_after_hearing stays late input today response calls d started last sent earlier in
+    (before, rest ++ [ clock ], date, one_more _ _ (date ∷ rest) clock is, over, asks, same)
+says_after_hearing _ _ _ _ _ _ _ _ _ _ (said stays late input today response calls d started now sent _ call earlier _ _) =
+    let (before, rest, date, is, over, asks, same) = says_after_hearing stays late input today response calls d started (some now) sent earlier in
+    (before, rest ++ [ call ], date, one_more _ _ (date ∷ rest) call is, over, asks, same)
+
+-- ---- 応答の `Date`（guesses_date、drops_date）
+
+-- **送っている応答は、正しい応答の 1 行目の後ろに、この応答のために読んだ時計の値の `Date` を入れたもの**
+answers_are_dated : (log : Log) (input : List ℕ) (today : Option ℕ) (stays late : Bool) (response : List ℕ)
+    → Says log input today stays late response
+    → (plain : List ℕ) × Responds log input stays late plain × (response ≡ stamped today plain)
+answers_are_dated _ _ _ _ _ _ facts = facts
+
+-- 時計の答えの読み方。1970 年より前と 10000 年以降は、日付に書けない
+abbrev at_second : (seconds : ℕ) → ℕ
+at_second seconds = (2 ^ 63 + seconds) * 10 ^ 9 + 999999999
+
+reads_the_clock : (today_at (at_second 784111777) ≡ some 784111777) × (today_at (at_second 0) ≡ some 0)
+    × (today_at (at_second 253402300799) ≡ some 253402300799)
+reads_the_clock = (refl, refl, refl)
+
+no_such_date : (today_at (2 ^ 63 * 10 ^ 9 - 1) ≡ none) × (today_at (at_second 253402300800) ≡ none)
+no_such_date = (refl, refl)
+
+-- 読めなかったときは `none`。読めたときは、その答えだけで決まる
+today_means : (clock : Exchange) (code : ℕ) → (clock.result ≡ negsuc code → today_of clock ≡ none)
+    × (clock.result ≡ pos code → today_of clock ≡ today_at (reading clock))
+today_means clock code =
+    (λ is. ap (λ it. elim it [ pos _ ↦ today_at (reading clock) | negsuc _ ↦ none ]) is,
+      λ is. ap (λ it. elim it [ pos _ ↦ today_at (reading clock) | negsuc _ ↦ none ]) is)
 
 -- ---- 許される理由の中身
 
 -- 書くときの約束。直前の時計で時間内で、書くのは、正しい応答の、すでに送った分のすぐ続き
 what_may_be_written : (log : Log) (calls : List Exchange) (descriptor : ℕ) (bytes : List ℕ) → MaySay log calls descriptor bytes
-    → (stays late : Bool) × (started now : ℕ) × (input sent response rest : List ℕ)
-      × Saying stays late input response calls descriptor started (some now) sent × (now - started < 10 * 10 ^ 9)
-      × Responds log input stays late response × (sent ++ (bytes ++ rest) ≡ response)
-what_may_be_written _ _ _ _ (stays, late, started, now, input, sent, response, rest, saying, in_time, right, is) =
-    (stays, late, started, now, input, sent, response, rest, saying, below _ _ in_time, right, is)
+    → (stays late : Bool) × (started now : ℕ) × (today : Option ℕ) × (input sent response rest : List ℕ)
+      × Saying stays late input today response calls descriptor started (some now) sent × (now - started < 10 * 10 ^ 9)
+      × Says log input today stays late response × (sent ++ (bytes ++ rest) ≡ response)
+what_may_be_written _ _ _ _ (stays, late, started, now, today, input, sent, response, rest, saying, in_time, right, is) =
+    (stays, late, started, now, today, input, sent, response, rest, saying, below _ _ in_time, right, is)
 
 -- リクエストを読むのは、10 秒以内で、まだそろっておらず、4096 byte に達していないときだけ
 when_to_hear : (calls : List Exchange) (descriptor : ℕ) → MayHear calls descriptor
@@ -462,8 +499,8 @@ when_to_drain _ _ (started, now, total, draining, in_time, little) = (started, n
 
 -- 書き込み側を閉じるのは、「閉じる」と伝えた応答を、最後まで送ったあとだけ
 when_to_shut : (calls : List Exchange) (descriptor : ℕ) → MayShut calls descriptor
-    → (late : Bool) × (input response : List ℕ) × (started : ℕ) × (last : Option ℕ)
-      × Saying false late input response calls descriptor started last response
+    → (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × (started : ℕ) × (last : Option ℕ)
+      × Saying false late input today response calls descriptor started last response
 when_to_shut _ _ facts = facts
 
 -- file を開くのは、そろって届いたリクエストが、その名前を指しているときだけ
@@ -559,11 +596,11 @@ one_byte_can_time_out : (calls : List Exchange) (descriptor started now byte : �
 one_byte_can_time_out calls descriptor started now byte hearing late = ran_out calls descriptor [ byte ] started now hearing late omega
 
 -- 読み捨てた大きさは、書き込み側を閉じたところから、0 で数え始める
-drains_from_zero : (late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started code : ℕ) (last : Option ℕ) (call clock : Exchange)
-    → Saying false late input response calls descriptor started last response → IsShutdown descriptor 1 call → call.result ≡ pos code → Reads clock
+drains_from_zero : (late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor started code : ℕ) (last : Option ℕ) (call clock : Exchange)
+    → Saying false late input today response calls descriptor started last response → IsShutdown descriptor 1 call → call.result ≡ pos code → Reads clock
     → Draining ((calls ++ [ call ]) ++ [ clock ]) descriptor (reading clock) (some (reading clock)) 0
-drains_from_zero late input response calls descriptor started code last call clock over shut ok reads =
-    half_closed late input response calls descriptor started last call clock over shut (code, ok) reads
+drains_from_zero late input today response calls descriptor started code last call clock over shut ok reads =
+    half_closed late input today response calls descriptor started last call clock over shut (code, ok) reads
 
 -- ---- 前提を満たす例
 

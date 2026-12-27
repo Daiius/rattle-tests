@@ -1,9 +1,9 @@
 -- 内部の関数の約束。読まなくてよい
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.files.specs use largest
-from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, HasHeard, MayStay, Reads, Responds, Saying, Wants, is_past, missing, most, read, stale, too_large, unread
+from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, Dated, HasHeard, MayStay, Reads, Saying, Says, Wants, is_past, missing, most, read, stale, today_of, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
-from Rattle.std.specs.System.Fs.Control use IsClock
+from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Time use reading
 from RattleDenotation.Platform use Exchange
 from std.Bool use Bool
@@ -39,6 +39,10 @@ abbrev pub Checks : (limit started : ℕ) (before after : OpenFile) → Option B
 Checks limit started before after (some late) =
     (clock : Exchange) × Reads clock × Made before clock after × (late ≡ is_past limit started (reading clock))
 Checks _ _ before after none = (clock : Exchange) × IsClock clock × Made before clock after
+
+-- 日時の時計を読んだ
+abbrev pub Tells : (before after : OpenFile) (today : Option ℕ) → Type 0
+Tells before after today = (clock : Exchange) × IsDate clock × Made before clock after × (today ≡ today_of clock)
 
 -- 受信の結果。`some` なら、`place` の先頭の `size` bytes が届いた全部で、`late` は時間切れになったか
 abbrev pub Came : Option (ℕ × Bool) → (connection : OpenFile) (place : List ℕ) → Type 0
@@ -81,12 +85,12 @@ AllBegun run (session ∷ rest) = HasBegun session × (session.run ≡ run) × A
 -- 応答を全部送り終えた
 abbrev pub HasSaid : (stays : Bool) → OpenFile → Type 0
 HasSaid stays connection =
-    (late : Bool) × (input response : List ℕ) × (started : ℕ) × (last : Option ℕ)
-    × Saying stays late input response connection.session.calls connection.descriptor started last response
+    (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × (started : ℕ) × (last : Option ℕ)
+    × Saying stays late input today response connection.session.calls connection.descriptor started last response
 
 -- いま `response` を送り始めてよい
 abbrev pub Answers : (stays : Bool) (connection : OpenFile) (response : List ℕ) → Type 0
 Answers stays connection response =
-    (late : Bool) × (input : List ℕ) × HasHeard connection.session.calls connection.descriptor input late
+    (late : Bool) × (input : List ℕ) × (today : Option ℕ) × Dated connection.session.calls connection.descriptor input late today
     × MayStay stays late input
-    × FromNowOn connection.session.run λ now. Responds now input stays late response
+    × FromNowOn connection.session.run λ now. Says now input today stays late response

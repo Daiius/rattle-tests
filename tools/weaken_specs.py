@@ -26,6 +26,7 @@ AT_ONCE = 4
 CRATES = {
     "answers": ("httpd/parts/answers", ["Pages", "Paths"], "same"),
     "clock": ("httpd/parts/clock", ["Lib"], "is_late"),
+    "dates": ("httpd/parts/dates", ["Calendar", "Spelling", "Reading", "Stamping"], "same"),
     "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
     "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges"], "is_blank"),
@@ -35,7 +36,7 @@ CRATES = {
 # `request` では、文法（`Grammar`・`Chunked`）と計算方法（`Parse`・`Walk`）が食い違わないことを `lemmas/` が見る。
 # しかし、両方が使う定義の間違いは、たまたま証明の書き方に引っかかったときしか `lemmas/` では落ちない。
 # そこで、文法だけが使う定義のほかは、証明を空にして、具体例（`proofs/Guarantee.antt`）だけで試す
-EXAMPLES = {"request": "Guarantee"}
+EXAMPLES = {"request": "Guarantee", "dates": "Meaning"}
 ONLY_GRAMMAR = {"Grammar", "Chunked"}
 SHARED = {"digit", "is_method_byte", "is_visible", "is_method", "is_target", "is_absolute", "names_host", "ends_host"}
 # 値を変えない定義。`socket` の引数など Linux に渡す番号で、補題にしても同じ数を書き写すだけになる。
@@ -51,6 +52,15 @@ SAME = [
     ("request", "is_host_byte:", "«90»"),  # 91 の `[` は、もともと使える文字
     ("request", "is_host_byte:", "«57»"),  # 58 の `:` も同じ
     ("request", "Fits:", ""),  # 数があふれないための `requires` で、外へ見せる約束には出てこない
+    ("dates", "day_in:", "«8029»"),  # 9999 年までしか扱わないので、それより先まで探しても同じ
+    ("dates", "day_in:", "«11»"),  # 12 月より先には進まない
+    ("dates", "at:", "«0»"),  # 長さを確かめてから使う
+    ("dates", "month_of:", "«12»"),  # 13 番目の名前は空で、3 文字の名前とは一致しない
+    ("dates", "fixed:", "«9999»"),  # 4 桁の数は 9999 まで
+    ("dates", "fixed:", "«ltb» (claimed"),  # `end_of_time` は 10000 年
+    ("dates", "full_year:", "- «100»"),  # 使うのは上の 2 桁だけ。引くのは `it` が 100 の倍数でないときだけ
+    ("dates", "from_850:", "% «100»"),  # 上の 2 桁は 99 まで
+    ("dates", "first_size:", "«0»"),  # LF がなければ、全体の後ろに入るのは同じ
     ("web", "IsYoung: ⊤", ""),  # `⊤` と `Unit {0}`
 ]
 

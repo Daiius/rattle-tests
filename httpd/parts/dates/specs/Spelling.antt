@@ -1,0 +1,39 @@
+-- 日付の書き方。送るときに使ってよいのは、この形（IMF-fixdate）だけ。必ず 29 文字で、時刻は GMT と決まっている。
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from Prim.Native.Char use code
+from Prim.Native.String use String
+from Rattle.dates.specs.Calendar use Moment, moment, weekday
+from native.List use drop, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub text : String → List ℕ
+text String.[] = []
+text (String.◌∷◌ c rest) = code c ∷ text rest
+
+-- 3 文字ずつの名前を並べたものから、`index` 番目を取る
+abbrev pub third : (names : List ℕ) (index : ℕ) → List ℕ
+third names index = take 3 (drop (index * 3) names)
+
+abbrev pub day_name : (weekday : ℕ) → List ℕ
+day_name = third (text "SunMonTueWedThuFriSat")
+
+abbrev pub month_name : (month : ℕ) → List ℕ
+month_name = third (text "JanFebMarAprMayJunJulAugSepOctNovDec")
+
+-- 10 進 2 桁
+abbrev pub two : ℕ → List ℕ
+two value = [ 48 + value / 10, 48 + value % 10 ]
+
+abbrev pub zone : List ℕ
+zone = text " GMT"
+
+abbrev pub spelled : (weekday : ℕ) → Moment → List ℕ
+spelled weekday it =
+    day_name weekday ++ text ", " ++ two (it.day + 1) ++ text " " ++ month_name it.month ++ text " "
+    ++ two (it.year / 100) ++ two (it.year % 100) ++ text " "
+    ++ two it.hour ++ text ":" ++ two it.minute ++ text ":" ++ two it.second ++ zone
+
+-- **その時刻の日付**
+abbrev pub date : (seconds : ℕ) → List ℕ
+date seconds = spelled (weekday seconds) (moment seconds)

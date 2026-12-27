@@ -1,0 +1,358 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Again
+pub mod Forms
+mod Meaning
+pub mod Pieces
+pub mod Reads
+pub mod Stamps
+pub mod Walking
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+use Rattle.dates.crate.needs as needs
+from Rattle.dates.crate.proofs.Forms use as_850, as_asctime, as_new, last_22, length_drop, not_comma, not_new, too_short
+from Rattle.dates.crate.proofs.Pieces use cut_out, joined, of_three, of_two
+from Rattle.dates.crate.proofs.Reads use at_is, claims, is_pair, month_here, month_next, month_none, other_year, reads, too_late
+from Rattle.dates.crate.proofs.Stamps use all_line, length_take, line_ends, line_on, moved_to, put_in
+from Rattle.dates.crate.proofs.Walking use
+    day_fits, found, month_last, month_next as month_on_next, month_stays, short_month, year_last, year_next, year_stays
+from Rattle.dates.specs use
+    at, date_line, day_in, day_name, first_size, fixed, from_850, from_asctime, full_year, is_850, is_asctime, is_leap, month_name, pair, read_date, same, stamped, two
+from std.Bool use Bool, cond, false
+from std.List use List, ◌++◌
+from std.Option use none, some
+from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
+from native.List use drop, length, take
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub day_in-loop-year-preserved {𝓁} : needs.day_in-loop-year-preserved-goal {𝓁}
+day_in-loop-year-preserved known = (omega,
+    year_next known.loop-year.year known.loop-year.rest known.year_length-length.result known.year.result known.rest.result
+      known.loop-year-test.is known.year_length-length.ensures.value known.if-rest-length.is known.rest.is
+      (omega only known.year.is) known.loop-year.invariant.1)
+
+pub day_in-loop-month-preserved {𝓁} : needs.day_in-loop-month-preserved-goal {𝓁}
+day_in-loop-month-preserved known = (omega,
+    month_on_next known.is_leap-leap.result known.loop-month.month known.loop-month.rest known.month_length-length.result
+      known.month.result known.rest.result
+      known.loop-month-test.is known.month_length-length.ensures.value known.if-rest-length-2.is known.rest.is
+      (omega only known.month.is) known.loop-month.invariant.1)
+
+pub day_in-returns {𝓁} : needs.day_in-returns-goal {𝓁}
+day_in-returns known =
+    let year = known.loop-year.year in
+    let rest = known.loop-year.rest in
+    let leap = known.is_leap-leap.result in
+    let month = known.loop-month.month in
+    let day = known.loop-month.rest in
+    found known.args.days year rest month day leap known.is_leap-leap.ensures.value
+      (sym (elim known.after-loop-year.branch [
+          | inl way ↦ year_stays (9999 - year) year rest (subst (λ k. rest < k) way.year_length-length.ensures.value way.if-rest-length.is)
+          | inr way ↦ year_last year rest way.loop-year-test.is
+        ]) ∙ known.loop-year.invariant.1)
+      (sym (elim known.after-loop-month.branch [
+          | inl way ↦ month_stays (11 - month) leap month day (subst (λ k. day < k) way.month_length-length.ensures.value way.if-rest-length-2.is)
+          | inr way ↦ month_last leap month day way.loop-month-test.is
+        ]) ∙ known.loop-month.invariant.1)
+
+-- ---- 書くところ
+
+pub name_in-returns {𝓁} : needs.name_in-returns-goal {𝓁}
+name_in-returns known =
+    cut_out known.args.names.now known.args.index known.start.result known.start.is
+      known.element-names.is known.element-names-2.is known.element-names-3.is
+
+days_short : {seconds days : ℕ} → seconds < 253402300800 → days ≡ seconds / 86400 → days < 2932897
+days_short short is = grind only (short, is)
+
+ranges_of : (days : ℕ) {it : ℕ × ℕ × ℕ} → days < 2932897 → it ≡ day_in days
+    → (it.0 ≤ 9999) × (1970 ≤ it.0) × (it.1 ≤ 11) × (it.2 < 31)
+ranges_of days short is =
+    let fits = day_fits days short in
+    rw is (fits.0, fits.1, fits.2, omega only (fits.3, short_month (is_leap (day_in days).0) (day_in days).1))
+
+pub date-overflow_add-d {𝓁} : needs.date-overflow_add-d-goal {𝓁}
+date-overflow_add-d known =
+    let it = ranges_of known.days.result (days_short known.requires known.days.is) known.day_in-year.ensures.value in omega only it.3
+
+pub date-two-d-requires {𝓁} : needs.date-two-d-requires-goal {𝓁}
+date-two-d-requires known =
+    let it = ranges_of known.days.result (days_short known.requires known.days.is) known.day_in-year.ensures.value in omega only it.3
+
+pub date-name_in-f-requires {𝓁} : needs.date-name_in-f-requires-goal {𝓁}
+date-name_in-f-requires known =
+    let it = ranges_of known.days.result (days_short known.requires known.days.is) known.day_in-year.ensures.value in omega only it.2
+
+pub date-two-i-requires {𝓁} : needs.date-two-i-requires-goal {𝓁}
+date-two-i-requires known =
+    let it = ranges_of known.days.result (days_short known.requires known.days.is) known.day_in-year.ensures.value in grind only it.0
+
+pub date-returns {𝓁} : needs.date-returns-goal {𝓁}
+date-returns known =
+    let day = known.day_in-year.ensures.value in
+    let a = of_three known.name_in-a.result known.name_in-a.range-length known.element-value.is known.element-value-2.is known.element-value-3.is in
+    let d = of_two known.two-d.result known.two-d.range-length known.element-value-4.is known.element-value-5.is in
+    let f = of_three known.name_in-f.result known.name_in-f.range-length known.element-value-6.is known.element-value-7.is known.element-value-8.is in
+    let i = of_two known.two-i.result known.two-i.range-length known.element-value-9.is known.element-value-10.is in
+    let k = of_two known.two-k.result known.two-k.range-length known.element-value-11.is known.element-value-12.is in
+    let m = of_two known.two-m.result known.two-m.range-length known.element-value-13.is known.element-value-14.is in
+    let o = of_two known.two-o.result known.two-o.range-length known.element-value-15.is known.element-value-16.is in
+    let q = of_two known.two-q.result known.two-q.range-length known.element-value-17.is known.element-value-18.is in
+    let on_day = day ∙ ap day_in known.days.is in
+    joined
+      (sym a ∙ known.name_in-a.ensures.value ∙ ap (λ n. day_name ((n + 4) % 7)) known.days.is)
+      (sym d ∙ known.two-d.ensures.value ∙ ap (λ it. two (it.2 + 1)) on_day)
+      (sym f ∙ known.name_in-f.ensures.value ∙ ap (λ it. month_name it.1) on_day)
+      (sym i ∙ known.two-i.ensures.value ∙ ap (λ it. two (it.0 / 100)) on_day)
+      (sym k ∙ known.two-k.ensures.value ∙ ap (λ it. two (it.0 % 100)) on_day)
+      (sym m ∙ known.two-m.ensures.value) (sym o ∙ known.two-o.ensures.value) (sym q ∙ known.two-q.ensures.value)
+
+-- ---- 読むところ
+
+pub pair-returns {𝓁} : needs.pair-returns-goal {𝓁}
+pair-returns known =
+    is_pair known.args.value.now known.args.index known.element-value.is known.element-value-2.is
+      known.saturating_sub.ensures.value known.saturating_sub-2.ensures.value
+
+pub month_of-loop-month-preserved {𝓁} : needs.month_of-loop-month-preserved-goal {𝓁}
+month_of-loop-month-preserved known =
+    let it = known.loop-month.month in
+    let name = known.args.name.now in
+    (omega, month_next it known.month.result name known.loop-month-test.is (omega only known.month.is)
+        (ap (λ k. same k name) (sym known.name_in.ensures.value) ∙ sym known.same.ensures.value ∙ known.if-same.is)
+      ∙ known.loop-month.invariant.1)
+
+pub month_of-returns {𝓁} : needs.month_of-returns-goal {𝓁}
+month_of-returns known =
+    let it = known.loop-month.month in
+    let name = known.args.name.now in
+    sym (elim known.after-loop-month.branch [
+        | inl way ↦ month_here it name way.loop-month-test.is
+            (ap (λ k. same k name) (sym way.name_in.ensures.value) ∙ sym way.same.ensures.value ∙ way.if-same.is)
+        | inr way ↦ month_none it name way.loop-month-test.is
+      ]) ∙ known.loop-month.invariant.1
+
+-- 年から秒までを読んだところまでの事実を、1 つの等式にまとめる
+year_of : {value : List ℕ} {year a b : ℕ} → year ≡ a * 100 + b → a ≡ pair value 12 → b ≡ pair value 14
+    → year ≡ pair value 12 * 100 + pair value 14
+year_of is first second = rw (sym first, sym second) is
+
+day_of : {value : List ℕ} {day it : ℕ} → day ≡ it - 1 → it ≡ pair value 5 → day ≡ pair value 5 - 1
+day_of is read = rw (sym read) is
+
+pub fixed-returns-then-year-gt9999 {𝓁} : needs.fixed-returns-then-year-gt9999-goal {𝓁}
+fixed-returns-then-year-gt9999 known =
+    let year = year_of {value = known.args.value.now} known.year.is known.pair.ensures.value known.pair-2.ensures.value in
+    other_year known.args.value.now year (elim known.after-if-year-lt1970-2.branch [
+        | inl way ↦ inl way.if-year-lt1970.is
+        | inr way ↦ inr way.if-year-gt9999.is
+      ])
+
+pub fixed-returns-then-not-same {𝓁} : needs.fixed-returns-then-not-same-goal {𝓁}
+fixed-returns-then-not-same known =
+    let value = known.args.value.now in
+    let year = year_of {value = value} known.year.is known.pair.ensures.value known.pair-2.ensures.value in
+    let is = claims value known.element-value.is known.element-value-2.is known.element-value-3.is year
+        known.month_of-month.ensures.value
+        (day_of {value = value} known.saturating_sub-day.ensures.value known.pair-3.ensures.value)
+        known.days_of_years.ensures.value known.is_leap.ensures.value known.days_of_months.ensures.value
+        known.pair-4.ensures.value known.pair-5.ensures.value known.pair-6.ensures.value known.days.is known.seconds.is in
+    elim known.after-if-seconds-ge253402300800-2.branch [
+      | inl way ↦ too_late value is way.if-seconds-ge253402300800.is
+      | inr way ↦
+          ap (λ b. cond b (some known.seconds.result) none) (sym way.if-not-same.is)
+          ∙ reads value known.ranges.value-length year known.if-year-lt1970.is known.if-year-gt9999.is is
+              way.if-seconds-ge253402300800.is way.date.ensures.value way.same.ensures.value
+    ]
+
+pub fixed-returns {𝓁} : needs.fixed-returns-goal {𝓁}
+fixed-returns known =
+    let value = known.args.value.now in
+    let year = year_of {value = value} known.year.is known.pair.ensures.value known.pair-2.ensures.value in
+    let is = claims value known.element-value.is known.element-value-2.is known.element-value-3.is year
+        known.month_of-month.ensures.value
+        (day_of {value = value} known.saturating_sub-day.ensures.value known.pair-3.ensures.value)
+        known.days_of_years.ensures.value known.is_leap.ensures.value known.days_of_months.ensures.value
+        known.pair-4.ensures.value known.pair-5.ensures.value known.pair-6.ensures.value known.days.is known.seconds.is in
+    ap (λ b. cond b (some known.seconds.result) none) (sym known.if-not-same.is)
+    ∙ reads value known.ranges.value-length year known.if-year-lt1970.is known.if-year-gt9999.is is
+        known.if-seconds-ge253402300800.is known.date.ensures.value known.same.ensures.value
+
+pub from_850-returns {𝓁} : needs.from_850-returns-goal {𝓁}
+from_850-returns known =
+    let year = known.full_year.ensures.value ∙ ap (full_year known.args.this_year) known.pair.ensures.value in
+    let century = known.two-a.ensures.value ∙ ap (λ k. two (k / 100 % 100)) year in
+    rw (sym (at_is known.two-a.result 0 known.element-value.is), sym (at_is known.two-a.result 1 known.element-value-2.is), century,
+      sym (at_is known.args.value.now 0 known.element-value-3.is),
+      sym (at_is known.args.value.now 1 known.element-value-4.is),
+      sym (at_is known.args.value.now 2 known.element-value-5.is),
+      sym (at_is known.args.rest.now 0 known.element-rest.is),
+      sym (at_is known.args.rest.now 1 known.element-rest-2.is),
+      sym (at_is known.args.rest.now 3 known.element-rest-3.is),
+      sym (at_is known.args.rest.now 4 known.element-rest-4.is),
+      sym (at_is known.args.rest.now 5 known.element-rest-5.is),
+      sym (at_is known.args.rest.now 7 known.element-rest-6.is),
+      sym (at_is known.args.rest.now 8 known.element-rest-7.is),
+      sym (at_is known.args.rest.now 10 known.element-rest-8.is),
+      sym (at_is known.args.rest.now 11 known.element-rest-9.is),
+      sym (at_is known.args.rest.now 12 known.element-rest-10.is),
+      sym (at_is known.args.rest.now 13 known.element-rest-11.is),
+      sym (at_is known.args.rest.now 14 known.element-rest-12.is),
+      sym (at_is known.args.rest.now 15 known.element-rest-13.is),
+      sym (at_is known.args.rest.now 16 known.element-rest-14.is),
+      sym (at_is known.args.rest.now 17 known.element-rest-15.is)) refl
+
+pub read_date-returns-then-value-eq44 {𝓁} : needs.read_date-returns-then-value-eq44-goal {𝓁}
+read_date-returns-then-value-eq44 known =
+    let value = known.args.value.now in
+    known.fixed.ensures.value ∙ ap fixed known.copy_from_slice.ensures.value
+    ∙ as_new known.args.now value (sym known.len.ensures.value ∙ known.if-len-eq29.is)
+        (at_is value 3 known.element-value.is ∙ known.if-value-eq44.is)
+
+pub read_date-returns-then-value-eq32 {𝓁} : needs.read_date-returns-then-value-eq32-goal {𝓁}
+read_date-returns-then-value-eq32 known =
+    let value = known.args.value.now in
+    known.fixed-then-value-eq32.ensures.value
+    ∙ ap fixed (known.from_asctime.ensures.value ∙ ap from_asctime known.copy_from_slice-then-value-eq32.ensures.value)
+    ∙ as_asctime known.args.now value (sym known.len-2.ensures.value ∙ known.if-len-eq24.is)
+        (at_is value 3 known.element-value.is ∙ known.if-value-eq32.is)
+        (at_is value 7 known.element-value-2.is ∙ known.if-value-eq32-then-value-eq32.is)
+        (at_is value 10 known.element-value-3.is ∙ known.if-value-eq32-then-value-eq32-2.is)
+        (at_is value 19 known.element-value-4.is ∙ known.if-value-eq32-then-value-eq32-3.is)
+
+-- 長さか、空白のどれかが違えば、asctime ではない
+no_size : (value : List ℕ) → ¬ (length value ≡ 24) → is_asctime value ≡ false
+no_size value size = grind only size
+
+no_space : (value : List ℕ) {a b c d : ℕ} → at value 3 ≡ a → at value 7 ≡ b → at value 10 ≡ c → at value 19 ≡ d
+    → ¬ ((a ≡ 32) × (b ≡ 32) × (c ≡ 32) × (d ≡ 32)) → is_asctime value ≡ false
+no_space value first second third last other = grind only (first, second, third, last, other)
+
+pub read_date-returns-then-len-lt30 {𝓁} : needs.read_date-returns-then-len-lt30-goal {𝓁}
+read_date-returns-then-len-lt30 known =
+    let value = known.args.value.now in
+    too_short known.args.now value
+      (elim known.not-then-len-eq29.branch [
+        | inl way ↦ not_new value (λ size. way.if-len-eq29.is (known.len.ensures.value ∙ size))
+        | inr way ↦ not_comma value (λ comma. way.if-value-eq44.is (sym (at_is value 3 way.element-value.is) ∙ comma))
+      ])
+      (elim known.not-then-len-eq24.branch [
+        | inl way ↦ no_size value (λ size. way.if-len-eq24.is (known.len-2.ensures.value ∙ size))
+        | inr (inl way) ↦
+            no_space value (at_is value 3 way.element-value.is) refl refl refl (λ all. way.if-value-eq32.is all.0)
+        | inr (inr (inl way)) ↦
+            no_space value refl (at_is value 7 way.element-value-2.is) refl refl
+              (λ all. way.if-value-eq32-then-value-eq32.is all.1)
+        | inr (inr (inr (inl way))) ↦
+            no_space value refl refl (at_is value 10 way.element-value-3.is) refl
+              (λ all. way.if-value-eq32-then-value-eq32-2.is all.2)
+        | inr (inr (inr (inr way))) ↦
+            no_space value refl refl refl (at_is value 19 way.element-value-4.is)
+              (λ all. way.if-value-eq32-then-value-eq32-3.is all.3)
+      ])
+      (subst (λ k. k < 30) known.len-3.ensures.value known.if-len-lt30.is)
+
+-- 分けた前後の、どちらも仕様の言うとおりである
+halves : {value front rest : List ℕ} {size : ℕ} {b : Bool} → size ≡ length value → front ≡ take (size - 22) value
+    → rest ≡ drop (size - 22) value → b ≡ is_850 front rest
+    → b ≡ is_850 (take (length value - 22) value) (drop (length value - 22) value)
+halves size front rest is = rw (sym size, sym front, sym rest) is
+
+pub read_date-returns-then-not-is_850 {𝓁} : needs.read_date-returns-then-not-is_850-goal {𝓁}
+read_date-returns-then-not-is_850 known =
+    let value = known.args.value.now in
+    as_850 known.args.now value (subst (λ k. 30 ≤ k) known.len-3.ensures.value known.if-len-lt30.is)
+      (sym known.if-not-is_850.is ∙ halves known.len-4.ensures.value known.split_at-front.ensures.front
+        known.split_at-front.ensures.rest known.is_850.ensures.value)
+
+pub read_date-from_850-requires {𝓁} : needs.read_date-from_850-requires-goal {𝓁}
+read_date-from_850-requires known =
+    let value = known.args.value.now in
+    let long = subst (λ k. 30 ≤ k) known.len-3.ensures.value known.if-len-lt30.is in
+    let year = (ranges_of (known.args.now / 86400) (days_short known.requires refl) known.day_in.ensures.value).0 in
+    (omega only year, omega only long,
+      ap length known.split_at-front.ensures.rest ∙ ap (λ k. length (drop (k - 22) value)) known.len-4.ensures.value ∙ last_22 value long)
+
+pub read_date-returns {𝓁} : needs.read_date-returns-goal {𝓁}
+read_date-returns known =
+    let value = known.args.value.now in
+    let rest = known.split_at-front.ensures.rest ∙ ap (λ k. drop (k - 22) value) known.len-4.ensures.value in
+    known.fixed-2.ensures.value
+    ∙ ap fixed (known.from_850.ensures.value ∙ ap (λ k. from_850 k.0 value known.split_at-front.result.1.now) known.day_in.ensures.value
+        ∙ ap (from_850 (day_in (known.args.now / 86400)).0 value) rest)
+    ∙ as_850 known.args.now value (subst (λ k. 30 ≤ k) known.len-3.ensures.value known.if-len-lt30.is)
+        (sym known.if-not-is_850.is ∙ halves known.len-4.ensures.value known.split_at-front.ensures.front
+          known.split_at-front.ensures.rest known.is_850.ensures.value)
+
+-- ---- 応答に入れるところ
+
+pub date_line-returns {𝓁} : needs.date_line-returns-goal {𝓁}
+date_line-returns known =
+    let inner = known.split_at_mut-2 in
+    let line = known.split_at_mut in
+    line.ensures.writes_back
+    ∙ rw (known.end-value-2.0, known.end-value-2.1.0, line.ensures.front, inner.ensures.writes_back, known.end-value.0,
+        known.end-value.1.0, inner.ensures.rest, line.ensures.rest, known.copy_from_slice.ensures.value, known.date.ensures.value) refl
+
+pub first_size-loop-count-preserved {𝓁} : needs.first_size-loop-count-preserved-goal {𝓁}
+first_size-loop-count-preserved known =
+    (omega, line_on known.args.response.now known.loop-count.count known.count.result known.element-response.is known.count.is
+      known.if-response-eq10.is known.loop-count.invariant.1)
+
+pub first_size-returns {𝓁} : needs.first_size-returns-goal {𝓁}
+first_size-returns known =
+    let response = known.args.response.now in
+    let so_far = known.loop-count.invariant.1 in
+    elim known.after-loop-count.branch [
+      | inl way ↦
+          way.count-is ∙ line_ends response known.loop-count.count way.count.result way.element-response.is way.count.is
+            way.if-response-eq10.is so_far
+      | inr way ↦
+          way.count-is ∙ all_line response known.loop-count.count
+            (subst (λ k. k ≤ known.loop-count.count) known.len.ensures.value way.loop-count-test.is) so_far
+    ]
+
+pub stamp-copy_from_slice-allowed {𝓁} : needs.stamp-copy_from_slice-allowed-goal {𝓁}
+stamp-copy_from_slice-allowed known differs =
+    absurd (differs (ap length known.split_at_mut-2.ensures.front
+      ∙ length_take known.split_at_mut.result.1.old 37
+          (omega only (ap length known.split_at_mut.ensures.rest, length_drop known.first_size-count.result known.borrow-copy_within.new,
+            known.borrow-copy_within.length, known.first_size-count.ensures.within, ap length known.split_at-3.ensures.front,
+            ap length known.split_at-2.ensures.rest, length_drop 37 known.args.place.old, known.requires.room,
+            length_take known.split_at-2.result.1.now known.args.size (omega only (ap length known.split_at-2.ensures.rest,
+              length_drop 37 known.args.place.old, known.requires.room))))
+      ∙ sym known.date_line.range-length))
+
+pub stamp-returns {𝓁} : needs.stamp-returns-goal {𝓁}
+stamp-returns known =
+    let place = known.args.place.old in
+    let size = known.args.size in
+    let count = known.first_size-count.result in
+    let seconds = known.in-Some.field-0 in
+    let response = take size (drop 37 place) in
+    let read : known.split_at-3.result.0.now ≡ response =
+      known.split_at-3.ensures.front ∙ ap (take size) known.split_at-2.ensures.rest in
+    let counts : count ≡ first_size response = known.first_size-count.ensures.value ∙ ap first_size read in
+    let fits : count ≤ size =
+      omega only (known.first_size-count.ensures.within, ap length read,
+        length_take (drop 37 place) size (omega only (length_drop 37 place, known.requires.room))) in
+    let (first, last, begins, ends, _, _, (_, copied)) = known.copy_within.ensures.value in
+    let moved = moved_to place count (first_index first) (end_index (length place) last)
+        (grind only begins) (grind only ends) copied in
+    let outer = known.split_at_mut in
+    let inner = known.split_at_mut-2 in
+    let written =
+      outer.ensures.writes_back
+      ∙ rw (known.end-value-2.0, known.end-value-2.1.0, outer.ensures.front, inner.ensures.writes_back, known.end-value.0,
+          known.end-value.1.0, inner.ensures.rest, outer.ensures.rest, known.copy_from_slice.ensures.value,
+          known.date_line.ensures.value, moved) refl in
+    known.split_at-4.ensures.front
+    ∙ ap (take (37 + size)) written
+    ∙ put_in place (date_line seconds) size count (sym (ap length known.date_line.ensures.value) ∙ known.date_line.range-length)
+        known.requires.room fits
+    ∙ ap (λ k. take k response ++ (date_line seconds ++ drop k response)) counts
+    ∙ ap (λ k. stamped k response) (sym known.in-Some.is)

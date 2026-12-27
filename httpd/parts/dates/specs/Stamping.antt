@@ -1,0 +1,23 @@
+-- 応答に `Date` の行を入れる（RFC 9110 6.6.1 節）。
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.dates.specs.Spelling use date, text
+from native.Bool use eqb
+from native.List use drop, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub date_line : (seconds : ℕ) → List ℕ
+date_line seconds = text "Date: " ++ (date seconds ++ [ 13, 10 ])
+
+-- 1 行目の長さ。行末の LF も含む
+abbrev pub first_size : List ℕ → ℕ
+first_size [] = 0
+first_size (byte ∷ rest) = suc (cond (eqb byte 10) 0 (first_size rest))
+
+-- **1 行目のすぐ後ろに `Date` の行を入れたもの。** 時計が読めなければ、入れない
+abbrev pub stamped : (today : Option ℕ) (response : List ℕ) → List ℕ
+stamped none response = response
+stamped (some seconds) response =
+    take (first_size response) response ++ (date_line seconds ++ drop (first_size response) response)

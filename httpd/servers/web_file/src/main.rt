@@ -7,6 +7,7 @@
 #![targets("x86_64-linux")]
 
 use answers::{file_too_large, is_ready, persists, respond, late_answer, wanted};
+use dates::{LINE, stamp};
 use files::{LARGEST, PAGE, TAG, append, build_not_the_same, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
 use request::{asks_range, lacks_tag, names_tag};
 use std::cell::Cell;
@@ -18,7 +19,7 @@ use std::net::logged::{Connection, accept};
 use std::os::linux;
 use std::os::unix::fs::MetadataExt;
 use std::task::{Context, Poll, Waker};
-use std::time::Instant;
+use std::time::{Instant, UNIX_EPOCH};
 
 /// 同時に開いておく接続の数
 const SLOTS: usize = 32;
@@ -48,6 +49,10 @@ const ACCEPT_FLAGS: u32 = 0x80800;
 const OPEN_FLAGS: u32 = 0xa0900;
 /// 待ち受ける socket の登録。EPOLLIN + EPOLLET で、目印は 32（どの slot の番号でもない）
 const ARRIVALS: [u8; EVENT] = [1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0];
+/// 応答を組み立てる場所の大きさ。先頭は、`Date` の行を入れるために空けておく
+const WHOLE: usize = LINE + PAGE;
+/// 日付に書けるのは、この手前まで。10000 年の初め
+const END_OF_TIME: u64 = 253402300800;
 /// AF_INET、ポート 18085、127.0.0.1
 const ADDRESS: [u8; 16] = [2, 0, 70, 165, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -141,6 +146,21 @@ fn is_late(connection: &mut Connection, started: Instant, limit: u128) -> Option
         Ok(now) => Some(now.duration_since(started).as_nanos() >= limit),
         Err(_) => None,
     }
+}
+
+/// いまの時刻（1970 年の初めからの秒数）。時計が読めないか、日付に書けない時刻なら `None`。
+fn read_today(connection: &mut Connection) -> Option<u64>
+    requires claim { specs.IsClaim File-ghosts.allows }
+    ensures { specs.Tells connection.old.file connection.new.file result }
+{
+    let Ok(now) = connection.system_now() else {
+        return None;
+    };
+    let Ok(passed) = now.duration_since(UNIX_EPOCH) else {
+        return None;
+    };
+    let seconds = passed.as_secs();
+    if seconds < END_OF_TIME { Some(seconds) } else { None }
 }
 
 /// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさと、時間切れになったかを返す。
@@ -251,27 +271,29 @@ fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8]) -> F
     Found::Read(contents, count)
 }
 
-/// file を探した結果から、応答を決める。`page` は応答を組み立てる場所。
-fn answer_file<'a>(
+/// file を探した結果から、応答を決める。`page` の先頭に組み立て、その長さを返す。
+fn answer_file(
     stays: bool,
-    page: &'a mut [u8],
+    page: &mut [u8],
     request: &[u8],
     name: &[u8],
     tag: &[u8],
     found: Found,
     with_body: bool,
-) -> &'a [u8]
+) -> usize
     requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) × specs.HasRoom found }
-    ensures { result.now ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now) }
+    ensures room { length page.new ≡ 66048 }
+    ensures fits { result ≤ 66048 }
+    ensures value { take result page.new ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now) }
 {
-    let size = match found {
-        Found::Missing => return respond(stays, request),
-        Found::TooLarge => return file_too_large(stays, with_body),
+    match found {
+        Found::Missing => append(page, 0, respond(stays, request)),
+        Found::TooLarge => append(page, 0, file_too_large(stays, with_body)),
         Found::Unread => build_unmodified(page, tag, stays),
         Found::Stale => build_not_the_same(page, tag, stays),
         Found::Read(contents, count) => {
             if count >= LARGEST {
-                return file_too_large(stays, with_body);
+                return append(page, 0, file_too_large(stays, with_body));
             }
             let contents = contents.split_at(count).0;
             // 空の file には、返せる範囲がない。HEAD では、範囲を見ないことになっている
@@ -284,8 +306,7 @@ fn answer_file<'a>(
                 },
             }
         }
-    };
-    page.split_at(size).0
+    }
 }
 
 /// 応答を最後まで送る。途中で進めなくなるか、時間切れになったらやめる。
@@ -361,7 +382,7 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
     requires few { length sessions ≤ 100 }
 {
     let mut input = [0; ROOM];
-    let mut page = Box::new([0; PAGE]);
+    let mut whole = Box::new([0; WHOLE]);
     let mut served: usize = 0;
     for session in sessions {
         let Some((size, late)) = receive(&mut connection, &mut input, served > 0, crowded).await else {
@@ -370,19 +391,22 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
         let request = input.split_at(size).0;
         served += 1;
         let stays = !late && served < REQUESTS && !crowded.get() && persists(request);
+        let today = read_today(&mut connection);
         let mut place = [0; 101];
-        let response = if late {
-            late_answer(request)
+        let page = whole.split_at_mut(LINE).1;
+        let size = if late {
+            append(page, 0, late_answer(request))
         } else {
             match wanted(request, &mut place) {
                 Some((name, with_body)) => {
                     let mut tag = [0; TAG];
                     let found = fetch(session, request, name, &mut tag);
-                    answer_file(stays, &mut *page, request, name, &tag, found, with_body)
+                    answer_file(stays, page, request, name, &tag, found, with_body)
                 }
-                None => respond(stays, request),
+                None => append(page, 0, respond(stays, request)),
             }
         };
+        let response = stamp(&mut *whole, size, today);
         if !send(&mut connection, response, stays).await {
             return;
         }

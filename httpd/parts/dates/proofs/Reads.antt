@@ -1,0 +1,85 @@
+-- 日付の読み取りの補題。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.dates.crate.proofs.Pieces use cut_three
+from Rattle.dates.specs.Calendar use days_of_months, days_of_years, end_of_time, is_leap, month_length, to_seconds, year_length
+from Rattle.dates.specs.Reading use at, claimed, fixed, month_after, month_of, pair, same
+from Rattle.dates.specs.Spelling use date, month_name
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub at_is : (xs : List ℕ) (index : ℕ) {it : ℕ} → get_elem? xs index ≡ some it → at xs index ≡ it
+at_is [] _ found = absurd (cc only found)
+at_is (x ∷ _) zero found = cc only found
+at_is (_ ∷ rest) (suc index) found = at_is rest index found
+
+pub is_pair : (xs : List ℕ) (index : ℕ) {a b c d : ℕ} → get_elem? xs index ≡ some a → get_elem? xs (index + 1) ≡ some b
+    → c ≡ a - 48 → d ≡ b - 48 → c * 10 + d ≡ pair xs index
+is_pair xs index first second one two = rw (at_is xs index first, at_is xs (index + 1) second, one, two) refl
+
+-- ---- 月を探す
+
+abbrev from_month : (month fuel : ℕ) (name : List ℕ) (b : Bool) → ℕ
+from_month month fuel name b = cond b month (month_after fuel (suc month) name)
+
+pub month_next : (month next : ℕ) (name : List ℕ) → month < 12 → next ≡ suc month → same (month_name month) name ≡ false
+    → month_after (12 - next) next name ≡ month_after (12 - month) month name
+month_next month next name room on other =
+    rw on (sym (ap (λ k. month_after k month name) {y = suc (12 - suc month)} (omega only room)
+      ∙ ap (from_month month (12 - suc month) name) other))
+
+pub month_here : (month : ℕ) (name : List ℕ) → month < 12 → same (month_name month) name ≡ true
+    → month_after (12 - month) month name ≡ month
+month_here month name room is =
+    ap (λ k. month_after k month name) {y = suc (12 - suc month)} (omega only room) ∙ ap (from_month month (12 - suc month) name) is
+
+pub month_none : (month : ℕ) (name : List ℕ) → 12 ≤ month → month_after (12 - month) month name ≡ month
+month_none month name last = ap (λ k. month_after k month name) {y = 0} (omega only last)
+
+-- ---- 書き直して比べる
+
+abbrev year_in : List ℕ → ℕ
+year_in value = pair value 12 * 100 + pair value 14
+
+abbrev is_readable : List ℕ → Bool
+is_readable value =
+    eqb (length value) 29 && (leb 1970 (year_in value) && (leb (year_in value) 9999 && ltb (claimed value) end_of_time))
+
+decided : (value : List ℕ) {readable is : Bool} → is_readable value ≡ readable → same (date (claimed value)) value ≡ is
+    → fixed value ≡ cond readable (cond is (some (claimed value)) none) none
+decided value {readable} {is} first second =
+    ap (λ b. cond b (cond (same (date (claimed value)) value) (some (claimed value)) none) none) first
+    ∙ ap (λ b. cond readable (cond b (some (claimed value)) none) none) second
+
+pub other_year : (value : List ℕ) {year : ℕ} → year ≡ year_in value → (year < 1970) ⊎ (9999 < year) → none ≡ fixed value
+other_year value is outside = sym (decided value {readable = false} (grind only (is, outside)) refl)
+
+pub too_late : (value : List ℕ) {seconds : ℕ} → seconds ≡ claimed value → end_of_time ≤ seconds → none ≡ fixed value
+too_late value is late = sym (decided value {readable = false} (grind only (is, late)) refl)
+
+readable : (value : List ℕ) {year seconds : ℕ} → length value ≡ 29 → year ≡ year_in value → 1970 ≤ year → year ≤ 9999
+    → seconds ≡ claimed value → seconds < end_of_time → is_readable value ≡ true
+readable value size is first last seconds soon = grind only (size, is, first, last, seconds, soon)
+
+pub reads : (value : List ℕ) {year seconds : ℕ} {spelled : List ℕ} {result : Bool} → length value ≡ 29 → year ≡ year_in value
+    → 1970 ≤ year → year ≤ 9999 → seconds ≡ claimed value → seconds < end_of_time
+    → spelled ≡ date seconds → result ≡ same spelled value → cond result (some seconds) none ≡ fixed value
+reads value {year} {seconds} {spelled} {result} size is first last claims soon spells compares =
+    ap (λ k. cond result (some k) none) claims
+    ∙ sym (decided value (readable value size is first last claims soon)
+        (ap (λ k. same (date k) value) (sym claims) ∙ ap (λ k. same k value) (sym spells) ∙ sym compares))
+
+pub claims : (value : List ℕ) {a b c year month day years months hour minute second days seconds : ℕ} {leap : Bool}
+    → get_elem? value 8 ≡ some a → get_elem? value 9 ≡ some b → get_elem? value 10 ≡ some c
+    → year ≡ year_in value → month ≡ month_of [ a, b, c ] → day ≡ pair value 5 - 1
+    → years ≡ days_of_years (year - 1970) → leap ≡ is_leap year → months ≡ days_of_months leap month
+    → hour ≡ pair value 17 → minute ≡ pair value 20 → second ≡ pair value 23
+    → days ≡ years + months + day → seconds ≡ days * 86400 + hour * 3600 + minute * 60 + second → seconds ≡ claimed value
+claims value at8 at9 at10 year month day years leap months hour minute second days seconds =
+    let found = month ∙ ap month_of (cut_three value 8 at8 at9 at10) in
+    rw (seconds, days, years, months, leap, found, year, day, hour, minute, second) refl

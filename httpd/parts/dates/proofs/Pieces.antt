@@ -1,0 +1,45 @@
+-- 短い list を、要素に分ける補題と、それをつないだものが日付になること。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.dates.specs.Spelling use text, third, zone
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+injected : {a b : ℕ} → some a ≡ some b → a ≡ b
+injected same = cc only same
+
+pub of_two : (xs : List ℕ) {a b : ℕ} → length xs ≡ 2 → get_elem? xs 0 ≡ some a → get_elem? xs 1 ≡ some b → xs ≡ [ a, b ]
+of_two [] size _ _ = absurd (omega only size)
+of_two (_ ∷ []) size _ _ = absurd (omega only size)
+of_two (x ∷ y ∷ []) _ first second = rw (injected first, injected second) refl
+of_two (_ ∷ _ ∷ _ ∷ rest) size _ _ = absurd (omega only size)
+
+pub of_three : (xs : List ℕ) {a b c : ℕ} → length xs ≡ 3 → get_elem? xs 0 ≡ some a → get_elem? xs 1 ≡ some b
+    → get_elem? xs 2 ≡ some c → xs ≡ [ a, b, c ]
+of_three [] size _ _ _ = absurd (omega only size)
+of_three (_ ∷ []) size _ _ _ = absurd (omega only size)
+of_three (_ ∷ _ ∷ []) size _ _ _ = absurd (omega only size)
+of_three (x ∷ y ∷ z ∷ []) _ first second last = rw (injected first, injected second, injected last) refl
+of_three (_ ∷ _ ∷ _ ∷ _ ∷ rest) size _ _ _ = absurd (omega only size)
+
+pub cut_three : (xs : List ℕ) (start : ℕ) {a b c : ℕ} → get_elem? xs start ≡ some a
+    → get_elem? xs (start + 1) ≡ some b → get_elem? xs (start + 2) ≡ some c → [ a, b, c ] ≡ take 3 (drop start xs)
+cut_three xs start {a} {b} {c} first second last =
+    sym (ap (take 3) (drop_next xs start first ∙ ap (λ k. a ∷ k)
+          (drop_next xs (start + 1) second ∙ ap (λ k. b ∷ k)
+            (ap (λ k. drop k xs) omega ∙ drop_next xs (start + 2) last))))
+
+pub cut_out : (names : List ℕ) (index start : ℕ) {a b c : ℕ} → start ≡ index * 3 → get_elem? names start ≡ some a
+    → get_elem? names (start + 1) ≡ some b → get_elem? names (start + 2) ≡ some c → [ a, b, c ] ≡ third names index
+cut_out names index start is first second last = cut_three names start first second last ∙ ap (λ k. take 3 (drop k names)) is
+
+pub joined : {a b c d e f g h i j k l m n o p q r : ℕ} {on date month century year hour minute second : List ℕ}
+    → [ a, b, c ] ≡ on → [ d, e ] ≡ date → [ f, g, h ] ≡ month → [ i, j ] ≡ century → [ k, l ] ≡ year
+    → [ m, n ] ≡ hour → [ o, p ] ≡ minute → [ q, r ] ≡ second
+    → [ a, b, c, 44, 32, d, e, 32, f, g, h, 32, i, j, k, l, 32, m, n, 58, o, p, 58, q, r, 32, 71, 77, 84 ]
+      ≡ on ++ text ", " ++ date ++ text " " ++ month ++ text " " ++ century ++ year ++ text " "
+        ++ hour ++ text ":" ++ minute ++ text ":" ++ second ++ zone
+joined a b c d e f g h = rw (sym a, sym b, sym c, sym d, sym e, sym f, sym g, sym h) refl

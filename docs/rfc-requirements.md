@@ -33,8 +33,7 @@
 
 | 要件 | いまの動き | 考え方 |
 |---|---|---|
-| 強い validator の条件を満たさない印には `W/` を付ける（9110 8.8.3 節） | `W/` のない印を付ける | 印は大きさと更新時刻なので、時計の刻みの中で同じ大きさのまま 2 度書き換えると、違う中身に同じ印が付く。厳密には弱い印になる。`W/` にすると `If-Range` と `If-Match` には使えなくなる |
-| 時計のある origin server は、2xx・3xx・4xx に `Date` を付ける。時計がなければ付けてはいけない（9110 6.6.1 節） | 付けない | 使っている時計（CLOCK_MONOTONIC）は日時を表さないので「時計がない」と読める。host には日時の時計があるので、付けるほうが自然 |
+| 強い validator の条件を満たさない印には `W/` を付ける（9110 8.8.3 節） | `W/` のない印を付ける | nginx と同じ割り切り。印は大きさとナノ秒の更新時刻。Linux 6.13 以降の ext4・tmpfs などでは、fstat で見られたあとの書き換えには必ず新しい時刻が付く（[multigrain timestamps](https://docs.kernel.org/filesystems/multigrain-ts.html)）ので、ふつうに書き換えて同じ印になることはない。時刻を元に戻した場合と、時刻の粗い filesystem では、違う中身に同じ印が付きうる |
 | `If-Unmodified-Since` を評価する。更新日時が使えなければ無視する（9110 13.1.4 節） | 無視する | `Last-Modified` を送っていないので「使えない」と読める |
 
 ## 満たしている MUST
@@ -68,6 +67,9 @@
 | HEAD には本文を付けない（9110 9.3.2 節） | `A` `head_of_health`・`head_of_nowhere`、`W` `no_body_for_head` | 例 |
 | HEAD の `Content-Length` は GET と同じ（9110 8.6 節） | `A` `head_like_get`、`F` `tagged_head_then_contents` | 全 |
 | 405 には `Allow`（9110 15.5.6 節） | `A` `whole_pages` | 例 |
+| 2xx・3xx・4xx に `Date` を付ける。時計が読めなければ付けない（9110 6.6.1 節） | `W` `answers_are_dated`・`says_after_hearing`・`today_means` | 全 |
+| `Date` は、応答を作るときの時刻に近い（9110 6.6.1 節） | `W` `says_after_hearing`（受信を終えた直後に、この接続で読んだ時計の値） | 全 |
+| 日付は IMF-fixdate で書く（9110 5.6.7 節） | `httpd/parts/dates/proofs/Meaning.antt` の `in_the_rfc`・`each_month`・`leap_years`・`the_ends` | 例 |
 | 304 には、200 と同じ `ETag` と `Cache-Control`（9110 15.4.5 節） | `F` `whole_304`・`whole_200` | 例 |
 | 206 には `Content-Range` と、200 と同じヘッダー（9110 15.3.7 節） | `F` `whole_206`・`whole_200`・`range_is_inclusive` | 例 |
 | **条件と範囲** | | |

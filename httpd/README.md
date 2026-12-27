@@ -4,7 +4,7 @@
 
 ### 実行ファイル（`servers/`）
 
-作った順に並べてある。**いま読むなら `epoll/`。**
+作った順に並べてある。**本体は `web_file/`。** 新しい機能はここだけに足し、ほかの版にしかない機能（正常な終了・アクセスログ）も、ここへ移していく。
 
 | フォルダー | 待ち受け | 接続の扱い |
 |---|---|---|
@@ -21,6 +21,7 @@
 | `request/` | リクエストの読み取り |
 | `files/` | file を 1 つ読んで応答を作る |
 | `answers/` | 読み取った結果から、どの応答を返すかを決める。system call は使わない |
+| `dates/` | HTTP の日付の書き方と読み方、応答に `Date` の行を入れるところ。`web_file/` が使う |
 | `clock/` | 時計の読み方と、時間切れの決め方 |
 | `talk/` | **接続 1 本の会話の約束**（実行するコードはない）。`listener/` も `epoll/` も、これを満たす |
 | `journal/` | アクセスログの 1 行を組み立てる |
@@ -34,6 +35,7 @@ servers/listener ───────────────────┐
 servers/epoll ─→ connection ────────┘    └───→ clock
                      └────→ journal ─→ request
 servers/web_file ─→ answers ─→ files ─→ request
+                └─→ dates
 ```
 
 `../runtime/` からは、`servers/web` が `answers`・`files`・`request` を、`parts/server` が `clock` を使う。
@@ -49,7 +51,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
   `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
-  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`）。どれも 1 分以内に終わり、並べて実行できる
+  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`）。どれも 1 分以内に終わり、並べて実行できる
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`epoll` はアクセスログを書く（捨て先は `/dev/null`）。
 
@@ -119,7 +121,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `HTTP/1.0`、`https://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
 `broken/request_*` は、読み取りをわざと壊した 46 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
-`parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
+`parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`parts/dates/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
 ## `examples/`: 文法そのものの書き間違いを探す
@@ -209,6 +211,18 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 - 100 byte を超える名前は、復号した後の長さで数えて断る。
 
 保証しないこと: `+` を空白とみなすこと（path では、ただの `+`）。query の復号（今のページはどれも使わない）。
+
+## `parts/dates/`: HTTP の日付（ライブラリ）
+
+1970 年の初めからの秒数と、`Sun, 06 Nov 1994 08:49:37 GMT` のような日付を行き来する。`servers/web_file/` が使う。扱うのは 1970 年から 9999 年まで。
+
+- `date` は、いまの書き方（IMF-fixdate）で書く。約束は `specs/Calendar.antt`（暦）と `Spelling.antt`（文字）。
+- `read_date` は、古い 2 つの書き方（RFC 850・asctime）も読む（`specs/Reading.antt`）。**書き直して元と同じになるものだけを受け付ける**ので、ない日付や曜日の違う日付は読まない。
+  2 桁の年は、50 年より先になるなら 1 つ前の世紀とみなす。`If-Modified-Since` などのために用意したもので、まだどの server も使っていない。
+- `stamp` は、応答の 1 行目のすぐ後ろに `Date` の行を入れる（`specs/Stamping.antt`）。前に 37 bytes 空けて組み立てておき、動かすのは 1 行目だけ。
+- **書いたものを読むと、必ず元の時刻に戻る**（`proofs/Again.antt` の `again`）。曜日・毎月の末日・うるう年・年の境目は、`proofs/Meaning.antt` の具体例で確かめる。
+
+保証しないこと: うるう秒（`23:59:60`）は読まない。
 
 ## `servers/listener/`: 自分で待ち受ける版
 
@@ -448,6 +462,8 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - **file の 200 には印（`ETag`）を付け、client が同じ印を持っていれば、中身を読まずに 304 を返す。** 304 を返すのは、リクエストの `If-None-Match` に
   いまの印があるときだけで、200 を返すのはないときだけ（`IsRight`）。印は、中身と同じ descriptor への fstat の答えで決まり（`tag_for`）、必ず中身より先に調べる（`Loading`）。
   後から調べると、読んだあとに変わった file の印を、古い中身に付けてしまう。
+- **どの応答にも、`Date` を付ける**（`Says`）。値は、リクエストを受け終えたすぐあとに、この接続で日時の時計を読んだ答え（`Dated`）で、前の応答で読んだ値は使い回せない。
+  時計が読めないか、日付に書けない時刻なら付けない。この読み取りには、fork した std の `Connection::system_now()` を使う。
 - 印を付けるのは、普通の file で、上限より小さいものだけ（`CanSend`）。directory と FIFO は 404、大きすぎる file は 500 で、どれも読まずに決め、条件が付いていても 304 にしない。
 - **`Range` で頼まれたら、読んだ中身のその範囲だけを 206 で返す**（`sent`）。範囲が file の外なら 416。`If-Range` があれば、いまの印と完全に同じときだけ応じる。
   違うのに続きだけを送ると、client の手元で古い前半と新しい後半がつながってしまう。HEAD と空の file では範囲を見ない。
@@ -460,10 +476,12 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - 何も送らない接続が 32 本あれば、ほかはそれが時間切れになるまで待たされる。
 - 知らせのあった会話を必ず進めること、並んでいる接続を忘れないことは、約束に入っていない（`try_web_file.sh` で動かして確かめる）。
 - symlink をたどらないのは、最後の名前だけ。`public` という directory 自体が symlink なら、その先をたどる（`openat2` の `RESOLVE_BENEATH` を使っていない）。
-- **印が同じなら中身も同じこと。** 大きさも更新時刻も変えずに中身を変えれば、304 で古いものが見え続ける。更新時刻は後から戻せるし、
-  kernel が刻む時刻の細かさより短い間に 2 回書き換えると、同じになることがある。RFC の言う strong な印ではそれが起きないはずで、ここは nginx と同じく割り切った。
+- **印が同じなら中身も同じこと。** 印は大きさとナノ秒の更新時刻で決まる。大きさも更新時刻も変えずに中身を変えれば、304 で古いものが見え続ける。
+  Linux 6.13 以降の ext4・tmpfs などでは、fstat で見られたあとの書き換えに必ず新しい時刻が付く（[multigrain timestamps](https://docs.kernel.org/filesystems/multigrain-ts.html)）ので、
+  ふつうに書き換えて同じ印になることはない。起きうるのは、`touch -d` などで時刻を元に戻したときと、時刻の粗い filesystem や古い kernel のとき。nginx（秒と大きさ）と同じく割り切り、再確認はしない。
+- `Date` が正しい時刻であること。host の時計の答えをそのまま書く。
 - **読んでいる途中で書き換えられた file の中身が、印と合っていること。** fstat で印を決めたあと、読む前に上書きされると、古い印に新しい中身が付く。
-  `If-Range` や `If-Match` が合っていても防げず、206 では client の手元で新旧がつながったまま残りうる。もう一度 fstat しても、時刻の細かさより短い間の書き換えは見えない。
+  `If-Range` や `If-Match` が合っていても防げず、206 では client の手元で新旧がつながったまま残りうる。読み終えてからもう一度 fstat すれば見つけられるが、していない。
   **file を更新するときは、別の名前で書いてから `rename` で置き換える。** 開いた file の中身は変わらないので、これは起きない。
 - 範囲を頼まれたとき、必要な所だけを読むこと。file は全部読む（上限は 64 KiB）。
 - 応答に使う file の中身は「この process が開いて読んだもの」で、「この接続のために読んだもの」とまでは結び付けていない。

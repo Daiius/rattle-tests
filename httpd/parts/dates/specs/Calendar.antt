@@ -1,0 +1,85 @@
+-- 暦。1970 年 1 月 1 日 0 時（UTC）からの秒数と、年月日・時分秒の対応。うるう秒は数えない（POSIX と同じ）。
+-- `to_seconds` は「年月日より前にある日数を足す」だけなので、まずこちらを読む。`moment` はその逆で、
+-- 食い違わないことは `proofs/Walking.antt` の `there_and_back` が証明する。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, not, ◌&&◌, ◌||◌
+
+-- 4 で割り切れる年。ただし 100 で割り切れる年は、400 でも割り切れるときだけ
+abbrev pub is_leap : (year : ℕ) → Bool
+is_leap year = eqb (year % 4) 0 && (not (eqb (year % 100) 0) || eqb (year % 400) 0)
+
+abbrev pub year_length : (year : ℕ) → ℕ
+year_length year = cond (is_leap year) 366 365
+
+-- 月は 0 から数える。1 は 2 月、3・5・8・10 は 4・6・9・11 月
+abbrev pub month_length : (leap : Bool) (month : ℕ) → ℕ
+month_length leap month =
+    cond (eqb month 1) (cond leap 29 28)
+      (cond (eqb month 3 || eqb month 5 || eqb month 8 || eqb month 10) 30 31)
+
+-- 日も 0 から数える
+pub record Moment : Type 0 where
+  pub year : ℕ
+  pub month : ℕ
+  pub day : ℕ
+  pub hour : ℕ
+  pub minute : ℕ
+  pub second : ℕ
+
+-- ---- 年月日から秒数へ
+
+-- 1970 年から数えて、`count` 年分の日数
+abbrev pub days_of_years : (count : ℕ) → ℕ
+days_of_years zero = 0
+days_of_years (suc count) = days_of_years count + year_length (1970 + count)
+
+abbrev pub days_of_months : (leap : Bool) (count : ℕ) → ℕ
+days_of_months _ zero = 0
+days_of_months leap (suc count) = days_of_months leap count + month_length leap count
+
+abbrev pub to_seconds : Moment → ℕ
+to_seconds it =
+    (days_of_years (it.year - 1970) + days_of_months (is_leap it.year) it.month + it.day) * 86400
+    + it.hour * 3600 + it.minute * 60 + it.second
+
+-- ---- 秒数から年月日へ
+
+-- 10000 年の初め。年を 4 桁で書けるのは、この手前まで
+abbrev pub end_of_time : ℕ
+end_of_time = 253402300800
+
+-- `year` 年の初めから `days` 日目は、何年の何日目か。`fuel` は、あと何年まで進んでよいか
+abbrev pub year_from : (fuel year days : ℕ) → ℕ × ℕ
+year_from zero year days = (year, days)
+year_from (suc fuel) year days =
+    cond (ltb days (year_length year)) (year, days) (year_from fuel (suc year) (days - year_length year))
+
+abbrev pub month_from : (fuel : ℕ) (leap : Bool) (month days : ℕ) → ℕ × ℕ
+month_from zero _ month days = (month, days)
+month_from (suc fuel) leap month days =
+    cond (ltb days (month_length leap month)) (month, days) (month_from fuel leap (suc month) (days - month_length leap month))
+
+-- その日の年・月・日
+abbrev pub day_in : (days : ℕ) → ℕ × ℕ × ℕ
+day_in days =
+    let (year, rest) = year_from 8029 1970 days in
+    let (month, day) = month_from 11 (is_leap year) 0 rest in
+    (year, month, day)
+
+abbrev pub moment : (seconds : ℕ) → Moment
+moment seconds =
+    let (year, month, day) = day_in (seconds / 86400) in
+    record {
+      year = year;
+      month = month;
+      day = day;
+      hour = seconds / 3600 % 24;
+      minute = seconds / 60 % 60;
+      second = seconds % 60;
+    }
+
+-- 曜日。0 が日曜日。1970 年 1 月 1 日は木曜日（4）
+abbrev pub weekday : (seconds : ℕ) → ℕ
+weekday seconds = (seconds / 86400 + 4) % 7

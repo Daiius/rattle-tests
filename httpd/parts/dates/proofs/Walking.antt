@@ -1,0 +1,182 @@
+-- 年と月を 1 つずつ進める計算の補題。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.dates.specs.Calendar use
+    Moment, day_in, days_of_months, days_of_years, end_of_time, is_leap, moment, month_from, month_length, to_seconds,
+    year_from, year_length
+from native.Bool use ltb
+from native.Nat use zero-add
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub at_least : {a b : ℕ} → b ≤ a → ltb a b ≡ false
+at_least h = grind only h
+
+pub below : {a b : ℕ} → a < b → ltb a b ≡ true
+below h = grind only h
+
+-- 1 つ進む
+pub year_on : (fuel year days : ℕ) → suc fuel ≡ 9999 - year → year_length year ≤ days
+    → year_from (9999 - year) year days ≡ year_from (9999 - suc year) (suc year) (days - year_length year)
+year_on fuel year days left long =
+    ap (λ k. year_from k year days) (sym left)
+    ∙ ap (λ b. cond b (year, days) (year_from fuel (suc year) (days - year_length year))) (at_least long)
+    ∙ ap (λ k. year_from k (suc year) (days - year_length year)) (omega only left)
+
+pub year_stays : (fuel year days : ℕ) → days < year_length year → year_from fuel year days ≡ (year, days)
+year_stays zero _ _ _ = refl
+year_stays (suc fuel) year days short =
+    ap (λ b. cond b (year, days) (year_from fuel (suc year) (days - year_length year))) (below short)
+
+pub month_on : (fuel : ℕ) (leap : Bool) (month days : ℕ) → suc fuel ≡ 11 - month → month_length leap month ≤ days
+    → month_from (11 - month) leap month days ≡ month_from (11 - suc month) leap (suc month) (days - month_length leap month)
+month_on fuel leap month days left long =
+    ap (λ k. month_from k leap month days) (sym left)
+    ∙ ap (λ b. cond b (month, days) (month_from fuel leap (suc month) (days - month_length leap month))) (at_least long)
+    ∙ ap (λ k. month_from k leap (suc month) (days - month_length leap month)) (omega only left)
+
+pub month_stays : (fuel : ℕ) (leap : Bool) (month days : ℕ) → days < month_length leap month
+    → month_from fuel leap month days ≡ (month, days)
+month_stays zero _ _ _ _ = refl
+month_stays (suc fuel) leap month days short =
+    ap (λ b. cond b (month, days) (month_from fuel leap (suc month) (days - month_length leap month))) (below short)
+
+-- ---- ループの 1 回分
+
+pub year_next : (year days length next rest : ℕ) {goal : ℕ × ℕ} → year < 9999 → length ≡ year_length year → length ≤ days
+    → rest ≡ days - length → next ≡ suc year → year_from (9999 - year) year days ≡ goal
+    → year_from (9999 - next) next rest ≡ goal
+year_next year days length next rest {goal} room is long less on so_far =
+    rw (on, less, is) (sym (year_on (9999 - suc year) year days (omega only room) (subst (λ k. k ≤ days) is long)) ∙ so_far)
+
+pub month_next : (leap : Bool) (month days length next rest : ℕ) {goal : ℕ × ℕ} → month < 11 → length ≡ month_length leap month
+    → length ≤ days → rest ≡ days - length → next ≡ suc month → month_from (11 - month) leap month days ≡ goal
+    → month_from (11 - next) leap next rest ≡ goal
+month_next leap month days length next rest {goal} room is long less on so_far =
+    rw (on, less, is) (sym (month_on (11 - suc month) leap month days (omega only room) (subst (λ k. k ≤ days) is long)) ∙ so_far)
+
+pub year_last : (year days : ℕ) → 9999 ≤ year → year_from (9999 - year) year days ≡ (year, days)
+year_last year days last = ap (λ k. year_from k year days) {y = 0} (omega only last)
+
+pub month_last : (leap : Bool) (month days : ℕ) → 11 ≤ month → month_from (11 - month) leap month days ≡ (month, days)
+month_last leap month days last = ap (λ k. month_from k leap month days) {y = 0} (omega only last)
+
+-- 年と月が決まれば、日も決まる
+pub found : (days year rest month day : ℕ) (leap : Bool) → leap ≡ is_leap year → (year, rest) ≡ year_from 8029 1970 days
+    → (month, day) ≡ month_from 11 leap 0 rest → (year, month, day) ≡ day_in days
+found days year rest month day leap is_it years months = rw (sym years, sym is_it, sym months) refl
+
+-- ---- 値の範囲
+
+-- `year` 年の初めから、`fuel` 年後の終わりまでの日数
+abbrev pub until : (fuel year : ℕ) → ℕ
+until zero year = year_length year
+until (suc fuel) year = year_length year + until fuel (suc year)
+
+abbrev pub until_month : (fuel : ℕ) (leap : Bool) (month : ℕ) → ℕ
+until_month zero leap month = month_length leap month
+until_month (suc fuel) leap month = month_length leap month + until_month fuel leap (suc month)
+
+pub year_fits : (fuel year days : ℕ) → days < until fuel year
+    → let it = year_from fuel year days in (it.0 ≤ year + fuel) × (year ≤ it.0) × (it.1 < year_length it.0)
+year_fits zero year days short = (omega, omega, short)
+year_fits (suc fuel) year days short =
+    go (ltb days (year_length year)) refl λ is. year_fits fuel (suc year) (days - year_length year) (grind only (is, short))
+  where
+    go : (b : Bool) → ltb days (year_length year) ≡ b
+        → (ltb days (year_length year) ≡ false → let it = year_from fuel (suc year) (days - year_length year) in
+            (it.0 ≤ suc year + fuel) × (suc year ≤ it.0) × (it.1 < year_length it.0))
+        → let it = cond b (year, days) (year_from fuel (suc year) (days - year_length year)) in
+          (it.0 ≤ year + suc fuel) × (year ≤ it.0) × (it.1 < year_length it.0)
+    go true is _ = (omega, omega, grind only is)
+    go false is again =
+        let more = again is in
+        (omega only more.0, omega only more.1, more.2)
+
+pub month_fits : (fuel : ℕ) (leap : Bool) (month days : ℕ) → days < until_month fuel leap month
+    → let it = month_from fuel leap month days in (it.0 ≤ month + fuel) × (it.1 < month_length leap it.0)
+month_fits zero leap month days short = (omega, short)
+month_fits (suc fuel) leap month days short =
+    go (ltb days (month_length leap month)) refl
+      λ is. month_fits fuel leap (suc month) (days - month_length leap month) (grind only (is, short))
+  where
+    go : (b : Bool) → ltb days (month_length leap month) ≡ b
+        → (ltb days (month_length leap month) ≡ false → let it = month_from fuel leap (suc month) (days - month_length leap month) in
+            (it.0 ≤ suc month + fuel) × (it.1 < month_length leap it.0))
+        → let it = cond b (month, days) (month_from fuel leap (suc month) (days - month_length leap month)) in
+          (it.0 ≤ month + suc fuel) × (it.1 < month_length leap it.0)
+    go true is _ = (omega, grind only is)
+    go false is again =
+        let more = again is in
+        (omega only more.0, more.1)
+
+pub whole_year : (year : ℕ) → until_month 11 (is_leap year) 0 ≡ year_length year
+whole_year year = go (is_leap year)
+  where
+    go : (leap : Bool) → until_month 11 leap 0 ≡ cond leap 366 365
+    go true = refl
+    go false = refl
+
+pub all_years : until 8029 1970 ≡ 2932897
+all_years = refl
+
+pub short_month : (leap : Bool) (month : ℕ) → month_length leap month ≤ 31
+short_month leap month = grind_qf
+
+pub day_fits : (days : ℕ) → days < 2932897
+    → let it = day_in days in (it.0 ≤ 9999) × (1970 ≤ it.0) × (it.1 ≤ 11) × (it.2 < month_length (is_leap it.0) it.1)
+day_fits days short =
+    let years = year_fits 8029 1970 days (subst (λ k. days < k) (sym all_years) short) in
+    let year = (year_from 8029 1970 days).0 in
+    let rest = (year_from 8029 1970 days).1 in
+    let months = month_fits 11 (is_leap year) 0 rest (subst (λ k. rest < k) (sym (whole_year year)) years.2) in
+    (years.0, years.1, months.0, months.1)
+
+-- ---- 元に戻る
+
+pub years_back : (fuel count days : ℕ) → let it = year_from fuel (1970 + count) days in
+    days_of_years (it.0 - 1970) + it.1 ≡ days_of_years count + days
+years_back zero count days = ap (λ k. days_of_years k + days) {y = count} omega
+years_back (suc fuel) count days =
+    go (ltb days (year_length (1970 + count))) refl (years_back fuel (suc count) (days - year_length (1970 + count)))
+  where
+    go : (b : Bool) → ltb days (year_length (1970 + count)) ≡ b
+        → (let it = year_from fuel (1970 + suc count) (days - year_length (1970 + count)) in
+            days_of_years (it.0 - 1970) + it.1 ≡ days_of_years (suc count) + (days - year_length (1970 + count)))
+        → let it = cond b (1970 + count, days) (year_from fuel (suc (1970 + count)) (days - year_length (1970 + count))) in
+          days_of_years (it.0 - 1970) + it.1 ≡ days_of_years count + days
+    go true _ _ = ap (λ k. days_of_years k + days) {y = count} omega
+    go false is again =
+        subst (λ k. let it = year_from fuel k (days - year_length (1970 + count)) in
+                days_of_years (it.0 - 1970) + it.1 ≡ days_of_years (suc count) + (days - year_length (1970 + count)))
+              {y = suc (1970 + count)} omega again
+        ∙ (grind only is)
+
+pub months_back : (fuel : ℕ) (leap : Bool) (month days : ℕ) → let it = month_from fuel leap month days in
+    days_of_months leap it.0 + it.1 ≡ days_of_months leap month + days
+months_back zero _ _ _ = refl
+months_back (suc fuel) leap month days =
+    go (ltb days (month_length leap month)) refl (months_back fuel leap (suc month) (days - month_length leap month))
+  where
+    go : (b : Bool) → ltb days (month_length leap month) ≡ b
+        → (let it = month_from fuel leap (suc month) (days - month_length leap month) in
+            days_of_months leap it.0 + it.1 ≡ days_of_months leap (suc month) + (days - month_length leap month))
+        → let it = cond b (month, days) (month_from fuel leap (suc month) (days - month_length leap month)) in
+          days_of_months leap it.0 + it.1 ≡ days_of_months leap month + days
+    go true _ _ = refl
+    go false is again = again ∙ (grind only is)
+
+-- **秒数を年月日にして、また秒数にすると、元に戻る**
+pub there_and_back : (seconds : ℕ) → to_seconds (moment seconds) ≡ seconds
+there_and_back seconds =
+    let days = seconds / 86400 in
+    let years =
+      subst (λ k. let it = year_from 8029 k days in days_of_years (it.0 - 1970) + it.1 ≡ days) {x = 1970 + 0} {y = 1970} omega
+        (years_back 8029 0 days ∙ zero-add days) in
+    let year = (year_from 8029 1970 days).0 in
+    let months = months_back 11 (is_leap year) 0 ((year_from 8029 1970 days).1) in
+    adds_up seconds _ _ _ (ap (λ k. days_of_years (year - 1970) + k) (months ∙ zero-add _) ∙ years)
+  where
+    adds_up : (seconds years months day : ℕ) → years + (months + day) ≡ seconds / 86400
+        → (years + months + day) * 86400 + seconds / 3600 % 24 * 3600 + seconds / 60 % 60 * 60 + seconds % 60 ≡ seconds
+    adds_up seconds years months day whole = grind only whole
