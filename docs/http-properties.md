@@ -4,6 +4,7 @@
 HTTP server に一般に求められる性質（RFC 9110・9112、slowloris などの既知の攻撃、nginx の既定の制限）を並べ、
 それぞれを**どこまで確かめたか**で分けた。確かめたのは commit `3237c1496` の Rattle（2026-12-20〜21）。
 根拠の名前は、各 README と `specs/`・`proofs/` にある。
+いまの本体は `httpd/servers/web_file` で、違いがある行は補足に書いた。
 RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-requirements.md) にある。
 
 | 記号 | 意味 |
@@ -32,6 +33,7 @@ RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-r
 | `Content-Length` と本文の長さが一致する | ✅ | ✅ | `reads_back` |
 | HEAD は、GET の応答から本文だけを除いたもの | ✅ | ✅ | `head_like_get`。読み終える前に断るとき（400・408・414・431）も、`HEAD ` で始まっていれば付けない（`no_body_when_refusing`） |
 | 送信の timeout（応答を読まない client） | 🟡 | 🟡 | 受信と同じく、時計が前提 |
+| 応答に、正しい形の `Date` を付ける | ⬜ | ⬜ | `servers/web_file/` は対応した。値は、その接続で実際に読んだ日時の時計のもの。時計が合っていることは前提 |
 | 応答が client に届くこと | ⬜ | ⬜ | 分かるのは kernel に渡したところまで |
 | 大きすぎるリクエストを断ったあと、応答を読める（lingering close） | ⬜ | ⬜ | 読み残しのまま閉じるので、client に RST が届くことがある。`servers/web_file/` は対応した（2 秒・8 MiB まで読み捨てる） |
 

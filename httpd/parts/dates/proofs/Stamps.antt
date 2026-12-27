@@ -1,0 +1,114 @@
+-- 応答に `Date` の行を入れるところの補題。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.dates.crate.proofs.Forms use length_drop
+from Rattle.dates.specs.Stamping use first_size
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, take
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- `count` 番目までに LF がなければ、残りの 1 行目の長さを足せばよい
+pub line_on : (xs : List ℕ) (count next : ℕ) {byte : ℕ} → get_elem? xs (next - 1) ≡ some byte → next ≡ count + 1 → ¬ (byte ≡ 10)
+    → count + first_size (drop count xs) ≡ first_size xs → next + first_size (drop next xs) ≡ first_size xs
+line_on xs count next {byte} there on other so_far =
+    let here : get_elem? xs count ≡ some byte = ap (get_elem? xs) {y = next - 1} omega ∙ there in
+    let step : first_size (drop count xs) ≡ suc (first_size (drop next xs)) =
+      ap first_size (drop_next xs count here) ∙ ap (λ b. suc (cond b 0 (first_size (drop (count + 1) xs)))) {y = false} (grind only other)
+      ∙ ap (λ k. suc (first_size (drop k xs))) (sym on) in
+    omega only (step, on, so_far)
+
+pub line_ends : (xs : List ℕ) (count next : ℕ) {byte : ℕ} → get_elem? xs (next - 1) ≡ some byte → next ≡ count + 1 → byte ≡ 10
+    → count + first_size (drop count xs) ≡ first_size xs → next ≡ first_size xs
+line_ends xs count next {byte} there on is so_far =
+    let here : get_elem? xs count ≡ some byte = ap (get_elem? xs) {y = next - 1} omega ∙ there in
+    let step : first_size (drop count xs) ≡ 1 =
+      ap first_size (drop_next xs count here) ∙ ap (λ b. suc (cond b 0 (first_size (drop (count + 1) xs)))) {y = true} (grind only is) in
+    omega only (step, on, so_far)
+
+pub all_line : (xs : List ℕ) (count : ℕ) → length xs ≤ count → count + first_size (drop count xs) ≡ first_size xs
+    → count ≡ first_size xs
+all_line xs count last so_far =
+    let none_left = ap first_size (past xs count last) in omega only (none_left, so_far)
+  where
+    past : (xs : List ℕ) (count : ℕ) → length xs ≤ count → drop count xs ≡ []
+    past [] zero _ = refl
+    past [] (suc _) _ = refl
+    past (_ ∷ _) zero last = absurd (omega only last)
+    past (_ ∷ rest) (suc count) last = past rest count (omega only last)
+
+-- ---- 列を切ってつなぐ
+
+take_front : (xs ys : List ℕ) (n m : ℕ) → length xs ≡ n → take (n + m) (xs ++ ys) ≡ xs ++ take m ys
+take_front [] ys n m size = ap (λ k. take k ys) {y = m} (omega only size)
+take_front (x ∷ rest) ys zero m size = absurd (omega only size)
+take_front (x ∷ rest) ys (suc n) m size =
+    ap (λ k. take k (x ∷ rest ++ ys)) {y = suc (n + m)} omega ∙ ap (λ k. x ∷ k) (take_front rest ys n m (omega only size))
+
+drop_front : (xs ys : List ℕ) (n : ℕ) → length xs ≡ n → drop n (xs ++ ys) ≡ ys
+drop_front [] ys zero _ = refl
+drop_front [] ys (suc n) size = absurd (omega only size)
+drop_front (x ∷ rest) ys zero size = absurd (omega only size)
+drop_front (x ∷ rest) ys (suc n) size = drop_front rest ys n (omega only size)
+
+take_same : (xs ys : List ℕ) (n : ℕ) → length xs ≡ n → take n (xs ++ ys) ≡ xs
+take_same [] ys zero _ = refl
+take_same [] ys (suc n) size = absurd (omega only size)
+take_same (x ∷ rest) ys zero size = absurd (omega only size)
+take_same (x ∷ rest) ys (suc n) size = ap (λ k. x ∷ k) (take_same rest ys n (omega only size))
+
+take_less : (xs : List ℕ) (c s : ℕ) → c ≤ s → take c (take s xs) ≡ take c xs
+take_less _ zero _ _ = refl
+take_less xs (suc c) zero less = absurd (omega only less)
+take_less [] (suc c) (suc s) _ = refl
+take_less (x ∷ rest) (suc c) (suc s) less = ap (λ k. x ∷ k) (take_less rest c s (omega only less))
+
+drop_less : (xs : List ℕ) (c s : ℕ) → c ≤ s → drop c (take s xs) ≡ take (s - c) (drop c xs)
+drop_less xs zero s _ = ap (λ k. take k xs) {x = s} omega
+drop_less xs (suc c) zero less = absurd (omega only less)
+drop_less [] (suc c) (suc s) _ = sym (none_of (suc s - suc c))
+  where
+    none_of : (k : ℕ) → take {A = ℕ} k [] ≡ []
+    none_of zero = refl
+    none_of (suc _) = refl
+drop_less (x ∷ rest) (suc c) (suc s) less =
+    drop_less rest c s (omega only less) ∙ ap (λ k. take k (drop c rest)) {x = s - c} omega
+
+drop_twice : (xs : List ℕ) (a b : ℕ) → drop b (drop a xs) ≡ drop (a + b) xs
+drop_twice xs zero b = ap (λ k. drop k xs) {x = b} omega
+drop_twice [] (suc a) zero = ap (λ k. drop {A = ℕ} k []) {x = suc a} omega
+drop_twice [] (suc a) (suc b) = ap (λ k. drop {A = ℕ} k []) {x = suc (a + suc b)} omega
+drop_twice (x ∷ rest) (suc a) b = drop_twice rest a b ∙ ap (λ k. drop k (x ∷ rest)) {x = suc (a + b)} omega
+
+pub length_take : (xs : List ℕ) (n : ℕ) → n ≤ length xs → length (take n xs) ≡ n
+length_take _ zero _ = refl
+length_take [] (suc n) less = absurd (omega only less)
+length_take (x ∷ rest) (suc n) less = ap suc (length_take rest n (omega only less))
+
+-- 1 行目を前へ写し、空いた 37 bytes に `line` を書くと、`line` が 1 行目の後ろに入る
+pub put_in : (place line : List ℕ) (size count : ℕ) → length line ≡ 37 → 37 + size ≤ length place → count ≤ size
+    → let response = take size (drop 37 place) in
+      let moved = take count (drop 37 place) ++ drop count place in
+      take (37 + size) (take count moved ++ (line ++ drop 37 (drop count moved)))
+      ≡ take count response ++ (line ++ drop count response)
+put_in place line size count long fits within =
+    let front = take count (drop 37 place) in
+    let front_size : length front ≡ count = length_take (drop 37 place) count (omega only (length_drop 37 place, fits, within)) in
+    rw (take_same front (drop count place) count front_size, drop_front front (drop count place) count front_size,
+        drop_twice place count 37, take_less (drop 37 place) count size within, drop_less (drop 37 place) count size within,
+        drop_twice place 37 count)
+      (ap (λ k. take k (front ++ (line ++ drop (count + 37) place))) {y = count + (37 + (size - count))} (omega only within)
+        ∙ take_front front (line ++ drop (count + 37) place) count (37 + (size - count)) front_size
+        ∙ ap (λ k. front ++ k) (take_front line (drop (count + 37) place) 37 (size - count) long)
+        ∙ ap (λ k. front ++ (line ++ take (size - count) (drop k place))) {y = 37 + count} omega)
+
+-- `copy_within` で前へ写したもの
+pub moved_to : (place : List ℕ) (count from until : ℕ) {after : List ℕ} → from ≡ 37 → until ≡ 37 + count
+    → after ≡ take (until - from) (drop from place) ++ drop (0 + (until - from)) place
+    → after ≡ take count (drop 37 place) ++ drop count place
+moved_to place count from until begins ends is =
+    let size : until - from ≡ count = omega only (begins, ends) in
+    is ∙ rw (size, begins) (ap (λ k. take count (drop 37 place) ++ drop k place) {x = 0 + count} omega)

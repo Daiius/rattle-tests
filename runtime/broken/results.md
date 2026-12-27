@@ -4,7 +4,7 @@ check.sh が書き出す（手で直さない）。
 
 ## driver_carries_over
 
-source: `65512c4d2ef8a12d`、Rattle: `c3ee4e107`
+source: `65512c4d2ef8a12d`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `known.args.now` (expected), at the start, and the other has `cond true known.in-Some.field-0.1 know
@@ -12,7 +12,7 @@ error: as printed, the two types first differ where one has `known.args.now` (ex
 
 ## driver_claims_all
 
-source: `ff36221127ae3954`、Rattle: `c3ee4e107`
+source: `ff36221127ae3954`、Rattle: `9b88a2467`
 
 ```
 error: `perform` has goals that its tactic doesn't prove
@@ -21,7 +21,7 @@ goal returns, line 523 : perform-io-ensures-as-written { } io.old write.io (at_r
 
 ## driver_closes_stream
 
-source: `a324c2232762d325`、Rattle: `c3ee4e107`
+source: `a324c2232762d325`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.args.errand.file` (expected) and the other has `0` (found)
@@ -31,7 +31,7 @@ goal close-always, line 555 : AtEveryEvent (λ now. os-linux-close-io-always-as-
 
 ## driver_confuses_again
 
-source: `6c05939d0b488372`、Rattle: `c3ee4e107`
+source: `6c05939d0b488372`、Rattle: `9b88a2467`
 
 ```
 error: `perform` has goals that its tactic doesn't prove
@@ -40,7 +40,7 @@ goal returns-then-is_read, line 514 : perform-io-ensures-as-written { } io.old r
 
 ## driver_cuts_early
 
-source: `ddf65eeb085caeea`、Rattle: `c3ee4e107`
+source: `ddf65eeb085caeea`、Rattle: `9b88a2467`
 
 ```
 error: `is_past` has goals that its tactic doesn't prove
@@ -49,7 +49,7 @@ goal returns, line 385 : ⟦result ≡ specs.is_late limit since now⟧ where li
 
 ## driver_follows_symlinks
 
-source: `1d595165e12fe7fa`、Rattle: `c3ee4e107`
+source: `1d595165e12fe7fa`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `4294967196` (expected), right after `request "openat2" (`, and the other has `AT_FDCWD` (found)
@@ -60,7 +60,7 @@ goal returns-then-answer-lt0, line 543 : handle-io-ensures-as-written { } io.old
 
 ## driver_forgets_start
 
-source: `615129c1482fa853`、Rattle: `c3ee4e107`
+source: `615129c1482fa853`、Rattle: `9b88a2467`
 
 ```
 error: `record {branch : Either {𝓁, 0, 0} record {in-Each : record {field-0 : ℕ; is : Equal {𝓁} Limit-Value known.args.errand.limit (Limit-make-Each {𝓁} field-0
@@ -68,7 +68,7 @@ error: `record {branch : Either {𝓁, 0, 0} record {in-Each : record {field-0 :
 
 ## driver_forgets_taking
 
-source: `a862cf81c17d75e6`、Rattle: `c3ee4e107`
+source: `a862cf81c17d75e6`、Rattle: `9b88a2467`
 
 ```
 error: `impl-Driver-R-take-closure-1-FnOnce-call_once` has goals that its tactic doesn't prove
@@ -77,7 +77,7 @@ goal invariant_of-state, line 240 : Mailbox-invariant-as-written generics.R.Valu
 
 ## driver_hides_failure
 
-source: `0592e578491259a8`、Rattle: `c3ee4e107`
+source: `0592e578491259a8`、Rattle: `9b88a2467`
 
 ```
 error: `perform` has goals that its tactic doesn't prove
@@ -86,7 +86,7 @@ goal returns, line 523 : perform-io-ensures-as-written { } io.old write.io (at_r
 
 ## driver_hides_late
 
-source: `21dae3b654d6ebae`、Rattle: `c3ee4e107`
+source: `21dae3b654d6ebae`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found), in 9 places
@@ -95,7 +95,7 @@ error: as printed, the two sides first differ where one has `true` (left), right
 
 ## driver_hides_open
 
-source: `7f6f27f6c0774268`、Rattle: `c3ee4e107`
+source: `7f6f27f6c0774268`、Rattle: `9b88a2467`
 
 ```
 error: `handle` has goals that its tactic doesn't prove
@@ -104,7 +104,7 @@ goal returns-then-answer-lt0, line 543 : handle-io-ensures-as-written { } io.old
 
 ## driver_hides_read_error
 
-source: `1d51afc50c035d77`、Rattle: `c3ee4e107`
+source: `1d51afc50c035d77`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `(worked 0 [])` (expected), right after `settled (filed (loading known.args.errand.file known.args.e
@@ -112,7 +112,7 @@ error: as printed, the two types first differ where one has `(worked 0 [])` (exp
 
 ## driver_hides_time
 
-source: `18c014f0c002f3c2`、Rattle: `c3ee4e107`
+source: `18c014f0c002f3c2`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `known.args.now` (expected), right after `Gave (order_of known.in-Some.field-0)`, and the other has `
@@ -120,7 +120,7 @@ error: as printed, the two types differ only where one has `known.args.now` (exp
 
 ## driver_keeps_answer
 
-source: `877ddc5d8f3c39e2`、Rattle: `c3ee4e107`
+source: `877ddc5d8f3c39e2`、Rattle: `9b88a2467`
 
 ```
 error: `impl-Stream-R-collect-closure-1-FnOnce-call_once` has goals that its tactic doesn't prove
@@ -129,7 +129,7 @@ goal invariant_of-state, line 216 : Mailbox-invariant-as-written generics.R.Valu
 
 ## driver_keeps_start
 
-source: `133560b093a7c5de`、Rattle: `c3ee4e107`
+source: `133560b093a7c5de`、Rattle: `9b88a2467`
 
 ```
 error: `carry` has goals that its tactic doesn't prove
@@ -138,7 +138,7 @@ goal returns, line 361 : ⟦result ≡ specs.carried (specs.reading limit) since
 
 ## driver_loses_errand
 
-source: `904958b972e82ddf`、Rattle: `c3ee4e107`
+source: `904958b972e82ddf`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two values differ only where one has `wait_in ((known.at-invariant_of-self.before.before.before).at-perform-answer-requir
@@ -148,7 +148,7 @@ goal invariant_of-self, line 301 : Driver-invariant-Driver-as-written generics.R
 
 ## driver_makes_up
 
-source: `b888d3c217a90d5b`、Rattle: `c3ee4e107`
+source: `b888d3c217a90d5b`、Rattle: `9b88a2467`
 
 ```
 error: `impl-Stream-R-collect-closure-1-FnOnce-call_once` has goals that its tactic doesn't prove
@@ -157,7 +157,7 @@ goal returns-else-phase, line 224 : ⟦key : (state.new.told.name ≡ state.old.
 
 ## driver_never_late
 
-source: `d07c838f95295573`、Rattle: `c3ee4e107`
+source: `d07c838f95295573`、Rattle: `9b88a2467`
 
 ```
 error: `is_past` has goals that its tactic doesn't prove
@@ -166,7 +166,7 @@ goal returns, line 385 : ⟦result ≡ specs.is_late limit since now⟧ where li
 
 ## driver_other_file
 
-source: `80370a2758bcf2fa`、Rattle: `c3ee4e107`
+source: `80370a2758bcf2fa`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `worked` (expected), right after `settled (filed (opening (take known.args.errand.size known.args.er
@@ -174,7 +174,7 @@ error: as printed, the two types first differ where one has `worked` (expected),
 
 ## driver_resets_start
 
-source: `380d9727db923cb0`、Rattle: `c3ee4e107`
+source: `380d9727db923cb0`、Rattle: `9b88a2467`
 
 ```
 error: `carry` has goals that its tactic doesn't prove
@@ -183,7 +183,7 @@ goal returns, line 361 : ⟦result ≡ specs.carried (specs.reading limit) since
 
 ## driver_restarts_clock
 
-source: `881d5044c095b34a`、Rattle: `c3ee4e107`
+source: `881d5044c095b34a`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two values differ only where one has `known.match-since.since` (found) and the other has `known.args.now` (required)
@@ -191,7 +191,7 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## driver_twice
 
-source: `a812b6f019ccfb65`、Rattle: `c3ee4e107`
+source: `a812b6f019ccfb65`、Rattle: `9b88a2467`
 
 ```
 error: expected type `known.io.old ++ call ∷ [] ≡ now`, but this has type `known.perform.io ++ call ∷ [] ≡ now`
@@ -202,7 +202,7 @@ goal perform-always, line 295 : AtEveryEvent (λ now. perform-io-always-as-writt
 
 ## driver_waits_for_file
 
-source: `2e4a6f83d80c88d0`、Rattle: `c3ee4e107`
+source: `2e4a6f83d80c88d0`、Rattle: `9b88a2467`
 
 ```
 error: record `needs.impl-Driver-R-work-known-17` has no field `is_on_file`
@@ -216,7 +216,7 @@ goal perform-answer-requires, line 295 : perform-io-requires-as-written { } io.o
 
 ## driver_wrong_bytes
 
-source: `6dfeef45475d4ea7`、Rattle: `c3ee4e107`
+source: `6dfeef45475d4ea7`、Rattle: `9b88a2467`
 
 ```
 error: `perform` has goals that its tactic doesn't prove
@@ -226,7 +226,7 @@ goal returns, line 524 : perform-io-ensures-as-written { } io.old write.io (at_r
 
 ## echo_greets
 
-source: `2a1baf4f556000f8`、Rattle: `c3ee4e107`
+source: `2a1baf4f556000f8`、Rattle: `9b88a2467`
 
 ```
 error: record `needs.echo-known-2` has no field `loop-start` — the fields that can be named here are `this-call`, `args`, `requires`, `target`, `target-width`, 
@@ -237,7 +237,7 @@ goal write-2-requires-clause-allowed, line 45 : ⟦R-Rule.allows (specs.settled 
 
 ## echo_hangs_up
 
-source: `f2aa2cb3f5341e57`、Rattle: `c3ee4e107`
+source: `f2aa2cb3f5341e57`、Rattle: `9b88a2467`
 
 ```
 error: `needs.echo-loop-answer-preserved-goal`: module `Rattle.echo_hangs_up.crate.needs` has no `echo-loop-answer-preserved-goal` that can be named from here (
@@ -247,7 +247,7 @@ goal returns, line 50 : (echo-clauses args.stream args.opened).ensures loop-star
 
 ## echo_reads_ahead
 
-source: `5c765113026cc69e`、Rattle: `c3ee4e107`
+source: `5c765113026cc69e`、Rattle: `9b88a2467`
 
 ```
 error: expected type `known.borrow-read.new.id ≡ ?0 this_target known`, but this has type `known.loop-answer.stream.id ≡ known.args.stream.id`
@@ -258,7 +258,7 @@ goal loop-start-init, line 43 : echo.loop-start { this-call = this-call; args = 
 
 ## echo_repeats
 
-source: `869b007b63e66bc8`、Rattle: `c3ee4e107`
+source: `869b007b63e66bc8`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `drop 0 known.split_at-arrived.result.0.now ≡ ?0 this_target known` (expected), right after `known.lo
@@ -268,7 +268,7 @@ error: as printed, the two types first differ where one has `0` (expected), righ
 
 ## echo_skips
 
-source: `211925a445631fb4`、Rattle: `c3ee4e107`
+source: `211925a445631fb4`、Rattle: `9b88a2467`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -277,7 +277,7 @@ error: as printed, the two types first differ where one has `(known.await-count.
 
 ## echo_waits_long
 
-source: `4edc07a5418b8bb0`、Rattle: `c3ee4e107`
+source: `4edc07a5418b8bb0`、Rattle: `9b88a2467`
 
 ```
 error: expected type `LIMIT-value {𝓁} ≡ time_limit`, but this has type `LIMIT-value {𝓁} ≡ LIMIT-value {𝓁}`
@@ -285,7 +285,7 @@ error: expected type `LIMIT-value {𝓁} ≡ time_limit`, but this has type `LIM
 
 ## pieces_writes_thrice
 
-source: `3012d848835f295a`、Rattle: `c3ee4e107`
+source: `3012d848835f295a`、Rattle: `9b88a2467`
 
 ```
 error: `twice` has goals that its tactic doesn't prove
@@ -295,7 +295,7 @@ goal returns, line 36 : (twice-clauses generics.T.Value generics.T-Logged args.f
 
 ## server_closes_waiting
 
-source: `e3a733a354a91ac5`、Rattle: `c3ee4e107`
+source: `e3a733a354a91ac5`、Rattle: `9b88a2467`
 
 ```
 error: record `needs.impl-Running-R-F-advance-known-17` has no field `work`
@@ -304,7 +304,7 @@ error: this tuple has 3 components but its type has 5 (`×` is flat: `(a , b , c
 
 ## server_greedy
 
-source: `9ef45b778db9cd79`、Rattle: `c3ee4e107`
+source: `9ef45b778db9cd79`、Rattle: `9b88a2467`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -314,7 +314,7 @@ goal returns, line 59 : impl-Running-R-F-advance-io-ensures-as-written generics.
 
 ## server_hides_pause
 
-source: `74952ac3a8c87ba1`、Rattle: `c3ee4e107`
+source: `74952ac3a8c87ba1`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `false` (expected), right after `… generics.R-Rule.allows generics.R-Rule.ends) known.args.now known.
@@ -322,7 +322,7 @@ error: as printed, the two types differ only where one has `false` (expected), r
 
 ## server_ignores_late
 
-source: `cb6c5054f2fa7f0a`、Rattle: `c3ee4e107`
+source: `cb6c5054f2fa7f0a`、Rattle: `9b88a2467`
 
 ```
 error: `is_over` has goals that its tactic doesn't prove
@@ -331,7 +331,7 @@ goal returns, line 70 : ⟦specs.IsOver result slot.now now⟧ where slot = args
 
 ## server_ignores_news
 
-source: `dbf9f56d98f995f4`、Rattle: `c3ee4e107`
+source: `dbf9f56d98f995f4`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `false` (expected), right after `get_or (set known.loop-index.ready way.number.result`, and the other
@@ -339,7 +339,7 @@ error: as printed, the two types differ only where one has `false` (expected), r
 
 ## server_leaks
 
-source: `03d69fccf18de01b`、Rattle: `c3ee4e107`
+source: `03d69fccf18de01b`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two sides first differ where one has `known.in-Some.field-0.descriptor` (left), right after `Advanced (rule_of generics.R-Rule.allows gen
@@ -349,7 +349,7 @@ error: expected type `Taken (rule_of generics.R-Rule.allows generics.R-Rule.ends
 
 ## server_lies_start
 
-source: `49d2a75347d13dcc`、Rattle: `c3ee4e107`
+source: `49d2a75347d13dcc`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.args.now` (expected) and the other has `None` (found)
@@ -359,7 +359,7 @@ goal begin-requires, line 132 : ⟦pre self.now arguments⟧ where self = { now 
 
 ## server_other_connection
 
-source: `0789f0f0d2313e7f`、Rattle: `c3ee4e107`
+source: `0789f0f0d2313e7f`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `OwnStep (Continuing generics.R-Rule.allows 1 known.args.now known.loop-used.driver known.loop-used.i
@@ -369,7 +369,7 @@ error: as printed, the two types differ only where one has `1` (expected), right
 
 ## server_sleeps_anyway
 
-source: `0387f59e64ac0b9d`、Rattle: `c3ee4e107`
+source: `0387f59e64ac0b9d`、Rattle: `9b88a2467`
 
 ```
 error: `is_any` has goals that its tactic doesn't prove
@@ -378,7 +378,7 @@ goal returns-then-paused, line 216 : ⟦specs.IsAny result paused.now⟧ where p
 
 ## server_wrong_mark
 
-source: `de7f9e5cc5b56860`、Rattle: `c3ee4e107`
+source: `de7f9e5cc5b56860`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `After (Greeting (rule_of generics.R-Rule.allows generics.R-Rule.ends) known.in-Some.field-0 known.i
@@ -387,7 +387,7 @@ error: as printed, the two types first differ where one has `known.loop-number.n
 
 ## server_wrong_start
 
-source: `0a6149796cd3a103`、Rattle: `c3ee4e107`
+source: `0a6149796cd3a103`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `settled` (expected), right after `… known.args.listener known.args.epoll known.args.number known.de
@@ -397,7 +397,7 @@ goal begin-requires, line 132 : ⟦pre self.now arguments⟧ where self = { now 
 
 ## server_wrong_time
 
-source: `778b4b99bbbd9055`、Rattle: `c3ee4e107`
+source: `778b4b99bbbd9055`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `After (Taking (rule_of generics.R-Rule.allows generics.R-Rule.ends) (option-Option-make-None {𝓁} ℕ)
@@ -406,7 +406,7 @@ error: as printed, the two types first differ where one has `known.seconds-now.r
 
 ## web_any_path
 
-source: `19ae9aa1876833c0`、Rattle: `c3ee4e107`
+source: `19ae9aa1876833c0`、Rattle: `9b88a2467`
 
 ```
 error: expected type `is_string (known.args.name.now ++ 0 ∷ []) ≡ ?1 this_target known`, but this has type `is_string (path_of known.args.name.now) ≡ true`
@@ -418,7 +418,7 @@ goal loop-count-init, line 155 : fetch.loop-count { this-call = this-call; args 
 
 ## web_closes_twice
 
-source: `1dfac6ebde58143e`、Rattle: `c3ee4e107`
+source: `1dfac6ebde58143e`、Rattle: `9b88a2467`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -428,7 +428,7 @@ goal close_file-3-requires-clause-apt, line 166 : ⟦specs.Suits self.old.talk.h
 
 ## web_drips
 
-source: `583c4337a63ea8f6`、Rattle: `c3ee4e107`
+source: `583c4337a63ea8f6`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `LIMIT-value {𝓁}` (expected), at the start, and the other has `time_limit` (found)
@@ -437,7 +437,7 @@ error: expected type `LIMIT-value {𝓁} ≡ time_limit`, but this has type `LIM
 
 ## web_forgets_age
 
-source: `17bb8e7c1f65714a`、Rattle: `c3ee4e107`
+source: `17bb8e7c1f65714a`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `way.in-Whole.field-1` (expected), right after `is_late lifetime known.args.opened`, and the other h
@@ -445,7 +445,7 @@ error: as printed, the two types first differ where one has `way.in-Whole.field-
 
 ## web_hangs_up
 
-source: `a4475bf96050a5f0`、Rattle: `c3ee4e107`
+source: `a4475bf96050a5f0`、Rattle: `9b88a2467`
 
 ```
 error: `needs.converse-returns-then-not-stays-goal`: module `Rattle.web_hangs_up.crate.needs` has no `converse-returns-then-not-stays-goal` that can be named fr
@@ -456,7 +456,7 @@ goal returns-then-stays, line 78 : (converse-clauses args.stream args.opened).en
 
 ## web_head_with_body
 
-source: `f3bcb9ad917ae717`、Rattle: `c3ee4e107`
+source: `f3bcb9ad917ae717`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.args.with_body` (expected) and the other has `true` (found)
@@ -464,7 +464,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## web_hides_file_error
 
-source: `518d293a57db1050`、Rattle: `c3ee4e107`
+source: `518d293a57db1050`、Rattle: `9b88a2467`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -473,7 +473,7 @@ goal returns-then-count-eq0, line 160 : (fetch-clauses args.stream args.name arg
 
 ## web_ignores_file
 
-source: `1fcf4994fa8ddf95`、Rattle: `c3ee4e107`
+source: `1fcf4994fa8ddf95`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `file_response known.args.stays known.args.request.now known.args.name.now known.args.with_body (foun
@@ -481,7 +481,7 @@ error: as printed, the two types differ only where one has `file_response known.
 
 ## web_ignores_rest
 
-source: `8a5388cb3a050c3d`、Rattle: `c3ee4e107`
+source: `8a5388cb3a050c3d`、Rattle: `9b88a2467`
 
 ```
 error: record `needs.converse-known-21` has no field `split_at`
@@ -493,7 +493,7 @@ goal send_file-requires-clause-stays, line 70 : ⟦stays ≡ true → specs.pers
 
 ## web_impatient
 
-source: `c7267d6476e3762c`、Rattle: `c3ee4e107`
+source: `c7267d6476e3762c`、Rattle: `9b88a2467`
 
 ```
 error: record `needs.receive-known-7` has no field `if-size-lt4096`
@@ -504,7 +504,7 @@ goal returns, line 114 : (receive-clauses args.stream args.place).ensures (Recei
 
 ## web_keeps_talking
 
-source: `d1ac550d86fbfb05`、Rattle: `c3ee4e107`
+source: `d1ac550d86fbfb05`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `false` (expected), right after `respond`, and the other has `known.may_stay-stays.result` (found)
@@ -513,7 +513,7 @@ error: as printed, the two types first differ where one has `false` (expected), 
 
 ## web_late_with_body
 
-source: `fc0270a62230eec2`、Rattle: `c3ee4e107`
+source: `fc0270a62230eec2`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `known.in-Late.field-0` (expected), right after `known.late_answer.result.now ≡ late_answer (take`, a
@@ -522,7 +522,7 @@ error: as printed, the two types differ only where one has `way.in-Late.field-0`
 
 ## web_leaks_file
 
-source: `74bb6e9e25d6351c`、Rattle: `c3ee4e107`
+source: `74bb6e9e25d6351c`、Rattle: `9b88a2467`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -531,7 +531,7 @@ goal returns, line 165 : (fetch-clauses args.stream args.name args.contents).ens
 
 ## web_leaks_on_end
 
-source: `188f66ecc362cf98`、Rattle: `c3ee4e107`
+source: `188f66ecc362cf98`、Rattle: `9b88a2467`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -540,7 +540,7 @@ goal returns-then-count-eq0, line 159 : (fetch-clauses args.stream args.name arg
 
 ## web_miscounts
 
-source: `2440442f2b18e4e7`、Rattle: `c3ee4e107`
+source: `2440442f2b18e4e7`、Rattle: `9b88a2467`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -548,7 +548,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_misplaces
 
-source: `d151896b3ff5b67f`、Rattle: `c3ee4e107`
+source: `d151896b3ff5b67f`、Rattle: `9b88a2467`
 
 ```
 error: expected type `known.split_at-then-not-is_ready.result.0.now ≡ ?2 this_target known`
@@ -556,7 +556,7 @@ error: expected type `known.split_at-then-not-is_ready.result.0.now ≡ ?2 this_
 
 ## web_mixes_limits
 
-source: `854b937c7e67a9c7`、Rattle: `c3ee4e107`
+source: `854b937c7e67a9c7`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `IDLE-value {𝓁}` (expected), at the start, and the other has `time_limit` (found)
@@ -565,7 +565,7 @@ error: `idle_limit` ≟ `LIMIT-value {𝓁} ⦃this_target = this_target⦄`: do
 
 ## web_never_enough
 
-source: `f7c0c19a6a3aa2db`、Rattle: `c3ee4e107`
+source: `f7c0c19a6a3aa2db`、Rattle: `9b88a2467`
 
 ```
 error: `may_stay` has goals that its tactic doesn't prove
@@ -574,7 +574,7 @@ goal returns, line 89 : ⟦result ≡ true → specs.MayStay request.now served 
 
 ## web_never_old
 
-source: `4b22ba567e46cc63`、Rattle: `c3ee4e107`
+source: `4b22ba567e46cc63`、Rattle: `9b88a2467`
 
 ```
 error: `may_stay` has goals that its tactic doesn't prove
@@ -583,7 +583,7 @@ goal returns, line 89 : ⟦result ≡ true → specs.MayStay request.now served 
 
 ## web_other_descriptor
 
-source: `dec1f40610e3112c`、Rattle: `c3ee4e107`
+source: `dec1f40610e3112c`、Rattle: `9b88a2467`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -592,7 +592,7 @@ goal load-requires-clause-apt, line 157 : ⟦specs.Suits self.old.talk.held (spe
 
 ## web_pretends_whole
 
-source: `f75d3716eeb9b983`、Rattle: `c3ee4e107`
+source: `f75d3716eeb9b983`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two types are `Path (Option ℕ) known.args.stream.new.talk.heard known.loop-size.heard × Path Bool known.args.str…[1418 by
@@ -600,7 +600,7 @@ error: computed as far as they go, the two types are `Path (Option ℕ) known.ar
 
 ## web_repeats_response
 
-source: `fbc90d4a84f0630b`、Rattle: `c3ee4e107`
+source: `fbc90d4a84f0630b`、Rattle: `9b88a2467`
 
 ```
 error: expected type `one.borrow-send.new.id ≡ ?5 this_target known way one`, but this has type `known.borrow-receive.new.id ≡ known.args.stream.id`
@@ -611,7 +611,7 @@ goal send-in-None-requires-clause-allowed, line 73 : ⟦specs.MayAnswer stream.o
 
 ## web_shares_time
 
-source: `dd7a3ba940287166`、Rattle: `c3ee4e107`
+source: `dd7a3ba940287166`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two sides are `Each 10` (left) and `Total 10` (right)
@@ -619,7 +619,7 @@ error: computed as far as they go, the two sides are `Each 10` (left) and `Total
 
 ## web_skips
 
-source: `dc03e51804101871`、Rattle: `c3ee4e107`
+source: `dc03e51804101871`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `known.await-count.result.count` (expected), right after `take (known.loop-start.start +`, and the o
@@ -628,7 +628,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_trusts_short_read
 
-source: `f98b46eab5141612`、Rattle: `c3ee4e107`
+source: `f98b46eab5141612`、Rattle: `9b88a2467`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -638,7 +638,7 @@ goal returns-then-count-lt512, line 160 : (fetch-clauses args.stream args.name a
 
 ## web_waits_idle
 
-source: `198148654c3ff10c`、Rattle: `c3ee4e107`
+source: `198148654c3ff10c`、Rattle: `9b88a2467`
 
 ```
 error: computed as far as they go, the two sides are `Each 10` (left) and `Each 3600` (right)
@@ -646,7 +646,7 @@ error: computed as far as they go, the two sides are `Each 10` (left) and `Each 
 
 ## web_waits_long
 
-source: `bd28d08acd742fc1`、Rattle: `c3ee4e107`
+source: `bd28d08acd742fc1`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `LIMIT-value {𝓁}` (expected), at the start, and the other has `time_limit` (found)
@@ -655,7 +655,7 @@ error: expected type `LIMIT-value {𝓁} ≡ time_limit`, but this has type `LIM
 
 ## web_wrong_file
 
-source: `838f1780edb205e6`、Rattle: `c3ee4e107`
+source: `838f1780edb205e6`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [] ≡ ?6 this_target known`
@@ -667,7 +667,7 @@ goal loop-count-init, line 155 : fetch.loop-count { this-call = this-call; args 
 
 ## web_wrong_request
 
-source: `dc9dabd23e9c8d82`、Rattle: `c3ee4e107`
+source: `dc9dabd23e9c8d82`、Rattle: `9b88a2467`
 
 ```
 error: as printed, the two types first differ where one has `(empty_list {𝓁, 0} {A = ℕ})` (expected), right after `respond known.may_stay-stays.result`

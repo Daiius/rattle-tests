@@ -5,7 +5,7 @@ from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, 
 from Rattle.web_file.specs use instant, room
 from std.Bool use Bool
 from std.Option use Option
-from Rattle.web_file.specs.Rules use Draining, Hearing, Loading, Responds, Saying, Serving
+from Rattle.web_file.specs.Rules use Draining, Hearing, Loading, Saying, Says, Serving
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
 from Rattle.web_file.specs.Steps use AllBegun, FromNowOn, IsBetween, IsSame
@@ -29,10 +29,10 @@ abbrev pub send {𝓁} : (generics : _) → send-given {𝓁, _} generics
 send _ = record {
   loop-start = λ now.
       (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
-      × (late : Bool) × (input : List ℕ) × (last : Option ℕ)
-      × Saying now.stays late input now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
+      × (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (last : Option ℕ)
+      × Saying now.stays late input today now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
           (take now.start now.response.now)
-      × FromNowOn now.connection.old.file.session.run (λ log. Responds log input now.stays late now.response.now)
+      × FromNowOn now.connection.old.file.session.run (λ log. Says log input today now.stays late now.response.now)
       × IsSame now.args.connection.old.file now.connection.old.file;
 }
 

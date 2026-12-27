@@ -1,0 +1,290 @@
+//! HTTP の日付を書く。
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+/// 日付の長さ
+pub const DATE: usize = 29;
+
+fn is_leap(year: u64) -> bool
+    ensures { result ≡ specs.is_leap year }
+{
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+fn year_length(year: u64) -> u64
+    ensures { result ≡ specs.year_length year }
+{
+    if is_leap(year) { 366 } else { 365 }
+}
+
+fn month_length(leap: bool, month: u64) -> u64
+    ensures { result ≡ specs.month_length leap month }
+{
+    if month == 1 {
+        if leap { 29 } else { 28 }
+    } else if month == 3 || month == 5 || month == 8 || month == 10 {
+        30
+    } else {
+        31
+    }
+}
+
+/// 1970 年の初めから `days` 日目の、年・月・日。月と日は 0 から数える。
+fn day_in(days: u64) -> (u64, u64, u64)
+    requires { days < 2932897 }
+    ensures value { result ≡ specs.day_in days }
+{
+    let mut year = 1970;
+    let mut rest = days;
+    while year < 9999 {
+        let length = year_length(year);
+        if rest < length {
+            break;
+        }
+        rest -= length;
+        year += 1;
+    }
+    let leap = is_leap(year);
+    let mut month = 0;
+    while month < 11 {
+        let length = month_length(leap, month);
+        if rest < length {
+            break;
+        }
+        rest -= length;
+        month += 1;
+    }
+    (year, month, rest)
+}
+
+/// 10 進 2 桁
+fn two(value: u64) -> [u8; 2]
+    requires { value < 100 }
+    ensures { result ≡ specs.two value }
+{
+    [b'0' + (value / 10) as u8, b'0' + (value % 10) as u8]
+}
+
+/// 3 文字ずつ並んだ名前の、`index` 番目
+fn name_in(names: &[u8], index: u64) -> [u8; 3]
+    requires { index * 3 + 3 ≤ length names.now }
+    ensures { result ≡ specs.third names.now index }
+{
+    let start = index as usize * 3;
+    [names[start], names[start + 1], names[start + 2]]
+}
+
+/// 1970 年の初めから `seconds` 秒たった時刻の日付。`Sun, 06 Nov 1994 08:49:37 GMT` の形
+pub fn date(seconds: u64) -> [u8; DATE]
+    requires { seconds < specs.end_of_time }
+    ensures { result ≡ specs.date seconds }
+{
+    let days = seconds / 86400;
+    let (year, month, day) = day_in(days);
+    let [a, b, c] = name_in(b"SunMonTueWedThuFriSat", (days + 4) % 7);
+    let [d, e] = two(day + 1);
+    let [f, g, h] = name_in(b"JanFebMarAprMayJunJulAugSepOctNovDec", month);
+    let [i, j] = two(year / 100);
+    let [k, l] = two(year % 100);
+    let [m, n] = two(seconds / 3600 % 24);
+    let [o, p] = two(seconds / 60 % 60);
+    let [q, r] = two(seconds % 60);
+    [
+        a, b, c, b',', b' ', d, e, b' ', f, g, h, b' ', i, j, k, l, b' ', m, n, b':', o, p, b':', q, r, b' ', b'G', b'M', b'T',
+    ]
+}
+
+// ---- 読み取り
+
+fn same(left: &[u8], right: &[u8]) -> bool
+    ensures { result ≡ specs.same left.now right.now }
+{
+    left == right
+}
+
+/// 並んだ 2 桁の値。数字でなければ、意味のない値になる
+fn pair(value: &[u8], index: usize) -> u64
+    requires { index + 2 ≤ length value.now }
+    ensures value { result ≡ specs.pair value.now index }
+    ensures small { result < 2300 }
+{
+    value[index].saturating_sub(b'0') as u64 * 10 + value[index + 1].saturating_sub(b'0') as u64
+}
+
+/// その名前の月。なければ 12
+fn month_of(name: &[u8]) -> u64
+    ensures value { result ≡ specs.month_of name.now }
+    ensures small { result ≤ 12 }
+{
+    let mut month = 0;
+    while month < 12 {
+        if same(&name_in(b"JanFebMarAprMayJunJulAugSepOctNovDec", month), name) {
+            break;
+        }
+        month += 1;
+    }
+    month
+}
+
+/// 1970 年の初めから、その年の初めまでの日数
+fn days_of_years(count: u64) -> u64
+    requires { count < 10000 }
+    ensures value { result ≡ specs.days_of_years count }
+    ensures small { result ≤ 366 * count }
+{
+    let mut days = 0;
+    for year in 0..count {
+        days += year_length(1970 + year);
+    }
+    days
+}
+
+fn days_of_months(leap: bool, count: u64) -> u64
+    requires { count ≤ 12 }
+    ensures value { result ≡ specs.days_of_months leap count }
+    ensures small { result ≤ 31 * count }
+{
+    let mut days = 0;
+    for month in 0..count {
+        days += month_length(leap, month);
+    }
+    days
+}
+
+/// いまの書き方の日付が指す時刻
+fn fixed(value: &[u8; DATE]) -> Option<u64>
+    ensures { result ≡ specs.fixed value.now }
+{
+    let year = pair(value, 12) * 100 + pair(value, 14);
+    if year < 1970 || year > 9999 {
+        return None;
+    }
+    let month = month_of(&[value[8], value[9], value[10]]);
+    let day = pair(value, 5).saturating_sub(1);
+    let days = days_of_years(year - 1970) + days_of_months(is_leap(year), month) + day;
+    let seconds = days * 86400 + pair(value, 17) * 3600 + pair(value, 20) * 60 + pair(value, 23);
+    if seconds >= 253402300800 || !same(&date(seconds), value) {
+        return None;
+    }
+    Some(seconds)
+}
+
+/// asctime の書き方を、いまの書き方に直す
+fn from_asctime(value: &[u8; 24]) -> [u8; DATE]
+    ensures { result ≡ specs.from_asctime value.now }
+{
+    let day = if value[8] == b' ' { b'0' } else { value[8] };
+    [
+        value[0], value[1], value[2], b',', b' ', day, value[9], b' ', value[4], value[5], value[6], b' ',
+        value[20], value[21], value[22], value[23], b' ',
+        value[11], value[12], value[13], value[14], value[15], value[16], value[17], value[18], b' ', b'G', b'M', b'T',
+    ]
+}
+
+/// 2 桁の年が指す年
+fn full_year(this_year: u64, year: u64) -> u64
+    requires { (this_year < 10000) × (year < 2300) }
+    ensures value { result ≡ specs.full_year this_year year }
+{
+    (this_year + 50).saturating_sub(year) / 100 * 100 + year
+}
+
+/// RFC 850 の書き方を、いまの書き方に直す。`rest` は、曜日と `, ` の後ろ
+fn from_850(this_year: u64, value: &[u8], rest: &[u8]) -> [u8; DATE]
+    requires { (this_year < 10000) × (3 ≤ length value.now) × (length rest.now ≡ 22) }
+    ensures { result ≡ specs.from_850 this_year value.now rest.now }
+{
+    let [a, b] = two(full_year(this_year, pair(rest, 7)) / 100 % 100);
+    [
+        value[0], value[1], value[2], b',', b' ', rest[0], rest[1], b' ', rest[3], rest[4], rest[5], b' ',
+        a, b, rest[7], rest[8], b' ',
+        rest[10], rest[11], rest[12], rest[13], rest[14], rest[15], rest[16], rest[17], b' ', b'G', b'M', b'T',
+    ]
+}
+
+fn is_long_day(front: &[u8]) -> bool
+    ensures { result ≡ specs.is_long_day front.now }
+{
+    same(front, b"Sunday, ") || same(front, b"Monday, ") || same(front, b"Tuesday, ") || same(front, b"Wednesday, ")
+        || same(front, b"Thursday, ") || same(front, b"Friday, ") || same(front, b"Saturday, ")
+}
+
+fn is_850(front: &[u8], rest: &[u8]) -> bool
+    requires { length rest.now ≡ 22 }
+    ensures { result ≡ specs.is_850 front.now rest.now }
+{
+    is_long_day(front) && rest[2] == b'-' && rest[6] == b'-' && rest[9] == b' '
+        && same(&[rest[18], rest[19], rest[20], rest[21]], b" GMT")
+}
+
+/// 日付が指す時刻（1970 年の初めからの秒数）。読めなければ `None`。
+/// `now` はいまの時刻で、2 桁の年がどの世紀かを決めるときだけ使う
+pub fn read_date(now: u64, value: &[u8]) -> Option<u64>
+    requires { now < specs.end_of_time }
+    ensures { result ≡ specs.read_date now value.now }
+{
+    if value.len() == 29 && value[3] == b',' {
+        let mut whole = [0; DATE];
+        whole.copy_from_slice(value);
+        return fixed(&whole);
+    }
+    if value.len() == 24 && value[3] == b' ' && value[7] == b' ' && value[10] == b' ' && value[19] == b' ' {
+        let mut whole = [0; 24];
+        whole.copy_from_slice(value);
+        return fixed(&from_asctime(&whole));
+    }
+    if value.len() < 30 {
+        return None;
+    }
+    let (front, rest) = value.split_at(value.len() - 22);
+    if !is_850(front, rest) {
+        return None;
+    }
+    fixed(&from_850(day_in(now / 86400).0, value, rest))
+}
+
+// ---- 応答に入れる
+
+/// `Date` の行の長さ
+pub const LINE: usize = 37;
+
+fn date_line(seconds: u64) -> [u8; LINE]
+    requires { seconds < specs.end_of_time }
+    ensures { result ≡ specs.date_line seconds }
+{
+    let mut line = *b"Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n";
+    line.split_at_mut(6).1.split_at_mut(DATE).0.copy_from_slice(&date(seconds));
+    line
+}
+
+/// 1 行目の長さ。行末の LF も含む
+fn first_size(response: &[u8]) -> usize
+    ensures value { result ≡ specs.first_size response.now }
+    ensures within { result ≤ length response.now }
+{
+    let mut count = 0;
+    while count < response.len() {
+        count += 1;
+        if response[count - 1] == b'\n' {
+            break;
+        }
+    }
+    count
+}
+
+/// `place` の 37 byte 目から `size` bytes ある応答に、`Date` の行を入れる。動かすのは 1 行目だけ。
+pub fn stamp<'a>(place: &'a mut [u8], size: usize, today: Option<u64>) -> &'a [u8]
+    requires room { 37 + size ≤ length place.old }
+    requires soon { (seconds : ℕ) → today ≡ Some seconds → seconds < specs.end_of_time }
+    ensures { result.now ≡ specs.stamped today (take size (drop 37 place.old)) }
+{
+    let Some(seconds) = today else {
+        return place.split_at(LINE).1.split_at(size).0;
+    };
+    let count = first_size(place.split_at(LINE).1.split_at(size).0);
+    place.copy_within(LINE..LINE + count, 0);
+    place.split_at_mut(count).1.split_at_mut(LINE).0.copy_from_slice(&date_line(seconds));
+    place.split_at(LINE + size).0
+}

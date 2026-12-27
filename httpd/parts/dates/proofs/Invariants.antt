@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.dates.crate.given use day_in-given, days_of_months-given, days_of_years-given, first_size-given, month_of-given
+from Rattle.dates.specs.Calendar use days_of_months as months_before, days_of_years as years_before, month_from, year_from
+from Rattle.dates.specs.Stamping use first_size as line_size_of
+from Rattle.dates.specs.Reading use month_after, month_of as specs_month_of
+from native.List use drop, length
+from std.Path use ◌≡◌
+
+abbrev pub day_in {𝓁} : day_in-given {𝓁, _}
+day_in = record {
+  loop-year = λ now. (now.year ≤ 9999) × (year_from (9999 - now.year) now.year now.rest ≡ year_from 8029 1970 now.args.days);
+  loop-month = λ now. (now.month ≤ 11)
+    × (month_from (11 - now.month) now.leap now.month now.rest ≡ month_from 11 now.leap 0 now.rest-initial);
+}
+
+abbrev pub month_of {𝓁} : month_of-given {𝓁, _}
+month_of = record {
+  loop-month = λ now. (now.month ≤ 12) × (month_after (12 - now.month) now.month now.args.name.now ≡ specs_month_of now.args.name.now);
+}
+
+abbrev pub days_of_years {𝓁} : days_of_years-given {𝓁, _}
+days_of_years = record { loop-year = λ now. (now.days ≡ years_before now.year) × (now.days ≤ 366 * now.year) }
+
+abbrev pub days_of_months {𝓁} : days_of_months-given {𝓁, _}
+days_of_months = record { loop-month = λ now. (now.days ≡ months_before now.args.leap now.month) × (now.days ≤ 31 * now.month) }
+
+abbrev pub first_size {𝓁} : first_size-given {𝓁, _}
+first_size = record {
+  loop-count = λ now.
+    (now.count ≤ length now.args.response.now)
+    × (now.count + line_size_of (drop now.count now.args.response.now) ≡ line_size_of now.args.response.now);
+}

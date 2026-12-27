@@ -1,0 +1,77 @@
+-- 書いた日付は、必ず同じ時刻として読める。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.dates.crate.proofs.Forms use as_new
+from Rattle.dates.crate.proofs.Reads use reads
+from Rattle.dates.crate.proofs.Walking use day_fits, there_and_back
+from Rattle.dates.specs.Calendar use Moment, day_in, end_of_time, moment, to_seconds, weekday
+from Rattle.dates.specs.Reading use at, claimed, fixed, month_of, pair, read_date, same
+from Rattle.dates.specs.Spelling use date, day_name, month_name, text, two, zone
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Three : List ℕ → Type 0
+Three name = (a b c : ℕ) × (name ≡ [ a, b, c ])
+
+three_in_day : (day : ℕ) → day < 7 → Three (day_name day)
+three_in_day zero _ = (_, _, _, refl)
+three_in_day (suc zero) _ = (_, _, _, refl)
+three_in_day (suc (suc zero)) _ = (_, _, _, refl)
+three_in_day (suc (suc (suc zero))) _ = (_, _, _, refl)
+three_in_day (suc (suc (suc (suc zero)))) _ = (_, _, _, refl)
+three_in_day (suc (suc (suc (suc (suc zero))))) _ = (_, _, _, refl)
+three_in_day (suc (suc (suc (suc (suc (suc zero)))))) _ = (_, _, _, refl)
+three_in_day (suc (suc (suc (suc (suc (suc (suc _))))))) short = absurd (omega only short)
+
+three_in_month : (month : ℕ) → month < 12 → Three (month_name month) × (month_of (month_name month) ≡ month)
+three_in_month zero _ = ((_, _, _, refl), refl)
+three_in_month (suc zero) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc zero)) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc zero))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc zero)))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc zero))))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc (suc zero)))))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) _ = ((_, _, _, refl), refl)
+three_in_month (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc _)))))))))))) short = absurd (omega only short)
+
+two_back : (value : ℕ) → (48 + value / 10 - 48) * 10 + (48 + value % 10 - 48) ≡ value
+two_back value = omega
+
+same_self : (xs : List ℕ) → same xs xs ≡ true
+same_self [] = refl
+same_self (x ∷ rest) = ap (λ b. b && same rest rest) {y = true} grind_qf ∙ same_self rest
+
+-- 名前を 3 文字に分けて書けば、決まった位置から値を取り出せる
+taken : (day_text month_text : List ℕ) (it : Moment) → Three day_text → Three month_text
+    → let value = day_text ++ text ", " ++ two (it.day + 1) ++ text " " ++ month_text ++ text " "
+        ++ two (it.year / 100) ++ two (it.year % 100) ++ text " "
+        ++ two it.hour ++ text ":" ++ two it.minute ++ text ":" ++ two it.second ++ zone in
+      (length value ≡ 29) × (at value 3 ≡ 44) × (pair value 12 * 100 + pair value 14 ≡ it.year)
+      × (month_of (take 3 (drop 8 value)) ≡ month_of month_text) × (pair value 5 - 1 ≡ it.day)
+      × (pair value 17 ≡ it.hour) × (pair value 20 ≡ it.minute) × (pair value 23 ≡ it.second)
+taken day_text month_text it (a, b, c, days) (d, e, f, months) = rw (days, months)
+    (refl, refl, omega only (two_back (it.year / 100), two_back (it.year % 100)), refl, omega only (two_back (it.day + 1)),
+      two_back it.hour, two_back it.minute, two_back it.second)
+
+-- **書いたものを読むと、元の時刻に戻る**
+pub again : (now seconds : ℕ) → seconds < end_of_time → read_date now (date seconds) ≡ some seconds
+again now seconds soon =
+    let it = moment seconds in
+    let fits = day_fits (seconds / 86400) (grind only soon) in
+    let names = three_in_month it.month (omega only fits.2) in
+    let (size, comma, year, month, day, hour, minute, second) =
+      taken (day_name (weekday seconds)) (month_name it.month) it (three_in_day (weekday seconds) omega) names.0 in
+    let value = date seconds in
+    let claims : claimed value ≡ seconds = rw (year, month, names.1, day, hour, minute, second) (there_and_back seconds) in
+    let written : fixed value ≡ some seconds =
+      sym (reads value size refl (subst (λ k. 1970 ≤ k) (sym year) fits.1) (subst (λ k. k ≤ 9999) (sym year) fits.0)
+        (sym claims) soon refl (sym (same_self value))) in
+    sym (as_new now value size comma) ∙ written

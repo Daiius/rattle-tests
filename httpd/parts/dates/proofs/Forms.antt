@@ -1,0 +1,67 @@
+-- 3 つの書き方のうち、どれとして読むか。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.dates.specs.Calendar use day_in
+from Rattle.dates.specs.Reading use at, fixed, from_850, from_asctime, is_850, is_asctime, read_date
+from native.Bool use eqb, leb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev is_new : List ℕ → Bool
+is_new value = eqb (length value) 29 && eqb (at value 3) 44
+
+abbrev front_of : List ℕ → List ℕ
+front_of value = take (length value - 22) value
+
+abbrev rest_of : List ℕ → List ℕ
+rest_of value = drop (length value - 22) value
+
+abbrev is_old : List ℕ → Bool
+is_old value = leb 30 (length value) && is_850 (front_of value) (rest_of value)
+
+-- 3 つの問いの答えが決まれば、読み方が決まる
+abbrev chosen : (now : ℕ) (value : List ℕ) (new asctime old : Bool) → Option ℕ
+chosen now value new asctime old =
+    cond new (fixed value)
+      (cond asctime (fixed (from_asctime value)) (cond old (fixed (from_850 (day_in (now / 86400)).0 value (rest_of value))) none))
+
+choose : (now : ℕ) (value : List ℕ) {new asctime old : Bool} → is_new value ≡ new → is_asctime value ≡ asctime
+    → is_old value ≡ old → chosen now value new asctime old ≡ read_date now value
+choose now value {new} {asctime} {old} first second third =
+    sym (ap (λ b. chosen now value b (is_asctime value) (is_old value)) first
+      ∙ ap (λ b. chosen now value new b (is_old value)) second ∙ ap (λ b. chosen now value new asctime b) third)
+
+pub not_new : (value : List ℕ) → ¬ (length value ≡ 29) → is_new value ≡ false
+not_new value size = grind only size
+
+pub not_comma : (value : List ℕ) → ¬ (at value 3 ≡ 44) → is_new value ≡ false
+not_comma value comma = grind only comma
+
+pub as_new : (now : ℕ) (value : List ℕ) → length value ≡ 29 → at value 3 ≡ 44 → fixed value ≡ read_date now value
+as_new now value size comma = choose now value {new = true} (grind only (size, comma)) refl refl
+
+pub as_asctime : (now : ℕ) (value : List ℕ) → length value ≡ 24 → at value 3 ≡ 32 → at value 7 ≡ 32 → at value 10 ≡ 32
+    → at value 19 ≡ 32 → fixed (from_asctime value) ≡ read_date now value
+as_asctime now value size a b c d =
+    choose now value {new = false} {asctime = true} (grind only size) (grind only (size, a, b, c, d)) refl
+
+pub too_short : (now : ℕ) (value : List ℕ) → is_new value ≡ false → is_asctime value ≡ false → length value < 30
+    → none ≡ read_date now value
+too_short now value new asctime short =
+    choose now value {new = false} {asctime = false} {old = false} new asctime (grind only short)
+
+pub as_850 : (now : ℕ) (value : List ℕ) {old : Bool} → 30 ≤ length value → old ≡ is_850 (front_of value) (rest_of value)
+    → cond old (fixed (from_850 (day_in (now / 86400)).0 value (rest_of value))) none ≡ read_date now value
+as_850 now value {old} long is =
+    choose now value {new = false} {asctime = false} (grind only long) (grind only long) (grind only (long, is))
+
+pub length_drop : (count : ℕ) (value : List ℕ) → length (drop count value) ≡ length value - count
+length_drop zero _ = omega
+length_drop (suc _) [] = omega
+length_drop (suc count) (_ ∷ rest) = length_drop count rest ∙ omega
+
+pub last_22 : (value : List ℕ) → 30 ≤ length value → length (rest_of value) ≡ 22
+last_22 value long = length_drop (length value - 22) value ∙ omega only long

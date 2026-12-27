@@ -1,0 +1,126 @@
+-- 約束が意図どおりの意味になっているかの確認。
+
+from Prim.Native.Nat use ℕ
+from Rattle.dates.specs use date, end_of_time, read_date, stamped
+from Rattle.dates.specs.Spelling use text
+from std.Option use none, some
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- RFC 9110 5.6.7 節の例
+in_the_rfc : date 784111777 ≡ text "Sun, 06 Nov 1994 08:49:37 GMT"
+in_the_rfc = refl
+
+the_first : date 0 ≡ text "Thu, 01 Jan 1970 00:00:00 GMT"
+the_first = refl
+
+-- 毎月の末日。曜日も全部出てくる
+each_month : (date 1675160430 ≡ text "Tue, 31 Jan 2023 10:20:30 GMT")
+    × (date 1677579630 ≡ text "Tue, 28 Feb 2023 10:20:30 GMT")
+    × (date 1680258030 ≡ text "Fri, 31 Mar 2023 10:20:30 GMT")
+    × (date 1682850030 ≡ text "Sun, 30 Apr 2023 10:20:30 GMT")
+    × (date 1685528430 ≡ text "Wed, 31 May 2023 10:20:30 GMT")
+    × (date 1688120430 ≡ text "Fri, 30 Jun 2023 10:20:30 GMT")
+    × (date 1690798830 ≡ text "Mon, 31 Jul 2023 10:20:30 GMT")
+    × (date 1693477230 ≡ text "Thu, 31 Aug 2023 10:20:30 GMT")
+    × (date 1696069230 ≡ text "Sat, 30 Sep 2023 10:20:30 GMT")
+    × (date 1698747630 ≡ text "Tue, 31 Oct 2023 10:20:30 GMT")
+    × (date 1701339630 ≡ text "Thu, 30 Nov 2023 10:20:30 GMT")
+    × (date 1704018030 ≡ text "Sun, 31 Dec 2023 10:20:30 GMT")
+each_month = (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- うるう年は 4 年ごと。ただし 100 で割り切れる年は除き、400 で割り切れる年は除かない
+leap_years : (date 1709164800 ≡ text "Thu, 29 Feb 2024 00:00:00 GMT")
+    × (date 951782400 ≡ text "Tue, 29 Feb 2000 00:00:00 GMT")
+    × (date 4107542399 ≡ text "Sun, 28 Feb 2100 23:59:59 GMT")
+    × (date 4107542400 ≡ text "Mon, 01 Mar 2100 00:00:00 GMT")
+leap_years = (refl, refl, refl, refl)
+
+-- 年の変わり目と、書ける最後の時刻
+the_ends : (date 1735689599 ≡ text "Tue, 31 Dec 2024 23:59:59 GMT")
+    × (date 1735689600 ≡ text "Wed, 01 Jan 2025 00:00:00 GMT")
+    × (date 253402300799 ≡ text "Fri, 31 Dec 9999 23:59:59 GMT")
+    × (end_of_time ≡ 253402300800)
+the_ends = (refl, refl, refl, refl)
+
+-- 書いたものを読むと元の時刻に戻ることは、`Again.antt` の `again` が、すべての時刻について示す
+
+-- ---- 読み取り。`now` は 2026 年の終わりごろ
+
+abbrev now : ℕ
+now = 1798000000
+
+-- 3 つの書き方で、同じ時刻
+three_forms : (read_date now (text "Sun, 06 Nov 1994 08:49:37 GMT") ≡ some 784111777)
+    × (read_date now (text "Sunday, 06-Nov-94 08:49:37 GMT") ≡ some 784111777)
+    × (read_date now (text "Sun Nov  6 08:49:37 1994") ≡ some 784111777)
+three_forms = (refl, refl, refl)
+
+-- 曜日の長い名前と、1 桁・2 桁の日
+old_days : (read_date now (text "Sunday, 07-May-23 01:02:03 GMT") ≡ some 1683421323)
+    × (read_date now (text "Monday, 08-May-23 01:02:03 GMT") ≡ some 1683507723)
+    × (read_date now (text "Tuesday, 09-May-23 01:02:03 GMT") ≡ some 1683594123)
+    × (read_date now (text "Wednesday, 10-May-23 01:02:03 GMT") ≡ some 1683680523)
+    × (read_date now (text "Thursday, 11-May-23 01:02:03 GMT") ≡ some 1683766923)
+    × (read_date now (text "Friday, 12-May-23 01:02:03 GMT") ≡ some 1683853323)
+    × (read_date now (text "Saturday, 13-May-23 01:02:03 GMT") ≡ some 1683939723)
+    × (read_date now (text "Tue May  9 01:02:03 2023") ≡ some 1683594123)
+    × (read_date now (text "Wed May 10 01:02:03 2023") ≡ some 1683680523)
+old_days = (refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- 2 桁の年は、50 年先までに入る、最も遅い年とみなす
+two_digits : (read_date now (text "Wednesday, 01-Jan-76 00:00:00 GMT") ≡ some 3345062400)
+    × (read_date now (text "Saturday, 01-Jan-77 00:00:00 GMT") ≡ some 220924800)
+    × (read_date now (text "Saturday, 01-Jan-00 00:00:00 GMT") ≡ some 946684800)
+two_digits = (refl, refl, refl)
+
+-- 2060 年から見ると、`05` と `10` は次の世紀、`11` は今の世紀の年になる
+next_century : (read_date 2840140800 (text "Thursday, 01-Jan-05 00:00:00 GMT") ≡ some 4260211200)
+    × (read_date 2840140800 (text "Wednesday, 01-Jan-10 00:00:00 GMT") ≡ some 4417977600)
+    × (read_date 2840140800 (text "Saturday, 01-Jan-11 00:00:00 GMT") ≡ some 1293840000)
+next_century = (refl, refl, refl)
+
+-- 曜日が違う、ない日付、GMT でない、時が 24、1970 年より前、空、長すぎる。古い書き方は、区切りの違うものも
+refused : (read_date now (text "Mon, 06 Nov 1994 08:49:37 GMT") ≡ none)
+    × (read_date now (text "Mon, 30 Feb 2026 00:00:00 GMT") ≡ none)
+    × (read_date now (text "Sun, 06 Nov 1994 08:49:37 JST") ≡ none)
+    × (read_date now (text "Sat, 05 Nov 1994 24:00:00 GMT") ≡ none)
+    × (read_date now (text "Wed, 31 Dec 1969 23:59:59 GMT") ≡ none)
+    × (read_date now (text "") ≡ none)
+    × (read_date now (text "Sun, 06 Nov 1994 08:49:37 GMT ") ≡ none)
+    × (read_date now (text "Sumday, 06-Nov-94 08:49:37 GMT") ≡ none)
+    × (read_date now (text "Sunday, 06 Nov-94 08:49:37 GMT") ≡ none)
+    × (read_date now (text "Sunday, 06-Nov 94 08:49:37 GMT") ≡ none)
+    × (read_date now (text "Sunday, 06-Nov-94-08:49:37 GMT") ≡ none)
+    × (read_date now (text "Sunday, 06-Nov-94 08:49:37 JST") ≡ none)
+    × (read_date now (text "Sunday,-06-Nov-94 08:49:37 GMT") ≡ none)
+    × (read_date now (text "Sun-Nov  6 08:49:37 1994") ≡ none)
+    × (read_date now (text "Sun Nov- 6 08:49:37 1994") ≡ none)
+    × (read_date now (text "Sun Nov  6-08:49:37 1994") ≡ none)
+    × (read_date now (text "Sun Nov  6 08:49:37-1994") ≡ none)
+refused = (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- 読める最初と最後の時刻
+read_ends : (read_date now (text "Thu, 01 Jan 1970 00:00:00 GMT") ≡ some 0)
+    × (read_date now (text "Fri, 31 Dec 9999 23:59:59 GMT") ≡ some 253402300799)
+read_ends = (refl, refl)
+
+-- 年が明けた瞬間に、2 桁の年の読み方が 1 年分ずれる。2000 年には、`00` は 2000 年である
+new_year : (read_date 1798761599 (text "Saturday, 01-Jan-77 00:00:00 GMT") ≡ some 220924800)
+    × (read_date 1798761600 (text "Friday, 01-Jan-77 00:00:00 GMT") ≡ some 3376684800)
+    × (read_date 959817600 (text "Saturday, 01-Jan-00 00:00:00 GMT") ≡ some 946684800)
+new_year = (refl, refl, refl)
+
+-- ---- 応答に入れる
+
+abbrev crlf : List ℕ
+crlf = [ 13, 10 ]
+
+abbrev plain : List ℕ
+plain = text "HTTP/1.1 200 OK" ++ (crlf ++ (text "Content-Length: 1" ++ (crlf ++ (crlf ++ text "a"))))
+
+-- 1 行目のすぐ後ろに入り、ほかは変わらない。時計が読めなければ、入れない
+with_date : (stamped (some 784111777) plain ≡ text "HTTP/1.1 200 OK" ++ (crlf ++ (text "Date: Sun, 06 Nov 1994 08:49:37 GMT"
+      ++ (crlf ++ (text "Content-Length: 1" ++ (crlf ++ (crlf ++ text "a")))))))
+    × (stamped none plain ≡ plain)
+with_date = (refl, refl)

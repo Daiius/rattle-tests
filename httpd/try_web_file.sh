@@ -13,7 +13,7 @@ site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $site' EXIT
 sleep 0.5
 python3 - "$site/public/big" $pid <<'PY'
-import os, select, socket, sys, time
+import calendar, email.utils, os, select, socket, sys, time
 failed = 0; big = open(sys.argv[1], "rb").read(); pid = sys.argv[2]
 def fds(): return len(os.listdir(f"/proc/{pid}/fd"))
 def ticks(): return sum(map(int, open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[11:13]))
@@ -58,6 +58,19 @@ check("directory と FIFO は 404、大きすぎる file は 500。* を付け�
 check("ない file は、* でも 404", condition("*", "/nothing").startswith(b"HTTP/1.1 404"))
 s = connect(); s.sendall(f"GET /small HTTP/1.1\r\nHost: a\r\nIf-None-Match: {tag}\r\n\r\n".encode()); first = s.recv(65536)
 s.sendall(request("/small")); check("304 のあとも、同じ接続で続けられる", same(first) and whole(rest(s)))
+# 日付（Date）。どの応答にも、1 行目のすぐ後ろに、応答したときの時刻を付ける
+def dated(got, since):
+    second = got.split(b"\r\n")[1].decode()
+    if not second.startswith("Date: ") or got.count(b"\r\nDate: ") != 1: return False
+    at = calendar.timegm(time.strptime(second[6:], "%a, %d %b %Y %H:%M:%S GMT"))
+    return second[6:] == email.utils.formatdate(at, usegmt=True) and int(since) <= at <= time.time()
+def answers():
+    for path, more in (("/", ""), ("/small", ""), ("/nothing", ""), ("/huge", ""), ("/small", f"If-None-Match: {tag}\r\n"), ("/small", 'If-Match: "x"\r\n'), ("/small", "Range: bytes=1-2\r\n"), ("/small", "Range: bytes=9-\r\n"), ("/small", "Host: b\r\n")):
+        s = connect(); s.sendall(f"GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n{more}\r\n".encode()); yield rest(s)
+since = time.time(); every = list(answers())
+check("どの応答にも Date がある", all(dated(got, since) for got in every), " ".join(got[9:12].decode() for got in every))
+s = connect(); s.sendall(b"GET /small HTTP/1.1\r\nHost: a\r\n\r\n"); first = s.recv(65536); time.sleep(1.1); since = time.time(); s.sendall(request("/small"))
+check("同じ接続の次の応答では、時計を読み直す", dated(rest(s), since))
 # 範囲（Range）。big の中身と突き合わせる
 def part(ranges, path="/big", method="GET", more=""):
     s = connect(); s.sendall(f"{method} {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n{''.join(f'Range: {it}' + chr(13) + chr(10) for it in ranges)}{more}\r\n".encode()); return rest(s)

@@ -52,3 +52,9 @@ take_after [] b m = let same : 0 + m ≡ m = omega in ap (λ k. take k b) same
 take_after (x ∷ a) b m =
     let same : length (x ∷ a) + m ≡ suc (length a + m) = omega in
     ap (λ k. take k (x ∷ (a ++ b))) same ∙ ap (x ∷◌) (take_after a b m)
+
+pub drop_front_is : (xs ys : List ℕ) (n : ℕ) → length xs ≡ n → drop n (xs ++ ys) ≡ ys
+drop_front_is [] ys zero _ = refl
+drop_front_is [] ys (suc n) size = absurd (omega only size)
+drop_front_is (x ∷ rest) ys zero size = absurd (omega only size)
+drop_front_is (x ∷ rest) ys (suc n) size = drop_front_is rest ys n (omega only size)

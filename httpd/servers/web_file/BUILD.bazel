@@ -4,6 +4,7 @@ rattle_binary(
     name = "web_file",
     deps = [
         "//httpd/parts/answers",
+        "//httpd/parts/dates",
         "//httpd/parts/files",
         "//httpd/parts/request",
         "@rattle//library/std",
