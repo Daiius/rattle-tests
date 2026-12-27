@@ -6,7 +6,7 @@
 --   exits_when_asked  正常に終わるのは、signal の知らせがあったときだけ
 --   last_step       合間から合間への 1 歩は、眠るか、待ち受けについて 1 回呼び出すか、slot 1 つの番。どれも、してよいときにだけ起きる
 --   nobody_waits    「並んでいる接続はない」と思っているなら、そう分かった呼び出しがある
--- 条件の漏れは `httpd/weaken_specs.py epoll` で探す。
+-- 条件の漏れは `tools/weaken_specs.py epoll` で探す。
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
@@ -710,7 +710,7 @@ registers_what_it_opened _ _ _ (blocks _ it) = inl it
 registers_what_it_opened _ _ _ (asks _ middle call _ _) = inr (middle, call, inl refl)
 registers_what_it_opened _ _ _ (registers _ signals middle opening call _ _ is it) = inr (middle, opening, inr (signals, call, refl, is, it))
 
--- ---- 値の誤り（`weaken_specs.py --values` が見つけたもの）
+-- ---- 値の誤り（`tools/weaken_specs.py` が見つけたもの）
 
 -- 並んでいるかもしれないと思っている 3 つの状態では、空いた slot があれば眠れない
 no_sleep_when_due : (door : Door) → (door ≡ due) ⊎ (door ≡ queued) ⊎ (door ≡ overdue) → MaySleep door (replicate slots []) → ⊥

@@ -1,8 +1,13 @@
 -- 仕様が意図どおりの意味になっているかの確認。
 
-from Rattle.clock.specs use is_late
+from Prim.Native.Nat use ℕ
+from Rattle.clock.specs use Asked, Asking, AsksClock, is_late, seconds
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use request
+from RattleIntegers.Integer use pos
 from std.Bool use false, true
-from std.Option use none, some
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
 
 nine_seconds : is_late (some 100) (some 109) ≡ false
@@ -14,3 +19,22 @@ ten_seconds = refl
 -- 時計が読めなければ、時間切れとして扱う
 no_clock : (is_late none (some 100) ≡ true) × (is_late (some 100) none ≡ true)
 no_clock = (refl, refl)
+
+-- ---- 値の誤り（`tools/weaken_specs.py` が見つけたもの）
+
+-- 読むのは CLOCK_MONOTONIC（1 番）。時刻合わせで戻ることのある CLOCK_REALTIME（0 番）ではない
+asks_monotonic : (call : Exchange) → AsksClock call → call.request ≡ request "clock_gettime" [ 1 ] []
+asks_monotonic _ is = is
+
+-- 秒は、返ってきた最初の 8 bytes（little endian）。そのあとの 8 bytes はナノ秒で、秒には混ざらない
+reads_seconds : (call : Exchange) → call.result ≡ pos 0
+    → call.received ≡ [ [ 2, 1, 0, 0, 0, 0, 0, 0, 9, 9, 9, 0, 0, 0, 0, 0 ] ] → seconds call ≡ some 258
+reads_seconds _ worked came = rw (worked, came) refl
+
+-- 時計は 1 回だけ読む。答えは、その呼び出しのもの
+asked_once : (answer : Option ℕ) (before after : List Exchange) → Asked answer before after
+    → (call : Exchange) × (before ++ [ call ] ≡ after) × AsksClock call × (answer ≡ seconds call)
+asked_once _ _ _ facts = facts
+
+asking_once : (before after : List Exchange) → Asking before after → (call : Exchange) × (before ++ [ call ] ≡ after) × AsksClock call
+asking_once _ _ facts = facts

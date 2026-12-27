@@ -1,8 +1,8 @@
 -- 仕様が意図どおりの意味になっているかの確認。コードには触れず、仕様だけから導く。
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌/◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌/◌, ◌≤◌
 from Rattle.files.specs use decimal, file_page, is_file_byte, is_file_name, kind_of, path_of, text
-from Rattle.files.specs use after_size, before_kind, before_size
+from Rattle.files.specs use after_size, before_kind, before_size, digit, largest, located, new_line, placed_at, tag_of, tagged_page
 from Rattle.request.specs.Fields use number
 from Rattle.request.specs.Headers use every
 from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing
@@ -10,6 +10,7 @@ from native.Bool use eqb, leb, ltb
 from native.List use drop, length
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- 名前
@@ -80,3 +81,35 @@ head_then_contents name contents stays = sym
         (append_assoc before_size _ contents ∙ ap (before_size ++◌)
           (append_assoc (decimal (length contents)) _ contents ∙ ap (decimal (length contents) ++◌)
             (append_assoc (after_size stays) [] contents)))))
+
+-- ---- 値の誤り（`tools/weaken_specs.py` が見つけたもの）
+
+-- RFC 9110 14.1.2 節の例。10000 bytes の file で、最初の 500、次の 500、最後の 500（書き方は 2 通り）、最初と最後の 1 byte
+ranges_of_the_rfc : (located 10000 (some 0, some 499) ≡ some (0, 500)) × (located 10000 (some 500, some 999) ≡ some (500, 1000))
+    × (located 10000 (none, some 500) ≡ some (9500, 10000)) × (located 10000 (some 9500, none) ≡ some (9500, 10000))
+    × (located 10000 (some 0, some 0) ≡ some (0, 1)) × (located 10000 (none, some 1) ≡ some (9999, 10000))
+ranges_of_the_rfc = (refl, refl, refl, refl, refl, refl)
+
+-- 終わりが file より後ろなら、終わりまで。始まりが file の外か、逆向きか、0 bytes なら、返せるものはない
+ranges_at_the_end : (located 10000 (some 9990, some 10000) ≡ some (9990, 10000)) × (located 10000 (some 9999, some 9999) ≡ some (9999, 10000))
+    × (located 10000 (some 10000, some 10001) ≡ none) × (located 10000 (some 10000, none) ≡ none)
+    × (located 10000 (some 5, some 3) ≡ none) × (located 10000 (none, some 0) ≡ none)
+ranges_at_the_end = (refl, refl, refl, refl, refl, refl)
+
+-- `Content-Range` の終わりの番号は、範囲に含まれる（RFC 9110 14.4 節の例）
+range_is_inclusive : placed_at 42 1234 1234 ≡ new_line ++ text "Content-Range: bytes 42-1233/1234"
+range_is_inclusive = refl
+
+-- 印は、16 進で 16 桁ずつの 3 つの数を、`"` で囲んだもの
+tag_example : tag_of 10 159 0xabcdef ≡ text "\"000000000000000a000000000000009f0000000000abcdef\""
+tag_example = refl
+
+-- 送る file は 64 KiB より小さいものだけ
+largest_is : largest ≡ 64 * 1024
+largest_is = refl
+
+-- 印を付けた応答でも、GET の応答は、HEAD の応答の後ろに中身を付けたもの
+tagged_head_then_contents :
+    (tagged_page (text "\"1\"") (text "a.txt") (text "hi") false true ++ text "hi" ≡ tagged_page (text "\"1\"") (text "a.txt") (text "hi") true true)
+    × (tagged_page (text "\"1\"") (text "a.txt") (text "hi") false false ++ text "hi" ≡ tagged_page (text "\"1\"") (text "a.txt") (text "hi") true false)
+tagged_head_then_contents = (refl, refl)

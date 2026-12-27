@@ -513,7 +513,7 @@ every_call_is_next : (earlier : Log) (session : ℕ) (call : Exchange) → Servi
     → Serving earlier × IsNext earlier call session
 every_call_is_next _ _ _ facts = facts
 
--- ---- 値の誤り（`weaken_specs.py --values` が見つけたもの）
+-- ---- 値の誤り（`tools/weaken_specs.py` が見つけたもの）
 
 -- 待ち受けるのは 127.0.0.1 の 18085 番だけ。bytes の並びは std の仕様に従う
 only_from_here : address ≡ address_bytes (inl (record { ip = 127 * 2 ^ 24 + 1; port = 18085 }))
