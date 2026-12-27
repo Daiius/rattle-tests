@@ -1033,7 +1033,7 @@ error: as printed, the two types first differ where one has `known.split_at-2.re
 
 ## request_any_coding
 
-source: `f1445e6942ab3bd6`、Rattle: `c3ee4e107`
+source: `93131d09400101d2`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1042,7 +1042,7 @@ goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.na
 
 ## request_any_expectation
 
-source: `478cbf8e12e16ccc`、Rattle: `c3ee4e107`
+source: `7f1fa0a30de0a984`、Rattle: `c3ee4e107`
 
 ```
 error: `is_expecting` has goals that its tactic doesn't prove
@@ -1051,7 +1051,7 @@ goal returns, line 738 : ⟦result ≡ specs.is_expecting (header.name.now, head
 
 ## request_any_host_value
 
-source: `9bd9ecfd58018920`、Rattle: `c3ee4e107`
+source: `f98a223a70c90596`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1060,7 +1060,7 @@ goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.na
 
 ## request_any_unit
 
-source: `22402115fad7e846`、Rattle: `c3ee4e107`
+source: `30eea708875c0825`、Rattle: `c3ee4e107`
 
 ```
 error: `byte_range` has goals that its tactic doesn't prove
@@ -1071,7 +1071,7 @@ goal returns, line 870 : ⟦result ≡ specs.byte_range value.now⟧ where value
 
 ## request_chunked
 
-source: `246dec36db853052`、Rattle: `c3ee4e107`
+source: `3d5c54d1af8d57df`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1080,7 +1080,7 @@ goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.na
 
 ## request_control_bytes
 
-source: `e21b0197c7126de4`、Rattle: `c3ee4e107`
+source: `e0ff6902bf0af236`、Rattle: `c3ee4e107`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
@@ -1089,7 +1089,7 @@ goal loop-byte-preserved, line 197 : is_target.loop-byte { this-call = this-call
 
 ## request_decimal_chunk
 
-source: `b92f507cb8e3ad63`、Rattle: `c3ee4e107`
+source: `acc4066e0fae7ab8`、Rattle: `c3ee4e107`
 
 ```
 error: `step` has goals that its tactic doesn't prove
@@ -1098,7 +1098,7 @@ goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = ar
 
 ## request_empty_method
 
-source: `5dee82e1d3488b16`、Rattle: `c3ee4e107`
+source: `03846fb2619792b5`、Rattle: `c3ee4e107`
 
 ```
 error: `is_method` has goals that its tactic doesn't prove
@@ -1107,7 +1107,7 @@ goal returns, line 124 : ⟦result ≡ specs.is_method bytes.now⟧ where bytes 
 
 ## request_empty_path
 
-source: `981405b919bf1898`、Rattle: `c3ee4e107`
+source: `1c112a4b94e213dc`、Rattle: `c3ee4e107`
 
 ```
 error: `target_path` has goals that its tactic doesn't prove
@@ -1116,7 +1116,7 @@ goal returns, line 190 : ⟦result.now ≡ specs.target_path target.now⟧ where
 
 ## request_exact_case
 
-source: `6d014746228773bf`、Rattle: `c3ee4e107`
+source: `f690a4dd857d6020`、Rattle: `c3ee4e107`
 
 ```
 error: `needs.same_name-returns-then-lower-lower-goal`: module `Rattle.request_exact_case.crate.needs` has no `same_name-returns-then-lower-lower-goal` that can
@@ -1127,7 +1127,7 @@ goal returns-then-one-other, line 308 : ⟦result ≡ specs.same_name one.now ot
 
 ## request_first_of_two
 
-source: `ff5faf7bf78d0469`、Rattle: `c3ee4e107`
+source: `98b69e4eda64e9de`、Rattle: `c3ee4e107`
 
 ```
 error: `lone` has goals that its tactic doesn't prove
@@ -1136,7 +1136,7 @@ goal rows-preserved, line 897 : lone.rows { this-call = this-call; args = args; 
 
 ## request_first_row_only
 
-source: `af3fd4eebe7dcd12`、Rattle: `c3ee4e107`
+source: `20249592cbaa84a3`、Rattle: `c3ee4e107`
 
 ```
 error: `stays_open` has goals that its tactic doesn't prove
@@ -1145,7 +1145,7 @@ goal returns-then-len-len, line 729 : ⟦result ≡ specs.stays_open input.now�
 
 ## request_first_tag_only
 
-source: `82d84749a75cc641`、Rattle: `c3ee4e107`
+source: `33a1f4269a19fb67`、Rattle: `c3ee4e107`
 
 ```
 error: expected type `◌≡◌ {?ℓ9} {A = ?5 this_target known} (?6 this_target known) (?7 this_target known)`, but this has type `known.len.result ≤ known.len-2.res
@@ -1154,7 +1154,7 @@ error: expected type `known.len.result ≢ known.len-2.result`, but this has typ
 
 ## request_forgets_body
 
-source: `111d28df864f2d54`、Rattle: `c3ee4e107`
+source: `1aa8990644a50a1e`、Rattle: `c3ee4e107`
 
 ```
 error: `finish` has goals that its tactic doesn't prove
@@ -1163,7 +1163,7 @@ goal returns, line 616 : ⟦result ≡ specs.add_to used (specs.body_size (specs
 
 ## request_if_match_as_none
 
-source: `27c06138403a0066`、Rattle: `c3ee4e107`
+source: `f735a303f4244c46`、Rattle: `c3ee4e107`
 
 ```
 error: `lacks_tag` has goals that its tactic doesn't prove
@@ -1172,7 +1172,7 @@ goal returns, line 840 : ⟦result ≡ specs.lacks_tag input.now tag.now⟧ wher
 
 ## request_if_match_takes_weak
 
-source: `9f83753642ce6e81`、Rattle: `c3ee4e107`
+source: `f1a9d7e8a0000bc0`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
@@ -1181,7 +1181,7 @@ goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ wh
 
 ## request_ignores_close
 
-source: `56e6a2d6770d5bdb`、Rattle: `c3ee4e107`
+source: `e2ffc9ab8c857a8c`、Rattle: `c3ee4e107`
 
 ```
 error: `allows_next` has goals that its tactic doesn't prove
@@ -1190,7 +1190,7 @@ goal returns, line 709 : ⟦result ≡ specs.allows_next (header.name.now, heade
 
 ## request_ignores_if_range
 
-source: `d752259db4eddf38`、Rattle: `c3ee4e107`
+source: `61568fc02594d5a6`、Rattle: `c3ee4e107`
 
 ```
 error: `asks_range` has goals that its tactic doesn't prove
@@ -1200,7 +1200,7 @@ goal returns, line 919 : ⟦result ≡ specs.asks_range input.now tag.now⟧ whe
 
 ## request_last_expectation
 
-source: `7c0f208ceff577b5`、Rattle: `c3ee4e107`
+source: `a805e516f5fd1b8b`、Rattle: `c3ee4e107`
 
 ```
 error: `expects` has goals that its tactic doesn't prove
@@ -1209,7 +1209,7 @@ goal rows-preserved, line 758 : expects.rows { this-call = this-call; args = arg
 
 ## request_last_row_only
 
-source: `de0db46eb3f7de6b`、Rattle: `c3ee4e107`
+source: `b1d8657ad9e9a527`、Rattle: `c3ee4e107`
 
 ```
 error: `tag_in` has goals that its tactic doesn't prove
@@ -1218,7 +1218,7 @@ goal rows-preserved, line 819 : tag_in.rows { this-call = this-call; args = args
 
 ## request_length_then_chunked
 
-source: `bdd4216ee4797613`、Rattle: `c3ee4e107`
+source: `e980e81608dda87e`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1227,7 +1227,7 @@ goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.na
 
 ## request_line_feed_in_note
 
-source: `7a3b1d230679ec90`、Rattle: `c3ee4e107`
+source: `5d66dca2a5eef1a6`、Rattle: `c3ee4e107`
 
 ```
 error: `step` has goals that its tactic doesn't prove
@@ -1236,7 +1236,7 @@ goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = ar
 
 ## request_line_feed_only
 
-source: `3a6e648869f7c877`、Rattle: `c3ee4e107`
+source: `1f9c6cf6476a95bb`、Rattle: `c3ee4e107`
 
 ```
 error: `parse_header` has goals that its tactic doesn't prove
@@ -1245,7 +1245,7 @@ goal returns, line 289 : ⟦elim result [ Some it ↦ specs.parse_header row.now
 
 ## request_long_chunk
 
-source: `5b75ea3fe085e993`、Rattle: `c3ee4e107`
+source: `9dd575215691e7e2`、Rattle: `c3ee4e107`
 
 ```
 error: `step` has goals that its tactic doesn't prove
@@ -1254,7 +1254,7 @@ goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = ar
 
 ## request_no_authority
 
-source: `79858d3178fb719a`、Rattle: `c3ee4e107`
+source: `c369624b250ef27b`、Rattle: `c3ee4e107`
 
 ```
 error: `is_absolute` has goals that its tactic doesn't prove
@@ -1263,7 +1263,7 @@ goal returns, line 161 : ⟦result ≡ specs.is_absolute target.now⟧ where tar
 
 ## request_no_host
 
-source: `998c2e26a84037ac`、Rattle: `c3ee4e107`
+source: `16aecb8d74b4de51`、Rattle: `c3ee4e107`
 
 ```
 error: `finish` has goals that its tactic doesn't prove
@@ -1272,7 +1272,7 @@ goal returns, line 613 : ⟦result ≡ specs.add_to used (specs.body_size (specs
 
 ## request_no_return_after_chunk
 
-source: `baf17060239c91fa`、Rattle: `c3ee4e107`
+source: `a3231a46cdede0b9`、Rattle: `c3ee4e107`
 
 ```
 error: `step` has goals that its tactic doesn't prove
@@ -1281,7 +1281,7 @@ goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = ar
 
 ## request_no_version
 
-source: `f261b49c278d5c2a`、Rattle: `c3ee4e107`
+source: `b1d891ad4fda73ba`、Rattle: `c3ee4e107`
 
 ```
 error: `parse_line` has goals that its tactic doesn't prove
@@ -1290,7 +1290,7 @@ goal returns, line 222 : ⟦elim result [ Some it ↦ specs.parse_line input.now
 
 ## request_out_of_bounds
 
-source: `6b2bc4b257d7b3f5`、Rattle: `c3ee4e107`
+source: `aa40f08f6a0c52cd`、Rattle: `c3ee4e107`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
@@ -1299,7 +1299,7 @@ goal in_bounds-bytes, line 202 : 0 < (length args.bytes.now)
 
 ## request_overflow
 
-source: `6ec40bddd1781785`、Rattle: `c3ee4e107`
+source: `d9fd8461f85d7348`、Rattle: `c3ee4e107`
 
 ```
 error: `needs.content_length-returns-then-number-gt1000000000000000-goal`: module `Rattle.request_overflow.crate.needs` has no `content_length-returns-then-numb
@@ -1309,7 +1309,7 @@ goal loop-digit-preserved, line 406 : content_length.loop-digit { this-call = th
 
 ## request_query_space
 
-source: `04e727e56d2dbb7a`、Rattle: `c3ee4e107`
+source: `0d1210233baa9d7f`、Rattle: `c3ee4e107`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
@@ -1318,7 +1318,7 @@ goal loop-byte-preserved, line 197 : is_target.loop-byte { this-call = this-call
 
 ## request_refuses_dash
 
-source: `762d90a26a1ec12f`、Rattle: `c3ee4e107`
+source: `2e05ae9666881135`、Rattle: `c3ee4e107`
 
 ```
 error: `is_method` has goals that its tactic doesn't prove
@@ -1327,7 +1327,7 @@ goal returns-else-byte, line 121 : ⟦result ≡ specs.is_method bytes.now⟧ wh
 
 ## request_refuses_weak
 
-source: `b4df5f66862146d8`、Rattle: `c3ee4e107`
+source: `f78059a2b8f41c10`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
@@ -1336,7 +1336,7 @@ goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ wh
 
 ## request_reversed_range
 
-source: `31d737f986331a40`、Rattle: `c3ee4e107`
+source: `8a3002f1871a0c59`、Rattle: `c3ee4e107`
 
 ```
 error: `byte_range` has goals that its tactic doesn't prove
@@ -1345,7 +1345,7 @@ goal returns, line 870 : ⟦result ≡ specs.byte_range value.now⟧ where value
 
 ## request_skips_bad_row
 
-source: `81a5746c50894f27`、Rattle: `c3ee4e107`
+source: `506cdddb43a881ba`、Rattle: `c3ee4e107`
 
 ```
 error: record `needs.read_headers-known-16` has no field `in-Some` (did you mean `in-None`?)
@@ -1356,7 +1356,7 @@ goal rows-smaller-2, line 647 : (read_headers.rows-measure { args = { input = ar
 
 ## request_space_in_name
 
-source: `8098c6f33a9ff5f9`、Rattle: `c3ee4e107`
+source: `4f747a721d8b0bbf`、Rattle: `c3ee4e107`
 
 ```
 error: `is_name_byte` has goals that its tactic doesn't prove
@@ -1365,7 +1365,7 @@ goal returns, line 241 : ⟦result ≡ specs.is_name_byte byte⟧ where byte = a
 
 ## request_star_among_tags
 
-source: `74d1b6fed6779d61`、Rattle: `c3ee4e107`
+source: `069abc90490ca02b`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
@@ -1374,7 +1374,7 @@ goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ wh
 
 ## request_stops_at_zero
 
-source: `b71973d53c5ccacc`、Rattle: `c3ee4e107`
+source: `4a02bda02491cf54`、Rattle: `c3ee4e107`
 
 ```
 error: `step` has goals that its tactic doesn't prove
@@ -1383,7 +1383,7 @@ goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = ar
 
 ## request_swapped
 
-source: `356bf27d6f561fff`、Rattle: `c3ee4e107`
+source: `f46e89b84c5177f0`、Rattle: `c3ee4e107`
 
 ```
 error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
@@ -1393,7 +1393,7 @@ goal returns-clause-computed, line 675 : ⟦elim result [ Some it ↦ specs.pars
 
 ## request_tag_by_prefix
 
-source: `9c293bbe526343ab`、Rattle: `c3ee4e107`
+source: `213c79ebec61504b`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
@@ -1402,7 +1402,7 @@ goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ wh
 
 ## request_too_early
 
-source: `9ec50e3d7dd9f333`、Rattle: `c3ee4e107`
+source: `0c970fa4274e90cd`、Rattle: `c3ee4e107`
 
 ```
 error: `least` has goals that its tactic doesn't prove
@@ -1411,7 +1411,7 @@ goal returns, line 576 : ⟦result ≡ specs.least place⟧ where place = args.p
 
 ## request_two_hosts
 
-source: `42a0cd69b3a615ca`、Rattle: `c3ee4e107`
+source: `b1de230095d15bd6`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1420,7 +1420,7 @@ goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.na
 
 ## request_two_lengths
 
-source: `022357cc0ee4af1b`、Rattle: `c3ee4e107`
+source: `c4b1c338d43df63a`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
@@ -1429,7 +1429,7 @@ goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.na
 
 ## request_unbounded_chunk
 
-source: `5cf7795805b054b1`、Rattle: `c3ee4e107`
+source: `fa7ae606e372fda0`、Rattle: `c3ee4e107`
 
 ```
 error: `grown` has goals that its tactic doesn't prove
@@ -1438,7 +1438,7 @@ goal returns, line 472 : ⟦result ≡ specs.grown size⟧ where size = args.siz
 
 ## request_unfinished
 
-source: `a9bdcfec6477f30d`、Rattle: `c3ee4e107`
+source: `2545bdafe0a5a9f8`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.finish.result` (expected) and the other has `none` (found)
@@ -1450,7 +1450,7 @@ goal finish-then-row-eq13-requires, line 634 : ⟦(used + length body.now < 2 ^ 
 
 ## request_zero_in_value
 
-source: `59cf0878d474d05e`、Rattle: `c3ee4e107`
+source: `81661d347775e0dc`、Rattle: `c3ee4e107`
 
 ```
 error: `is_value_byte` has goals that its tactic doesn't prove
