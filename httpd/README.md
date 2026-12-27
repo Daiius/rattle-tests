@@ -218,7 +218,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 - `date` は、いまの書き方（IMF-fixdate）で書く。約束は `specs/Calendar.antt`（暦）と `Spelling.antt`（文字）。
 - `read_date` は、古い 2 つの書き方（RFC 850・asctime）も読む（`specs/Reading.antt`）。**書き直して元と同じになるものだけを受け付ける**ので、ない日付や曜日の違う日付は読まない。
-  2 桁の年は、50 年より先になるなら 1 つ前の世紀とみなす。`If-Modified-Since` などのために用意したもので、まだどの server も使っていない。
+  2 桁の年は、下 2 桁が同じ年のうち、50 年先までに入る最も遅い年とみなす。`If-Modified-Since` などのために用意したもので、まだどの server も使っていない。
 - `stamp` は、応答の 1 行目のすぐ後ろに `Date` の行を入れる（`specs/Stamping.antt`）。前に 37 bytes 空けて組み立てておき、動かすのは 1 行目だけ。
 - **書いたものを読むと、必ず元の時刻に戻る**（`proofs/Again.antt` の `again`）。曜日・毎月の末日・うるう年・年の境目は、`proofs/Meaning.antt` の具体例で確かめる。
 

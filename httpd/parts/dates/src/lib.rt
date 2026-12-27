@@ -188,8 +188,7 @@ fn full_year(this_year: u64, year: u64) -> u64
     requires { (this_year < 10000) × (year < 2300) }
     ensures value { result ≡ specs.full_year this_year year }
 {
-    let it = this_year / 100 * 100 + year;
-    if it > this_year + 50 { it.saturating_sub(100) } else { it }
+    (this_year + 50).saturating_sub(year) / 100 * 100 + year
 }
 
 /// RFC 850 の書き方を、いまの書き方に直す。`rest` は、曜日と `, ` の後ろ

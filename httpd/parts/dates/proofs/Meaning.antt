@@ -68,11 +68,17 @@ old_days : (read_date now (text "Sunday, 07-May-23 01:02:03 GMT") ≡ some 16834
     × (read_date now (text "Wed May 10 01:02:03 2023") ≡ some 1683680523)
 old_days = (refl, refl, refl, refl, refl, refl, refl, refl, refl)
 
--- 2 桁の年は、50 年先までなら今の世紀、それより先なら前の世紀とみなす
+-- 2 桁の年は、50 年先までに入る、最も遅い年とみなす
 two_digits : (read_date now (text "Wednesday, 01-Jan-76 00:00:00 GMT") ≡ some 3345062400)
     × (read_date now (text "Saturday, 01-Jan-77 00:00:00 GMT") ≡ some 220924800)
     × (read_date now (text "Saturday, 01-Jan-00 00:00:00 GMT") ≡ some 946684800)
 two_digits = (refl, refl, refl)
+
+-- 2060 年から見ると、`05` と `10` は次の世紀、`11` は今の世紀の年になる
+next_century : (read_date 2840140800 (text "Thursday, 01-Jan-05 00:00:00 GMT") ≡ some 4260211200)
+    × (read_date 2840140800 (text "Wednesday, 01-Jan-10 00:00:00 GMT") ≡ some 4417977600)
+    × (read_date 2840140800 (text "Saturday, 01-Jan-11 00:00:00 GMT") ≡ some 1293840000)
+next_century = (refl, refl, refl)
 
 -- 曜日が違う、ない日付、GMT でない、時が 24、1970 年より前、空、長すぎる。古い書き方は、区切りの違うものも
 refused : (read_date now (text "Mon, 06 Nov 1994 08:49:37 GMT") ≡ none)

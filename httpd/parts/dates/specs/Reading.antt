@@ -75,10 +75,9 @@ abbrev pub is_asctime : (value : List ℕ) → Bool
 is_asctime value =
     eqb (length value) 24 && (eqb (at value 3) 32 && (eqb (at value 7) 32 && (eqb (at value 10) 32 && eqb (at value 19) 32)))
 
--- 2 桁の年が指す年。`this_year` と同じ世紀とみなし、50 年より先になるなら、1 つ前の世紀とする
+-- 2 桁の年が指す年。下 2 桁が同じ年のうち、`this_year` の 50 年先までに入る、最も遅い年とする（RFC 9110 5.6.7 節）
 abbrev pub full_year : (this_year year : ℕ) → ℕ
-full_year this_year year =
-    let it = this_year / 100 * 100 + year in cond (ltb (this_year + 50) it) (it - 100) it
+full_year this_year year = (this_year + 50 - year) / 100 * 100 + year
 
 -- RFC 850。`rest` は、曜日と `, ` の後ろの 22 文字
 abbrev pub from_850 : (this_year : ℕ) (value rest : List ℕ) → List ℕ

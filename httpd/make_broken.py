@@ -432,7 +432,7 @@ DATES = {
     "any_weekday": ("書き直して比べることをしない。ない日付や、曜日の違う日付も読んでしまう。",
                     "seconds >= 253402300800 || !same(&date(seconds), value)", "seconds >= 253402300800"),
     "always_past": ("2 桁の年を、いつも今の世紀とみなす。`94` が 2094 年になる。",
-                    "if it > this_year + 50 { it.saturating_sub(100) } else { it }", "it"),
+                    "(this_year + 50).saturating_sub(year) / 100 * 100 + year", "this_year / 100 * 100 + year"),
     "only_new": ("RFC 850 の書き方を断る。厳しすぎるのも誤りである。", "if !is_850(front, rest) {", "if true {"),
     "short_input": ("長さを確かめずに 4 文字目を見る。短い値でパニックする。",
                     "if value.len() == 29 && value[3] == b',' {", "if value[3] == b',' && value.len() == 29 {"),
