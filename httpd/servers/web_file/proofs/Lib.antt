@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Files
+pub mod Meaning
 pub mod Naming
 pub mod Pieces
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

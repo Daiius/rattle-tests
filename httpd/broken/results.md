@@ -455,7 +455,7 @@ goal returns, line 213 : ⟦result ≡ specs.is_idle self.now⟧ where self = ar
 
 ## early_reply
 
-source: `2605e4b0e5927325`、Rattle: `f3536f265`
+source: `2605e4b0e5927325`、Rattle: `19512ac4a`
 
 ```
 error: module `Rattle.early_reply.crate.needs` has no `receive-returns-then-has_end-goal` that can be named from here (names in it that begin alike: `receive-re
@@ -463,142 +463,17 @@ error: `receive` has goals that its tactic doesn't prove
 goal returns-then-count-gt0, line 47 : receive-io-ensures-as-written { } io.old read.io (at_return this-call) args.buffer (option-Option-make-Some ℕ count.resul
 ```
 
-## epoll_blocking_accept
-
-source: `668408f3f65f59de`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `526336` (expected) and the other has `524288` (found)
-error: `welcome` has goals that its tactic doesn't prove
-goal returns-then-answer-lt0, line 165 : welcome-io-ensures-as-written { } io.old accept4_no_address-answer.io (at_return this-call) args.slot args.listener arg
-```
-
-## epoll_checks_epoll
-
-source: `fea227512a39fab8`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types first differ where one has `known.in-Some-watch.field-0` (expected) and the other has `known.in-Some.field-0` (
-error: `known.in-Some-watch.field-0` ≟ `known.in-Some.field-0`: does not hold (this comparison, made at this position, had to wait for a metavariable; it failed
-```
-
-## epoll_closes_listener
-
-source: `e0f41b5dc356eefa`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.client.result` (expected) and the other has `known.args.listener` (found)
-```
-
-## epoll_closes_waiting
-
-source: `81e97c846965f802`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `(io_after {𝓁} known.io.old known.drive.io).new` (expected), at the start, and the other has `way.cl
-error: `turn` has goals that its tactic doesn't prove
-goal close-else-not-drive-always, line 155 : AtEveryEvent (λ now. os-linux-close-io-always-as-written { } drive.io now this-call descriptor-else-not-drive.resul
-```
-
-## epoll_drives_empty_slot
-
-source: `686df936631b95e5`、Rattle: `f3536f265`
-
-```
-error: expected type `known.io.old ++ [] ≡ known.drive.io`, but this has type `known.drive.io ++ [] ≡ known.drive.io`
-error: as printed, the two types differ only where one has `record {is_open = known.args.slot.old.is_open; connection = known.borrow-drive.new} whole` (expected
-error: expected type `known.args.slot.old.is_open ≡ true`, but this has type `Equal {𝓁} Bool known.args.slot.old.is_open false`
-error: a tuple pattern takes apart a `×` type, but this binds a `Keeps listener epoll number known.args.slot.old false whole`
-error: record `needs.turn-known-6` has no field `drive` (did you mean `drive-2`?)
-error: record `needs.turn-known-8` has no field `drive` (did you mean `drive-2`?)
-error: `turn` has goals that its tactic doesn't prove
-goal drive-2-always, line 152 : AtEveryEvent (λ now. impl-Connection-drive-io-always-as-written { } io.old now this-call { old = args.slot.old.connection; new =
-```
-
-## epoll_exits_as_failure
-
-source: `9a0de580ed9b1a84`、Rattle: `f3536f265`
-
-```
-error: expected type `◌≡◌ {A = ℕ} 1 0`, but this has type `◌≡◌ {A = ℕ} 1 1`
-```
-
-## epoll_exits_early
-
-source: `520e50f98e4c98a2`、Rattle: `f3536f265`
-
-```
-error: `needs.main-returns-then-is_empty-goal`: module `Rattle.epoll_exits_early.crate.needs` has no `main-returns-then-is_empty-goal` that can be named from he
-error: record `needs.main-known-18` has no field `not-then-stopping`
-error: record `needs.main-known-31` has no field `not-then-stopping`
-error: record `needs.main-known-47` has no field `after-if-stopping-2` (did you mean `after-if-stopping`?) (an operator that touches a label is read as a part o
-error: record `needs.main-known-57` has no field `after-if-stopping-2` (did you mean `after-if-stopping`?) (an operator that touches a label is read as a part o
-error: record `needs.main-known-65` has no field `after-if-stopping-2` (did you mean `after-if-stopping`?) (an operator that touches a label is read as a part o
-error: `main` has goals that its tactic doesn't prove
-goal returns-then-stopping, line 224 : main-io-ensures-as-written { } no_events loop-stopping.io (at_return this-call) 0
-```
-
-## epoll_forgets_arrivals
-
-source: `89a5abded1159c1b`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `(known.loop-stopping.pending || known.read_news-news.result.arrived)`
-```
-
-## epoll_forgets_crowd
-
-source: `902de399717d5612`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.read_news-news.result.arrived` (expected) and the other has `known.loop-stoppi
-error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
-```
-
 ## epoll_forgets_sigterm
 
-source: `47ec2b820527740e`、Rattle: `f3536f265`
+source: `d5be12073e126ed6`、Rattle: `19512ac4a`
 
 ```
 error: computed as far as they go, the two types differ only where one has `64` (expected) and the other has `0` (found)
 ```
 
-## epoll_forgets_to_open
-
-source: `6bbf58587378a7dc`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types are `Keeps known.args.listener known.args.epoll known.args.number record {is_open = known.args.slot.old.i…[165 
-```
-
-## epoll_gives_up_accepting
-
-source: `4e23eb132e07f89a`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `false` (expected), right after `… known.loop-stopping.pending known.after-if-called.stopping`, and 
-```
-
-## epoll_ignores_arrival
-
-source: `507a7db00717bf41`、Rattle: `f3536f265`
-
-```
-error: `read_news` has goals that its tactic doesn't prove
-goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arrived result.called 34⟧ where events = args.events, count = args.count, result = { 
-```
-
-## epoll_ignores_news
-
-source: `efeacf903f40d4fd`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `known.element-news-ready.value` (expected), right after `After (Taken`, and the other has `(not kno
-```
-
 ## epoll_ignores_registration
 
-source: `c81e7bfb94acb739`、Rattle: `f3536f265`
+source: `6c75fd20df264d24`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `(io_after {𝓁} known.accept4_no_address-answer.io known.epoll_ctl_add.io).new`
@@ -606,25 +481,9 @@ error: `welcome` has goals that its tactic doesn't prove
 goal start-else-epoll_ctl_add-eq0-always, line 175 : AtEveryEvent (λ now. impl-Connection-start-io-always-as-written { } epoll_ctl_add.io now this-call { old = 
 ```
 
-## epoll_keeps_accepting
-
-source: `3beca96b9734263e`、Rattle: `f3536f265`
-
-```
-error: expected type `known.after-if-called.stopping ≡ true`, but this has type `Equal {𝓁} Bool known.after-if-called.stopping false`
-```
-
-## epoll_keeps_closed_slot
-
-source: `e4ced87eaa59c87c`、Rattle: `f3536f265`
-
-```
-error: expected type `known.args.slot.new.is_open ≡ false`, but this has type `known.args.slot.new.is_open ≡ true`
-```
-
 ## epoll_leaks_fd
 
-source: `155dfc50335af828`、Rattle: `f3536f265`
+source: `86fe7d13c7547767`、Rattle: `19512ac4a`
 
 ```
 error: `turn` has goals that its tactic doesn't prove
@@ -633,155 +492,58 @@ goal returns, line 153 : turn-io-ensures-as-written { } io.old drive.io (at_retu
 
 ## epoll_misreads_check
 
-source: `b6e37f272256c312`、Rattle: `f3536f265`
+source: `3f3252dd4e8d0ae6`、Rattle: `19512ac4a`
 
 ```
 error: `is_queued` has goals that its tactic doesn't prove
 goal returns, line 187 : is_queued-io-ensures-as-written { } io.old poll.io (at_return this-call) args.listener (integer_eq poll.result (pos 0))
 ```
 
-## epoll_misses_call
-
-source: `e9c0dad56c1728b0`、Rattle: `f3536f265`
-
-```
-error: `read_news` has goals that its tactic doesn't prove
-goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arrived result.called 34⟧ where events = args.events, count = args.count, result = { 
-```
-
 ## epoll_misses_first_slot
 
-source: `81c9eed59568fe77`、Rattle: `f3536f265`
+source: `67cae5a6222452ce`、Rattle: `19512ac4a`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
 ```
 
-## epoll_misses_last_news
-
-source: `f5a94b5e1a129f35`、Rattle: `f3536f265`
-
-```
-error: expected type `pos known.loop-index.index <ℤ known.args.count`, but this has type `pos known.loop-index.index +ℤ pos 1 <ℤ known.args.count`
-```
-
-## epoll_never_checks
-
-source: `284f45faab37348f`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `false` (expected), right after `… known.after-if-called.stopping known.loop-number.pending`, and th
-```
-
 ## epoll_never_yields
 
-source: `bf9aee033af84345`、Rattle: `f3536f265`
+source: `480d16c0e8d08d2d`、Rattle: `19512ac4a`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `known.loop-stopping.pending` (found)
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
 ```
 
-## epoll_reuses_open_slot
-
-source: `a9c6ece86001144d`、Rattle: `f3536f265`
-
-```
-error: expected type `get_elem? (set known.loop-number.slots known.loop-number.number known.borrow-turn.new) known.loop-number.number ≡ some (?3 this_target kno
-error: `record {if-again-in-One : record {is : Equal {𝓁} Bool known.loop-number.again false}; element-slots-4 : record {value : Slot-Value; is : IsItem {𝓁} Slot
-error: `main` has goals that its tactic doesn't prove
-goal welcome-requires, line 243 : welcome-io-requires-as-written { } turn.io this-call { old = element-slots-3.value; new = borrow-welcome.new; } in-Some.field-
-```
-
-## epoll_sleeps_long
-
-source: `8a75ad6422eded32`、Rattle: `f3536f265`
-
-```
-error: expected type `known.if-again.time ≡ 1000`, but this has type `Equal {𝓁} ℕ known.if-again.time 100000`
-```
-
 ## epoll_sleeps_with_free_slot
 
-source: `b67e54c0c8bba353`、Rattle: `f3536f265`
+source: `7557c5f2e6394afc`、Rattle: `19512ac4a`
 
 ```
 error: expected type `known.if-again.time ≡ 0`, but this has type `Equal {𝓁} ℕ known.if-again.time 1000`
 ```
 
-## epoll_stops_round
-
-source: `cbbac6cef985a86c`、Rattle: `f3536f265`
-
-```
-error: write a tuple or a record's pattern, a variable or `_` here
-error: `main` has goals that its tactic doesn't prove
-goal is_queued-then-trying-always, line 268 : AtEveryEvent (λ now. is_queued-io-always-as-written { } after-loop-number.io now this-call in-Some.field-0) (λ now
-goal loop-stopping-preserved, line 276 : main.loop-stopping { this-call = this-call; args = args; listener = in-Some.field-0; epoll = in-Some-watch.field-0; slo
-```
-
 ## epoll_stops_uncalled
 
-source: `5de20d5448a12a3a`、Rattle: `f3536f265`
+source: `7085e75e304f835f`、Rattle: `19512ac4a`
 
 ```
 error: `read_news` has goals that its tactic doesn't prove
 goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arrived result.called 34⟧ where events = args.events, count = args.count, result = { 
 ```
 
-## epoll_swaps_news
-
-source: `e28552b298a5998f`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.loop-number.number` (expected) and the other has `(31 - known.loop-number.numb
-```
-
-## epoll_trusts_failed_check
-
-source: `86e10a469c4bc1fa`、Rattle: `f3536f265`
-
-```
-error: `is_queued` has goals that its tactic doesn't prove
-goal returns, line 187 : is_queued-io-ensures-as-written { } io.old poll.io (at_return this-call) args.listener (integer_lt (pos 0) poll.result)
-```
-
-## epoll_waits_for_idle
-
-source: `6b4ac0fc5b66c92f`、Rattle: `f3536f265`
-
-```
-error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
-```
-
 ## epoll_wrong_event_offset
 
-source: `1b5cd4a9c54dc68f`、Rattle: `f3536f265`
+source: `363847b03d1f6d4d`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `12` (expected), right after `get_elem? known.args.events.now (known.loop-index.index *`, and the ot
 ```
 
-## epoll_wrong_number
-
-source: `4338ad3e4f4289d2`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types differ only where one has `known.args.number` (expected), right after `Underway known.args.listener known.args.epoll`, and the 
-error: computed as far as they go, the two types differ only where one has `known.args.number` (expected) and the other has `0` (found)
-```
-
-## epoll_wrong_shutdown
-
-source: `bc4bdff45af21b52`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `0` (expected) and the other has `1` (found)
-```
-
 ## false_success
 
-source: `03592817c0dcefcf`、Rattle: `f3536f265`
+source: `03592817c0dcefcf`、Rattle: `19512ac4a`
 
 ```
 error: `record {in-Ok : record {field-0 : ⊤; is : Equal {𝓁} (result-Result-Value ⊤ io-error-Error-Value) known.write_all.result (result-Result-make-Ok {𝓁} ⊤ io-
@@ -1019,7 +781,7 @@ error: computed as far as they go, the two types differ only where one has `9` (
 
 ## leak
 
-source: `ab6a1c32098ffdfd`、Rattle: `f3536f265`
+source: `ab6a1c32098ffdfd`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `known.borrow-receive.new` (expected), at the start, and the other has `known.respond-response.resul
@@ -1143,7 +905,7 @@ error: as printed, the two types first differ where one has `known.args.self.now
 
 ## log_secretly
 
-source: `fbbd3eacf09fbdc8`、Rattle: `f3536f265`
+source: `fbbd3eacf09fbdc8`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `known.receive-count.io` (expected), right after `WritesOn 1 known.respond-response.result.now`, and
@@ -1154,7 +916,7 @@ goal write-always, line 77 : AtEveryEvent (λ now. io-write-io-always-as-written
 
 ## no_bound_check
 
-source: `0a113e919666bb5b`、Rattle: `f3536f265`
+source: `0a113e919666bb5b`、Rattle: `19512ac4a`
 
 ```
 error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.count.result` = 4096, `known.len.result` = 4096, `l
@@ -1163,7 +925,7 @@ error: expected type `◌≡◌ {?ℓ5} {A = ?1 this_target known way} (?2 this_
 
 ## no_heap_bad
 
-source: `b21c105882c752ed`、Rattle: `f3536f265`
+source: `b21c105882c752ed`、Rattle: `19512ac4a`
 
 ```
 error: `has_end` has goals that its tactic doesn't prove
@@ -1173,7 +935,7 @@ goal drop-allowed, line 21 : DoesNoMore (mem-drop-allows (vec-Vec-Value ℕ allo
 
 ## read_file
 
-source: `e84fcac956e43ac0`、Rattle: `f3536f265`
+source: `e84fcac956e43ac0`、Rattle: `19512ac4a`
 
 ```
 error: `main` has goals that proofs/ doesn't answer
@@ -1192,7 +954,7 @@ goal returns, line 82 : main-io-ensures-as-written { } no_events write_all.io (a
 
 ## reflect
 
-source: `ed2b1fe8062373ed`、Rattle: `f3536f265`
+source: `ed2b1fe8062373ed`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `known.split_at-2.result.0.now` (expected), at the start, and the other has `known.respond-response.
@@ -1504,76 +1266,18 @@ error: `is_value` has goals that its tactic doesn't prove
 goal loop-byte-preserved, line 151 : is_value.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterator
 ```
 
-## web_file_accepts_blocking
-
-source: `61d19354e9c0486d`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `(main {𝓁}).File-ghosts.allows` (expected), right after `MayDo`, and the other has `(ghost_for {𝓁} S
-error: as printed, the two types differ only where one has `accept_flags` (expected), right after `IsAccept known.in-Some.field-0.0`, and the other has `524288`
-```
-
 ## web_file_always_unmodified
 
-source: `2d020cf2a98d91c1`、Rattle: `f3536f265`
+source: `831defc1afb667d5`、Rattle: `19512ac4a`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
 goal returns-then-names_tag-clause-right, line 238 : ⟦specs.IsRight request.now (specs.found_as result tag.new)⟧ where request = args.request, tag = args.tag, r
 ```
 
-## web_file_answers_early
-
-source: `b18cf46e64a79b9b`、Rattle: `f3536f265`
-
-```
-error: `receive` has goals that its tactic doesn't prove
-goal returns-then-count-eq0, line 189 : (receive-clauses generics.File-ghosts args.connection args.place args.yields args.crowded).ensures (option-Option-make-S
-```
-
-## web_file_answers_silence
-
-source: `0f7094d507048c2d`、Rattle: `f3536f265`
-
-```
-error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
-```
-
-## web_file_any_address
-
-source: `e2e690c718f71dac`、Rattle: `f3536f265`
-
-```
-error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-bind-io-always-as-written {𝓁} record {} before.before.setsockopt_reuseaddr.io now (before.before.a
-```
-
-## web_file_claims_keep_alive
-
-source: `26b8fcea660833ee`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `persists known.split_at-request.result.0.now` (expected), at the start, and the other has `true` (f
-```
-
-## web_file_cuts_large_file
-
-source: `2b710072d841a833`、Rattle: `f3536f265`
-
-```
-error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
-```
-
-## web_file_drains_without_end
-
-source: `713e4293c7a51b61`、Rattle: `f3536f265`
-
-```
-error: expected type `known.loop-total.total < leftover`, but this has type `known.loop-total.total < 9437184`
-```
-
 ## web_file_follows_symlinks
 
-source: `95ff404285c50c36`、Rattle: `f3536f265`
+source: `fa5f36c9f8b8c6ec`、Rattle: `19512ac4a`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
@@ -1581,17 +1285,9 @@ error: as printed, the two types differ only where one has `657664` (expected), 
 error: as printed, the two types first differ where one has `657664` (expected), right after `IsOpenWith`, and the other has `526592` (found)
 ```
 
-## web_file_forgets_late
-
-source: `56f43c929df09a8a`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found)
-```
-
 ## web_file_forgets_listener
 
-source: `eefe5fd3fdd0db11`、Rattle: `f3536f265`
+source: `c00b6fed0a3096c2`、Rattle: `19512ac4a`
 
 ```
 error: `needs.main-epoll_ctl_mod-requires-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-requires-goal` that can be nam
@@ -1600,98 +1296,9 @@ error: `main` has goals that its tactic doesn't prove
 goal epoll_ctl_del-always, line 490 : AtEveryEvent (λ now. os-linux-epoll_ctl_del-io-always-as-written { } loop-number.io now this-call in-Some.field-0.1 2 in-S
 ```
 
-## web_file_forgets_other_tag
-
-source: `6f3880b825572ff5`、Rattle: `f3536f265`
-
-```
-error: `answer_file` has goals that its tactic doesn't prove
-goal returns, line 291 : ⟦result.now ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now)⟧ where stays = args.stays, request 
-```
-
-## web_file_forgets_size
-
-source: `332d27fe41dbfd75`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.size-bytes.result` (expected) and the other has `known.size-bytes.result * 0` 
-```
-
-## web_file_head_with_body
-
-source: `ad713c36e4820508`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `true` (expected), right after `… known.split_at-request.result.0.now way.in-Some-wanted.field-0.0.n
-```
-
-## web_file_ignores_clock
-
-source: `d17c702531f9de9b`、Rattle: `f3536f265`
-
-```
-error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 146 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
-```
-
-## web_file_ignores_if_match
-
-source: `b1dde98374f9dc5e`、Rattle: `f3536f265`
-
-```
-error: `needs.fetch-returns-then-lacks_tag-clause-read-goal`: module `Rattle.web_file_ignores_if_match.crate.needs` has no `fetch-returns-then-lacks_tag-clause-
-error: `fetch` has goals that its tactic doesn't prove
-goal returns-then-names_tag-clause-right, line 238 : ⟦specs.IsRight request.now (specs.found_as result tag.new)⟧ where request = args.request, tag = args.tag, r
-goal returns-clause-right, line 254 : ⟦specs.IsRight request.now (specs.found_as result tag.new)⟧ where request = args.request, tag = args.tag, result = Found-m
-```
-
-## web_file_ignores_tag
-
-source: `c274abd755a82773`、Rattle: `f3536f265`
-
-```
-error: `fetch` has goals that its tactic doesn't prove
-goal returns-clause-right, line 254 : ⟦specs.IsRight request.now (specs.found_as result tag.new)⟧ where request = args.request, tag = args.tag, result = Found-m
-```
-
-## web_file_late_as_bad
-
-source: `3f3910ade91da233`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two indices differ only where one has `56 ∷ 32 ∷ 82 ∷ 101 ∷ 113 ∷ 117 ∷ 101 ∷ 115 ∷ 116 ∷ 32 ∷ 84 ∷ 105 ∷ 109 ∷ 1…[1523 b
-```
-
-## web_file_lingers_long
-
-source: `50c3d0ca9067015a`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `linger_limit` (expected), right after `Checks`, and the other has `200000000000` (found)
-```
-
-## web_file_long_time_limit
-
-source: `2df5121d7a8234a3`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `time_limit` (expected), right after `Checks`, and the other has `100000000000` (found)
-```
-
-## web_file_none_match_first
-
-source: `666f549cbde56979`、Rattle: `f3536f265`
-
-```
-error: `needs.fetch-returns-then-lacks_tag-clause-read-goal`: module `Rattle.web_file_none_match_first.crate.needs` has no `fetch-returns-then-lacks_tag-clause-
-error: `fetch` has goals that its tactic doesn't prove
-goal returns-then-not-names_tag-clause-read, line 234 : ⟦specs.FetchedFromNowOn session.run name.now (specs.found_as result tag.new)⟧ where session = args.sessi
-goal returns-then-names_tag-clause-right, line 238 : ⟦specs.IsRight request.now (specs.found_as result tag.new)⟧ where request = args.request, tag = args.tag, r
-```
-
 ## web_file_opens_unasked
 
-source: `f7dcdef99d53c20f`、Rattle: `f3536f265`
+source: `79e1eb0adc6cab52`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
@@ -1700,91 +1307,16 @@ error: as printed, the two types first differ where one has `way.in-Some-wanted.
 
 ## web_file_outside_as_whole
 
-source: `4d87645df5bcd1d0`、Rattle: `f3536f265`
+source: `0d7393fb84a1f7b2`、Rattle: `19512ac4a`
 
 ```
 error: `answer_file` has goals that its tactic doesn't prove
 goal returns, line 291 : ⟦result.now ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now)⟧ where stays = args.stays, request 
-```
-
-## web_file_range_on_head
-
-source: `0e94732116cdf858`、Rattle: `f3536f265`
-
-```
-error: `answer_file` has goals that its tactic doesn't prove
-goal returns, line 291 : ⟦result.now ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now)⟧ where stays = args.stays, request 
-```
-
-## web_file_reads_after_ready
-
-source: `63ed0cfee6d93af1`、Rattle: `f3536f265`
-
-```
-error: expected type `is_ready (take known.loop-size.size known.loop-size.place) ≡ false`, but this has type `is_ready (take 0 known.loop-size.place) ≡ false`
-error: expected type `is_ready (take known.loop-size.size known.loop-size.place) ≡ true`, but this has type `is_ready (take 0 known.loop-size.place) ≡ true`
-```
-
-## web_file_reads_before_tag
-
-source: `7575369c0705acc3`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.borrow-read-2.new` (expected) and the other has `known.in-Ok.field-0` (found),
-error: as printed, the two types first differ where one has `known.in-Ok.field-0` (expected), right after `Made`, and the other has `known.borrow-read-2.new` (f
-error: record `needs.fetch-known-11` has no field `loop-count`
-error: as printed, the two types first differ where one has `known.read.result` (expected), at the start, and the other has `known.read-2.result` (found)
-error: `record {loop-count-test : record {is : known.loop-count.count < 65536}; borrow-deref_mut : record {new : boxed-Box-Value (ListOf ℕ) alloc-Global-Value};
-error: `fetch` has goals that its tactic doesn't prove
-goal read-2-requires, line 245 : ⟦not_empty : 0 < length buffer.old; allowed : specs.fs.MayDo allows (file self.old).session (specs.fs.IsRead (file self.old).de
-```
-
-## web_file_reads_when_late
-
-source: `a072b935304db02b`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `true` (found)
-error: computed as far as they go, the two types differ only where one has `true` (expected) and the other has `false` (found)
-```
-
-## web_file_restarts_clock
-
-source: `d4eb352d709ebd6d`、Rattle: `f3536f265`
-
-```
-error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 146 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
-```
-
-## web_file_retries_failed_read
-
-source: `6a16bcc4a0025d6a`、Rattle: `f3536f265`
-
-```
-error: `is_nothing_yet` has goals that its tactic doesn't prove
-goal returns, line 135 : ⟦result ≡ true → error.now ≡ 11⟧ where error = args.error, result = after-if-eq.value
-```
-
-## web_file_rounds_time
-
-source: `a93c60741a74f328`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.cast_unsigned-2.result` (expected) and the other has `known.cast_unsigned-2.re
-```
-
-## web_file_says_close_then_stays
-
-source: `b36dd446c19adce4`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `false` (expected), right after `respond`, and the other has `known.after-if-not-late.stays` (found)
 ```
 
 ## web_file_sends_from_start
 
-source: `1c8cc736976410ca`、Rattle: `f3536f265`
+source: `01f8aadb64412ac7`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1792,117 +1324,18 @@ error: as printed, the two types differ only where one has `drop 0 known.args.re
 error: computed as far as they go, the two values differ only where one has `known.args.response.now` (found) and the other has `(drop known.loop-start.start kn
 ```
 
-## web_file_sends_when_late
-
-source: `1438b60f97442564`、Rattle: `f3536f265`
-
-```
-error: expected type `beq known.in-Some.field-0 false ≡ true`, but this has type `Equal {𝓁} Bool (beq known.in-Some.field-0 true) true`
-error: record `needs.linger-known-17` has no field `if-is_late-eq` (did you mean `if-is_late-eq0`?)
-```
-
-## web_file_shuts_after_cut
-
-source: `145840119829a85b`、Rattle: `f3536f265`
-
-```
-error: `converse` has goals that its tactic doesn't prove
-goal linger-requires-clause-made, line 390 : ⟦specs.HasMade connection.old.file.session⟧ where connection = { old = borrow-send.new; new = borrow-linger.new; }
-goal linger-requires-clause-said, line 390 : ⟦specs.HasSaid false connection.old.file⟧ where connection = { old = borrow-send.new; new = borrow-linger.new; }
-```
-
-## web_file_shuts_both
-
-source: `eb4fe5406d32c994`、Rattle: `f3536f265`
-
-```
-error: expected type `net-logged-impl-Connection-shutdown-requires-as-written generics.File-ghosts record {} known.this-call record {old = known.args.connection
-error: computed as far as they go, the two types differ only where one has `1` (expected) and the other has `2` (found)
-```
-
-## web_file_stays_after_304
-
-source: `d1fe009a10946523`、Rattle: `f3536f265`
-
-```
-error: `answer_file` has goals that its tactic doesn't prove
-goal returns, line 291 : ⟦result.now ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now)⟧ where stays = args.stays, request 
-```
-
-## web_file_stays_after_close
-
-source: `2b0f72c501846064`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types first differ where one has `true` (expected), right after `Saying`, and the other has `false` (found)
-```
-
 ## web_file_stays_after_cut
 
-source: `4b407d8ad25b19fb`、Rattle: `f3536f265`
+source: `af2764025924364c`、Rattle: `19512ac4a`
 
 ```
 error: `send` has goals that its tactic doesn't prove
 goal returns-else-is_late, line 308 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
 ```
 
-## web_file_tags_directory
-
-source: `5bdbb4b367fddd93`、Rattle: `f3536f265`
-
-```
-error: as printed, the two types differ only where one has `false` (expected), right after `is_file (status_in known.metadata-status.ensures.value.0) ≡`, and th
-error: expected type `is_file known.in-Ok-metadata.field-0 ≡ true`, but this has type `is_file known.in-Ok-metadata.field-0 ≡ false`
-```
-
-## web_file_tags_too_large
-
-source: `0412e9583308535b`、Rattle: `f3536f265`
-
-```
-error: expected type `?1 this_target generics known < largest`, but this has type `known.size-bytes.result ≤ 65536` — here `?1` is the implicit argument {size} 
-```
-
-## web_file_trusts_broken_clock
-
-source: `39188eb78268a0f8`、Rattle: `f3536f265`
-
-```
-error: `is_late` has goals that its tactic doesn't prove
-goal returns, line 146 : ⟦specs.Checks limit (specs.instant started) connection.old.file connection.new.file result⟧ where connection = args.connection, started
-```
-
-## web_file_trusts_failed_read
-
-source: `c8d77706c624d226`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `(read known.args.tag.new (take known.loop-count.count known.borrow-deref_mut.new))` 
-```
-
-## web_file_unread_as_read
-
-source: `33f1d87cb7281352`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `read known.args.tag.new []` (expected) and the other has `unread known.args.tag.new`
-error: `fetch` has goals that its tactic doesn't prove
-goal returns-then-names_tag-clause-right, line 238 : ⟦specs.IsRight request.now (specs.found_as result tag.new)⟧ where request = args.request, tag = args.tag, r
-```
-
-## web_file_writable
-
-source: `adc0da5778e75ae2`、Rattle: `f3536f265`
-
-```
-error: computed as far as they go, the two types differ only where one has `657666` (expected) and the other has `657664` (found)
-error: as printed, the two types differ only where one has `657664` (expected), right after `IsOpenWith`, and the other has `657666` (found)
-error: as printed, the two types first differ where one has `657664` (expected), right after `IsOpenWith`, and the other has `657666` (found)
-```
-
 ## wrong_length
 
-source: `19c0dc8ed254c3cc`、Rattle: `f3536f265`
+source: `19c0dc8ed254c3cc`、Rattle: `19512ac4a`
 
 ```
 error: as printed, the two types first differ where one has `pages-HOME-value {𝓁}` (expected), at the start, and the other has `home` (found)

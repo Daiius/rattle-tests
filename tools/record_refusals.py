@@ -66,6 +66,8 @@ if (ROOT.parent / "rattle/.git").exists():
         sections = {}
         if given != {str(it.parent.relative_to(ROOT)) for it in parent.glob("*/BUILD.bazel")} and file.exists():
             sections = {it.split("\n", 1)[0]: it for it in file.read_text().split("\n## ")[1:]}
+            # 定義を消した版の節は残さない
+            sections = {name: it for name, it in sections.items() if (parent / name / "BUILD.bazel").exists()}
         for package in given:
             name = pathlib.PurePosixPath(package).name
             lines = "\n".join(why.get(package, ["拒否されていない"]))
