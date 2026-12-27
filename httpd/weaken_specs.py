@@ -5,6 +5,9 @@
 4 件ずつ並べて動かす。補題が落ちなかった条件を最後に並べる。それが直ちに誤りとは限らない。
   httpd/weaken_specs.py epoll                 全部
   httpd/weaken_specs.py web_file heard Reads  名前にその語を含むものだけ
+  httpd/weaken_specs.py --values web_file     条件を外す代わりに、値を 1 か所ずつ変える（数を 1 増やす、`<` と `≤`、
+                                              `true` と `false`、`cond` の 2 つの枝）。約束とコードが同じように間違っていれば、
+                                              証明はそのまま通る。それに補題が気付くかを見る
 """
 import concurrent.futures
 import os
@@ -20,9 +23,16 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 AT_ONCE = 4
 # crate: (弱める file, 小さな関数)。コードの証明はその関数だけにする。補題の module は、どれを選んでも全部検査される
 CRATES = {"web_file": ("Rules", "has_passed"), "epoll": ("Server", "is_queued")}
-if sys.argv[1:2] == [] or sys.argv[1] not in CRATES:
-    sys.exit(f"使い方: weaken_specs.py {'|'.join(CRATES)} [語…]")
-CRATE, WORDS = sys.argv[1], sys.argv[2:]
+# `--values` で変えない定義。`socket` の引数など Linux に渡す番号で、補題にしても同じ数を書き写すだけになる。
+# 正しいかどうかは、動かす試験（`try*.sh`）で見る。`SOCK_CLOEXEC` のように、動きに現れにくいものは残る
+FOR_LINUX = {"IsSetup", "accept_flags"}
+# 変えても意味が同じになる所（18085 / 256 と 18086 / 256 は同じ。印に使うのは下位 64 bit だけなので、65 でも同じ）
+SAME = [("address:", "«18085» /"), ("address:", "/ «256»"), ("tag_for:", "«64»")]
+VALUES = "--values" in sys.argv[1:2]
+ARGUMENTS = sys.argv[1 + VALUES:]
+if ARGUMENTS[:1] == [] or ARGUMENTS[0] not in CRATES:
+    sys.exit(f"使い方: weaken_specs.py [--values] {'|'.join(CRATES)} [語…]")
+CRATE, WORDS = ARGUMENTS[0], ARGUMENTS[1:]
 RULES, FUNCTION = f"httpd/servers/{CRATE}/specs/{CRATES[CRATE][0]}.antt", CRATES[CRATE][1]
 SCRIPT = ROOT / f"bazel-bin/httpd/servers/{CRATE}/{CRATE}.dev"
 
@@ -87,6 +97,52 @@ def conditions(text):
                     yield named(it[1], start, end)
 
 
+def atoms(text, start):
+    """`start` から後ろに並ぶ、関数の引数（語か、括弧で囲んだ全体）の場所。"""
+    at = start
+    while found := re.compile(r"\s*([\w«»'.]+|(?=[(\[]))").match(text, at):
+        low = at = found.start(1)
+        if found[1]:
+            at = found.end()
+        else:
+            depth = 0
+            while True:
+                depth += (text[at] in "([{") - (text[at] in ")]}")
+                at += 1
+                if depth == 0:
+                    break
+        yield low, at
+
+
+def values(text):
+    """(名前, 始まり, 終わり, 代わりの文字列)。定義の中の値を 1 か所ずつ変える。"""
+    # 注釈・文字列・import・universe の数は変えない
+    whole = text
+    text = re.sub(r"--.*|\"[^\"\n]*\"|^(?:pub )?from .*(?:\n  .*)*|\bType \d+|\{\d+\}", blank_lines, text, flags=re.M)
+    heads = [(it.start(), it[1]) for it in re.finditer(r"^ *(?:pub data|pub record|abbrev pub|pub) (\w+)|^ +(?:pub )?(\w+) :", text, re.M) if it[1]]
+    rules = [(it.start(), it[1]) for it in re.finditer(r"^ +(?:pub )?(\w+) :", text, re.M)]
+
+    def found(start, end, new):
+        owner = max((it for it in heads if it[0] <= start), default=(0, "?"))
+        rule = max((it for it in rules if owner[0] < it[0] <= start), default=None)
+        line = whole[whole.rfind("\n", 0, start) + 1:start] + "«" + whole[start:end] + "»" + whole[end:].split("\n")[0]
+        return f"{owner[1]}{'.' + rule[1] if rule else ''}: {' '.join(line.split())} → {' '.join(new.split())}", start, end, new
+
+    for it in re.finditer(r"(?<![\w.«])(0x[0-9a-f]+|\d+)(?![\w»])", text):
+        yield found(*it.span(), str(int(it[0], 0) + 1))
+    for it in re.finditer(r"(?<=\s)[<≤](?=\s)|(?<![\w.])(?:true|false|leb|ltb)(?!\w)", text):
+        yield found(*it.span(), {"<": "≤", "≤": "<", "leb": "ltb", "ltb": "leb", "true": "false", "false": "true"}[it[0]])
+    for it in re.finditer(r"(?<![\w.])cond(?=\s)", text):
+        parts = list(atoms(text, it.end()))
+        if len(parts) >= 3:
+            (_, _), (low, middle), (last, high) = parts[:3]
+            yield found(low, high, text[last:high] + text[middle:last] + text[low:middle])
+
+
+def blank_lines(it):
+    return re.sub(r"[^\n]", " ", it[0])
+
+
 def trial(folder, text):
     """`Rules.antt` を `text` にして試し検査を 1 回。(通ったか, 補題の error の行, log)"""
     (folder / "tree/_main" / RULES).write_text(text)
@@ -101,7 +157,15 @@ def main():
     if built.returncode:
         sys.exit(built.stderr[-1500:])
     whole = (ROOT / RULES).read_text()
-    asked = [it for it in conditions(whole) if not WORDS or any(word in it[0] for word in WORDS)]
+    # 引数を省いて書いた定義では、`Unit {0}` は型が合わない。そのときは関数にする
+    changes = [(*it[:3], it[3:]) for it in values(whole)] if VALUES else \
+        [(*it, ("Unit {0}", "(λ _. Unit {0})")) for it in conditions(whole)]
+    if VALUES:
+        kept = [it for it in changes if re.split("[.:]", it[0])[0] not in FOR_LINUX
+                and not any(it[0].startswith(name) and place in it[0] for name, place in SAME)]
+        print(f"Linux に渡す番号か、変えても意味が同じなので、調べないもの {len(changes) - len(kept)} 個")
+        changes = kept
+    asked = [it for it in changes if not WORDS or any(word in it[0] for word in WORDS)]
     with tempfile.TemporaryDirectory() as made:
         free = queue.Queue()
         for number in range(AT_ONCE):
@@ -112,12 +176,11 @@ def main():
             free.put(folder)
 
         def weaken(it):
-            name, start, end = it
+            name, start, end, instead = it
             folder = free.get()
             try:
-                # 引数を省いて書いた定義では、`Unit {0}` は型が合わない。そのときは関数にする
-                for nothing in ("Unit {0}", "(λ _. Unit {0})"):
-                    passed, lines, log = trial(folder, whole[:start] + nothing + whole[end:])
+                for new in instead:
+                    passed, lines, log = trial(folder, whole[:start] + new + whole[end:])
                     if f"specs/{pathlib.Path(RULES).name}:" not in log:
                         return name, passed, lines, log
                 return name, None, [], log
@@ -138,9 +201,10 @@ def main():
                     if not passed and not re.search(r"^found \d+ error", log, re.M):
                         sys.exit(f"検査が途中で止まった: {name}\n{log[-1500:]}")
                     missed.append(name)
-    print("\n".join(missed))
+    for name in missed:
+        print(name)
     if needed:
-        print("仕様のほかの部分が使っていて、外せないもの: " + "、".join(needed))
+        print(f"仕様のほかの部分が使っていて、変えられないもの {len(needed)} 個: " + "、".join(needed))
     print(f"{len(asked)} 個のうち、補題が気付かなかったもの {len(missed)} 個")
 
 
