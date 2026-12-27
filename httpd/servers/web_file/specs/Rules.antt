@@ -1,7 +1,8 @@
 -- 約束の本体。どの call が許されるか
 
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
-from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, request_timeout, respond, wanted
+from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, respond, wanted
+from Rattle.answers.specs use late_answer
 from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.files.specs use largest, located, not_modified, not_the_same, outside, partial_page, path_of, tag_of, tagged_page
 from Rattle.request.specs use asks_range, lacks_tag, names_tag
@@ -259,7 +260,7 @@ pub data Draining : (calls : List Exchange) (descriptor started : ℕ) (last : O
 
 -- `input` への正しい応答。時間切れなら 408 だけ。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの
 pub data Responds (log : Log) (input : List ℕ) : (stays late : Bool) (response : List ℕ) → Type 0 where
-  timed_out : Responds log input false true request_timeout
+  timed_out : Responds log input false true (late_answer input)
   fixed : (stays : Bool) → wanted input ≡ none → Responds log input stays false (respond stays input)
   from_file : (stays : Bool) (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Found)
       → wanted input ≡ some (name, with_body) → FetchedIn log file name found → IsRight input found

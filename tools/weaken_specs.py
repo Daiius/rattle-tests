@@ -36,6 +36,7 @@ CRATES = {
 FOR_LINUX = {("web_file", "IsSetup"), ("web_file", "accept_flags")}
 # 変えても意味が同じになる所
 SAME = [
+    ("answers", "no_tag:", "«0»"),  # 1 もヘッダーの値に書けない文字
     ("web_file", "address:", "«18085» /"),  # 18086 / 256 も同じ
     ("web_file", "address:", "/ «256»"),  # 18085 / 257 も同じ
     ("web_file", "tag_for:", "«64»"),  # 印に使うのは下位 64 bit だけ

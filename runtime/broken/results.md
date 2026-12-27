@@ -406,29 +406,29 @@ error: as printed, the two types first differ where one has `known.seconds-now.r
 
 ## web_any_path
 
-source: `977a0c4b0d990c18`、Rattle: `c3ee4e107`
+source: `19ae9aa1876833c0`、Rattle: `c3ee4e107`
 
 ```
 error: expected type `is_string (known.args.name.now ++ 0 ∷ []) ≡ ?1 this_target known`, but this has type `is_string (path_of known.args.name.now) ≡ true`
 error: `fetch` has goals that its tactic doesn't prove
-goal open_file-requires-clause-allowed, line 151 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.opening path.now))⟧ where self = { old = a
-goal returns-then-is_failed, line 153 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-None ℕ)
-goal loop-count-init, line 156 : fetch.loop-count { this-call = this-call; args = args; stream = { old = borrow-open_file.new; new = args.stream.new; }; name = 
+goal open_file-requires-clause-allowed, line 150 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.opening path.now))⟧ where self = { old = a
+goal returns-then-is_failed, line 152 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-None ℕ)
+goal loop-count-init, line 155 : fetch.loop-count { this-call = this-call; args = args; stream = { old = borrow-open_file.new; new = args.stream.new; }; name = 
 ```
 
 ## web_closes_twice
 
-source: `11f242187c9fc587`、Rattle: `c3ee4e107`
+source: `1dfac6ebde58143e`、Rattle: `c3ee4e107`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal close_file-3-requires-clause-allowed, line 167 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.closing file))⟧ where self = { old = bo
-goal close_file-3-requires-clause-apt, line 167 : ⟦specs.Suits self.old.talk.held (specs.closing file)⟧ where self = { old = borrow-close_file-2.new; new = args
+goal close_file-3-requires-clause-allowed, line 166 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.closing file))⟧ where self = { old = bo
+goal close_file-3-requires-clause-apt, line 166 : ⟦specs.Suits self.old.talk.held (specs.closing file)⟧ where self = { old = borrow-close_file-2.new; new = args
 ```
 
 ## web_drips
 
-source: `304f0a274241336e`、Rattle: `c3ee4e107`
+source: `583c4337a63ea8f6`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `LIMIT-value {𝓁}` (expected), at the start, and the other has `time_limit` (found)
@@ -437,7 +437,7 @@ error: expected type `LIMIT-value {𝓁} ≡ time_limit`, but this has type `LIM
 
 ## web_forgets_age
 
-source: `69209556e12b24d2`、Rattle: `c3ee4e107`
+source: `17bb8e7c1f65714a`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `way.in-Whole.field-1` (expected), right after `is_late lifetime known.args.opened`, and the other h
@@ -445,18 +445,18 @@ error: as printed, the two types first differ where one has `way.in-Whole.field-
 
 ## web_hangs_up
 
-source: `61131b9c544c784e`、Rattle: `c3ee4e107`
+source: `a4475bf96050a5f0`、Rattle: `c3ee4e107`
 
 ```
 error: `needs.converse-returns-then-not-stays-goal`: module `Rattle.web_hangs_up.crate.needs` has no `converse-returns-then-not-stays-goal` that can be named fr
-error: record `needs.converse-known-25` has no field `if-not-stays`
+error: record `needs.converse-known-26` has no field `if-not-stays`
 error: `converse` has goals that its tactic doesn't prove
-goal returns-then-stays, line 79 : (converse-clauses args.stream args.opened).ensures match.stream
+goal returns-then-stays, line 78 : (converse-clauses args.stream args.opened).ensures match.stream
 ```
 
 ## web_head_with_body
 
-source: `118913ab721880c6`、Rattle: `c3ee4e107`
+source: `f3bcb9ad917ae717`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.args.with_body` (expected) and the other has `true` (found)
@@ -464,16 +464,16 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## web_hides_file_error
 
-source: `ab15b53b633765ae`、Rattle: `c3ee4e107`
+source: `518d293a57db1050`、Rattle: `c3ee4e107`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal returns-then-count-eq0, line 161 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-Some ℕ loop-count.count)
+goal returns-then-count-eq0, line 160 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-Some ℕ loop-count.count)
 ```
 
 ## web_ignores_file
 
-source: `d7c4fa76ae5c5522`、Rattle: `c3ee4e107`
+source: `1fcf4994fa8ddf95`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `file_response known.args.stays known.args.request.now known.args.name.now known.args.with_body (foun
@@ -481,56 +481,66 @@ error: as printed, the two types differ only where one has `file_response known.
 
 ## web_ignores_rest
 
-source: `e0d9aa872c8cd54f`、Rattle: `c3ee4e107`
+source: `8a5388cb3a050c3d`、Rattle: `c3ee4e107`
 
 ```
+error: record `needs.converse-known-21` has no field `split_at`
 error: expected type `persists known.split_at-request.result.0.now ≡ ?1 this_target known yes`, but this has type `persists known.split_at.result.0.now ≡ true`
 error: as printed, the two types first differ where one has `way.split_at-request.result.0.now` (expected), right after `persists`, and the other has `way.split
 error: `converse` has goals that its tactic doesn't prove
-goal send_file-requires-clause-stays, line 71 : ⟦stays ≡ true → specs.persists request.now ≡ true⟧ where stays = may_stay-stays.result, request = split_at-reque
+goal send_file-requires-clause-stays, line 70 : ⟦stays ≡ true → specs.persists request.now ≡ true⟧ where stays = may_stay-stays.result, request = split_at-reque
 ```
 
 ## web_impatient
 
-source: `e20b73aa3a46156d`、Rattle: `c3ee4e107`
+source: `c7267d6476e3762c`、Rattle: `c3ee4e107`
 
 ```
 error: record `needs.receive-known-7` has no field `if-size-lt4096`
 error: record `needs.receive-known-20` has no field `if-size-lt4096`
 error: `receive` has goals that its tactic doesn't prove
-goal returns, line 115 : (receive-clauses args.stream args.place).ensures (Received-make-Whole loop-size.size loop-size.heard)
+goal returns, line 114 : (receive-clauses args.stream args.place).ensures (Received-make-Whole loop-size.size loop-size.heard)
 ```
 
 ## web_keeps_talking
 
-source: `f96b5a64d4e0a839`、Rattle: `c3ee4e107`
+source: `d1ac550d86fbfb05`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `false` (expected), right after `respond`, and the other has `known.may_stay-stays.result` (found)
 error: as printed, the two types first differ where one has `false` (expected), right after `respond`, and the other has `way.may_stay-stays.result` (found)
 ```
 
+## web_late_with_body
+
+source: `fc0270a62230eec2`、Rattle: `c3ee4e107`
+
+```
+error: as printed, the two types differ only where one has `known.in-Late.field-0` (expected), right after `known.late_answer.result.now ≡ late_answer (take`, a
+error: as printed, the two types differ only where one has `way.in-Late.field-0` (expected), right after `way.late_answer.result.now ≡ late_answer (take`, and t
+```
+
 ## web_leaks_file
 
-source: `eba1c3bbd483aadf`、Rattle: `c3ee4e107`
+source: `74bb6e9e25d6351c`、Rattle: `c3ee4e107`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal returns, line 166 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-Some ℕ loop-count.count)
+goal returns, line 165 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-Some ℕ loop-count.count)
 ```
 
 ## web_leaks_on_end
 
-source: `97bb6edc14fef40f`、Rattle: `c3ee4e107`
+source: `188f66ecc362cf98`、Rattle: `c3ee4e107`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal returns-then-count-eq0, line 160 : (fetch-clauses args.stream args.name args.contents).ensures if-is_failed-then-count-eq0.value
+goal returns-then-count-eq0, line 159 : (fetch-clauses args.stream args.name args.contents).ensures if-is_failed-then-count-eq0.value
 ```
 
 ## web_miscounts
 
-source: `e2a08df6d934db01`、Rattle: `c3ee4e107`
+source: `2440442f2b18e4e7`、Rattle: `c3ee4e107`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -538,7 +548,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_misplaces
 
-source: `3595fceb793c99eb`、Rattle: `c3ee4e107`
+source: `d151896b3ff5b67f`、Rattle: `c3ee4e107`
 
 ```
 error: expected type `known.split_at-then-not-is_ready.result.0.now ≡ ?2 this_target known`
@@ -546,7 +556,7 @@ error: expected type `known.split_at-then-not-is_ready.result.0.now ≡ ?2 this_
 
 ## web_mixes_limits
 
-source: `12c80d9e1a6f1a06`、Rattle: `c3ee4e107`
+source: `854b937c7e67a9c7`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `IDLE-value {𝓁}` (expected), at the start, and the other has `time_limit` (found)
@@ -555,53 +565,53 @@ error: `idle_limit` ≟ `LIMIT-value {𝓁} ⦃this_target = this_target⦄`: do
 
 ## web_never_enough
 
-source: `e89799cff5b3220b`、Rattle: `c3ee4e107`
+source: `f7c0c19a6a3aa2db`、Rattle: `c3ee4e107`
 
 ```
 error: `may_stay` has goals that its tactic doesn't prove
-goal returns, line 90 : ⟦result ≡ true → specs.MayStay request.now served opened heard⟧ where request = args.request, served = args.served, opened = args.opened
+goal returns, line 89 : ⟦result ≡ true → specs.MayStay request.now served opened heard⟧ where request = args.request, served = args.served, opened = args.opened
 ```
 
 ## web_never_old
 
-source: `04592eff114bbd20`、Rattle: `c3ee4e107`
+source: `4b22ba567e46cc63`、Rattle: `c3ee4e107`
 
 ```
 error: `may_stay` has goals that its tactic doesn't prove
-goal returns, line 90 : ⟦result ≡ true → specs.MayStay request.now served opened heard⟧ where request = args.request, served = args.served, opened = args.opened
+goal returns, line 89 : ⟦result ≡ true → specs.MayStay request.now served opened heard⟧ where request = args.request, served = args.served, opened = args.opened
 ```
 
 ## web_other_descriptor
 
-source: `ff94e1ddb73c84ac`、Rattle: `c3ee4e107`
+source: `dec1f40610e3112c`、Rattle: `c3ee4e107`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal load-requires-clause-apt, line 158 : ⟦specs.Suits self.old.talk.held (specs.loading file size)⟧ where self = { old = loop-count.stream; new = borrow-load.n
+goal load-requires-clause-apt, line 157 : ⟦specs.Suits self.old.talk.held (specs.loading file size)⟧ where self = { old = loop-count.stream; new = borrow-load.n
 ```
 
 ## web_pretends_whole
 
-source: `1dd1066e136927a6`、Rattle: `c3ee4e107`
+source: `f75d3716eeb9b983`、Rattle: `c3ee4e107`
 
 ```
-error: computed as far as they go, the two types are `Path (Option ℕ) known.args.stream.new.talk.heard known.loop-size.heard × Path Bool known.args.str…[1358 by
+error: computed as far as they go, the two types are `Path (Option ℕ) known.args.stream.new.talk.heard known.loop-size.heard × Path Bool known.args.str…[1418 by
 ```
 
 ## web_repeats_response
 
-source: `56f66b2d7bd66a33`、Rattle: `c3ee4e107`
+source: `fbc90d4a84f0630b`、Rattle: `c3ee4e107`
 
 ```
 error: expected type `one.borrow-send.new.id ≡ ?5 this_target known way one`, but this has type `known.borrow-receive.new.id ≡ known.args.stream.id`
 error: as printed, the two types differ only where one has `known.borrow-receive.new.talk` (expected), right after `Steady one.await-is_sent-in-None.result`, an
 error: `converse` has goals that its tactic doesn't prove
-goal send-in-None-requires-clause-allowed, line 74 : ⟦specs.MayAnswer stream.old.talk response.now⟧ where stream = { old = borrow-send.new; new = borrow-send-in
+goal send-in-None-requires-clause-allowed, line 73 : ⟦specs.MayAnswer stream.old.talk response.now⟧ where stream = { old = borrow-send.new; new = borrow-send-in
 ```
 
 ## web_shares_time
 
-source: `10eacb3e3d467d90`、Rattle: `c3ee4e107`
+source: `dd7a3ba940287166`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two sides are `Each 10` (left) and `Total 10` (right)
@@ -609,7 +619,7 @@ error: computed as far as they go, the two sides are `Each 10` (left) and `Total
 
 ## web_skips
 
-source: `43cc46c5fc0379aa`、Rattle: `c3ee4e107`
+source: `dc03e51804101871`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `known.await-count.result.count` (expected), right after `take (known.loop-start.start +`, and the o
@@ -618,17 +628,17 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## web_trusts_short_read
 
-source: `5b9ede56de39d504`、Rattle: `c3ee4e107`
+source: `f98b46eab5141612`、Rattle: `c3ee4e107`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal close_file-requires-clause-allowed, line 160 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.closing file))⟧ where self = { old = borr
-goal returns-then-count-lt512, line 161 : (fetch-clauses args.stream args.name args.contents).ensures if-is_failed-then-count-lt512.value
+goal close_file-requires-clause-allowed, line 159 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.closing file))⟧ where self = { old = borr
+goal returns-then-count-lt512, line 160 : (fetch-clauses args.stream args.name args.contents).ensures if-is_failed-then-count-lt512.value
 ```
 
 ## web_waits_idle
 
-source: `2ece38b15af29bc9`、Rattle: `c3ee4e107`
+source: `198148654c3ff10c`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two sides are `Each 10` (left) and `Each 3600` (right)
@@ -636,7 +646,7 @@ error: computed as far as they go, the two sides are `Each 10` (left) and `Each 
 
 ## web_waits_long
 
-source: `8b906b7bc368ce95`、Rattle: `c3ee4e107`
+source: `bd28d08acd742fc1`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `LIMIT-value {𝓁}` (expected), at the start, and the other has `time_limit` (found)
@@ -645,19 +655,19 @@ error: expected type `LIMIT-value {𝓁} ≡ time_limit`, but this has type `LIM
 
 ## web_wrong_file
 
-source: `3f87f9b0273830b9`、Rattle: `c3ee4e107`
+source: `838f1780edb205e6`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [] ≡ ?6 this_target known`
 error: `fetch` has goals that its tactic doesn't prove
-goal open_file-requires-clause-allowed, line 151 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.opening path.now))⟧ where self = { old = a
-goal returns-then-is_failed, line 153 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-None ℕ)
-goal loop-count-init, line 156 : fetch.loop-count { this-call = this-call; args = args; stream = { old = borrow-open_file.new; new = args.stream.new; }; name = 
+goal open_file-requires-clause-allowed, line 150 : ⟦R-Rule.allows (specs.settled self.old.talk) (specs.on_file (specs.opening path.now))⟧ where self = { old = a
+goal returns-then-is_failed, line 152 : (fetch-clauses args.stream args.name args.contents).ensures (option-Option-make-None ℕ)
+goal loop-count-init, line 155 : fetch.loop-count { this-call = this-call; args = args; stream = { old = borrow-open_file.new; new = args.stream.new; }; name = 
 ```
 
 ## web_wrong_request
 
-source: `097a15d418e13516`、Rattle: `c3ee4e107`
+source: `dc9dabd23e9c8d82`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `(empty_list {𝓁, 0} {A = ℕ})` (expected), right after `respond known.may_stay-stays.result`

@@ -7,7 +7,7 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
-use answers::{is_ready, pages, persists, respond, wanted};
+use answers::{checked, is_ready, late_answer, persists, respond, wanted};
 use clock::{is_late, seconds};
 use files::{LARGEST, PAGE, append, build, fetch};
 use journal::{LONGEST, front, line};
@@ -70,7 +70,10 @@ fn answer(stays: bool, input: &[u8], page: &mut [u8]) -> usize
         return append(page, 0, respond(stays, input));
     };
     if count < LARGEST {
-        build(page, name, contents.split_at(count).0, with_body, stays)
+        match checked(stays, input, with_body) {
+            Some(other) => append(page, 0, other),
+            None => build(page, name, contents.split_at(count).0, with_body, stays),
+        }
     } else {
         append(page, 0, answers::file_too_large(stays, with_body))
     }
@@ -141,7 +144,7 @@ impl Connection {
             if self.served > 0 && self.count == 0 {
                 return Step::Over;
             }
-            let size = append(&mut self.page, 0, &pages::REQUEST_TIMEOUT);
+            let size = append(&mut self.page, 0, late_answer(self.input.split_at(self.count).0));
             self.reply(size, false);
             return Step::Again;
         }

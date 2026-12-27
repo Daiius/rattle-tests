@@ -4,17 +4,21 @@
 --   nothing_left     次を読むのは、そろったリクエストに全部応答し終えたときだけ
 --   one_way          次を読むときまでに送ったものは、届いた byte 列と、そのとき file から読めた中身だけで 1 つに決まる
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.answers.specs use answer, blank_line, has_end, is_enough, is_exact, is_ready, limit, persists, too_large, respond, file_response, wanted, wanted_by
+from Rattle.answers.specs use
+    checked, content_too_large, file_too_large, head_of, health, home, no_tag, not_allowed, not_found, not_modified, path_in, precondition_failed, same, sized, text, unfinished, unless
+from Rattle.answers.specs use answer, blank_line, has_end, is_enough, is_exact, is_ready, limit, persists, respond, file_response, wanted, wanted_by
 from Rattle.driver.specs use Fetched, Talk, reading
 from Rattle.driver.types use Limit
-from Rattle.request.specs use line, new_line, parse, stays_open
-from Rattle.request.specs.Lemmas.Meaning use longer
+from Rattle.files.specs use file_page, largest
+from Rattle.request.specs use expects, line, new_line, parse, stays_open
+from Rattle.request.specs.Lemmas.Meaning use longer, same_tag
+from Rattle.request.specs.Tags use was
 from Rattle.request.specs.Lemmas.Tools use both, equal, front_is, inside
 from Rattle.web.specs.Talking use Answers, Dialogue, WebRule, fixed, found, fresh, from_file, replied
 from Rattle.core.specs.Sequences.Search use starts_with
 from native.Bool use eqb, leb, ltb
 from native.List use drop, drop_left, length, length-append, take, take_left
-from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -70,8 +74,8 @@ pub same_first : (one other more more2 : List ℕ) → persists one ≡ true →
 same_first one other more more2 is is2 same =
     let it = reads one is in
     let it2 = reads other is2 in
-    let sizes = ap (λ parts. parts.2) (inside (sym (longer one more it.method it.target (length one) it.is_parsed)
-            ∙ ap parse same ∙ longer other more2 it2.method it2.target (length other) it2.is_parsed)) in
+    let sizes = ap (λ parts. parts.2) (inside (sym (longer one more it.method it.target (length one) it.is_parsed omega)
+            ∙ ap parse same ∙ longer other more2 it2.method it2.target (length other) it2.is_parsed omega)) in
     sym (take_left one more) ∙ ap (take (length one)) same ∙ ap (λ n. take n (other ++ more2)) sizes ∙ take_left other more2
 
 -- ---- 境目
@@ -119,14 +123,34 @@ ended_longer (byte ∷ rest) more is = go (starts_with eqb (byte ∷ rest) blank
         or_true true = refl
         or_true false = refl
 
+-- 条件（`If-Match`・`If-None-Match`）の答えも、続きに左右されない
+same_checked : (stays with_body : Bool) (request more : List ℕ) → persists request ≡ true
+    → checked stays (request ++ more) with_body ≡ checked stays request with_body
+same_checked stays with_body request more is =
+    let it = reads request is in
+    let same = same_tag request more it.method it.target (length request) it.is_parsed omega in
+    λ i. cond (elim (same (text "If-Match") false no_tag i) [ some found ↦ not found | none ↦ false ])
+      (some (sized with_body (precondition_failed stays)))
+      (cond (was (same (text "If-None-Match") true no_tag i)) (some (sized with_body (not_modified stays))) none)
+
+-- 条件の答えが分かっているときの応答（`reply` を、条件の答えの関数として書いたもの）
+abbrev replies : (stays : Bool) (size : ℕ) (method path : List ℕ) (instead : Option (List ℕ)) → List ℕ
+replies stays size method path instead =
+    let full = λ (method : List ℕ). cond (ltb limit size) content_too_large
+          (cond (same path (text "/")) (cond (same method (text "GET")) (unless instead (home stays)) (not_allowed stays))
+            (cond (same path (text "/health")) (cond (same method (text "GET")) (unless instead (health stays)) (not_allowed stays)) (not_found stays))) in
+    cond (same method (text "HEAD")) (head_of (full (text "GET"))) (full method)
+
 -- 続きがもう届いていてもいなくても、今のリクエストへの応答は変わらない。続きに混ざったものが、応答を左右することはない
 pub same_next : (stays : Bool) (request more : List ℕ) → persists request ≡ true
     → respond stays (request ++ more) ≡ respond stays request
 same_next stays request more is =
     let it = reads request is in
-    ap (λ a. cond a (answer stays (parse (request ++ more))) too_large) (ended_longer request more it.is_ended ∙ sym it.is_ended)
-    ∙ ap (λ a. cond (has_end request) (answer stays a) too_large)
-        (longer request more it.method it.target (length request) it.is_parsed ∙ sym it.is_parsed)
+    ap (λ a. cond a (answer stays (request ++ more) (parse (request ++ more))) (unfinished (request ++ more))) (ended_longer request more it.is_ended)
+    ∙ ap (answer stays (request ++ more)) (longer request more it.method it.target (length request) it.is_parsed omega)
+    ∙ ap (replies stays (length request) it.method (path_in it.target)) (same_checked stays true request more is)
+    ∙ ap (answer stays request) (sym it.is_parsed)
+    ∙ ap (λ a. cond a (answer stays request (parse request)) (unfinished request)) (sym it.is_ended)
 
 -- 探す file も同じ
 pub same_wanted : (request more : List ℕ) → persists request ≡ true → wanted (request ++ more) ≡ wanted request
@@ -134,7 +158,7 @@ same_wanted request more is =
     let it = reads request is in
     ap (λ a. cond a (wanted_by (parse (request ++ more))) none) (ended_longer request more it.is_ended ∙ sym it.is_ended)
     ∙ ap (λ a. cond (has_end request) (wanted_by a) none)
-        (longer request more it.method it.target (length request) it.is_parsed ∙ sym it.is_parsed)
+        (longer request more it.method it.target (length request) it.is_parsed omega ∙ sym it.is_parsed)
 
 pub same_answers : (stays : Bool) (request more : List ℕ) {used : List Fetched} {response : List ℕ} → persists request ≡ true
     → Answers stays (request ++ more) used response → Answers stays request used response
@@ -145,16 +169,18 @@ same_answers stays request more is (from_file name with_body got is_wanted path 
   where
     same_file : (found : Option (List ℕ)) → file_response stays request name with_body found ≡ file_response stays (request ++ more) name with_body found
     same_file none = sym (same_next stays request more is)
-    same_file (some _) = refl
+    same_file (some contents) =
+        ap (λ instead. cond (ltb (length contents) largest) (unless instead (file_page name contents with_body stays)) (sized with_body (file_too_large stays)))
+          (sym (same_checked stays with_body request more is))
 
 -- そろったリクエストが残っているのに、まだ途中とみなすことはない
 pub nothing_left : (request more : List ℕ) → persists request ≡ true → is_ready (request ++ more) ≡ false → ⊥
 nothing_left request more is waiting =
     let it = reads request is in
     let ready : is_ready (request ++ more) ≡ true =
-            ap (λ a. cond a (is_enough (length (request ++ more)) (parse (request ++ more))) false) (ended_longer request more it.is_ended)
-            ∙ ap (is_enough (length (request ++ more))) (longer request more it.method it.target (length request) it.is_parsed)
-            ∙ enough (length request) (length (request ++ more)) (omega (length-append request more)) in
+            ap (λ a. cond a (is_enough (length (request ++ more)) (parse (request ++ more)) || expects (request ++ more)) false) (ended_longer request more it.is_ended)
+            ∙ ap (λ a. is_enough (length (request ++ more)) a || expects (request ++ more)) (longer request more it.method it.target (length request) it.is_parsed omega)
+            ∙ ap (◌|| expects (request ++ more)) (enough (length request) (length (request ++ more)) (omega (length-append request more))) in
     false≢true (sym waiting ∙ ready)
   where
     enough : (size got : ℕ) → size ≤ got → ltb limit size || leb size got ≡ true

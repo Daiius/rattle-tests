@@ -74,7 +74,9 @@ check "長さ: 符号付き" "$bad" "$(raw "${get}Content-Length: +5\r\n${host}h
 check "長さ: 20 桁" "$bad" "$(raw "${get}Content-Length: 99999999999999999999\r\n$host")"
 check "長さ: 2 の 64 乗 + 5" "$bad" "$(raw "${get}Content-Length: 18446744073709551621\r\n${host}hello")"
 check "長さ: 2 つある" "$bad" "$(raw "${get}Content-Length: 5\r\ncontent-length: 6\r\n${host}hello")"
-check "Transfer-Encoding" "$bad" "$(raw "${get}Transfer-Encoding: chunked\r\n$host")"
+check "chunked" "$good" "$(raw "${get}Transfer-Encoding: chunked\r\n${host}5\r\nhello\r\n0\r\n\r\n")"
+check "chunked: 長さが合わない" "$bad" "$(raw "${get}Transfer-Encoding: chunked\r\n${host}4\r\nhello\r\n0\r\n\r\n")"
+check "chunked と Content-Length" "$bad" "$(raw "${get}Transfer-Encoding: chunked\r\nContent-Length: 5\r\n${host}0\r\n\r\n")"
 # 本文を待つ。どちらも接続は開いたままにして、応答が来るまでの時間（ミリ秒）で見分ける
 post='POST / HTTP/1.1\r\nHost: a\r\nContent-Length: '
 wait_for() { python3 - "$P" "$@" <<'PY'

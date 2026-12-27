@@ -38,8 +38,8 @@ Steady goes before after =
 abbrev pub Came : Received → (before after : Talk) (place : List ℕ) → Type 0
 Came (Whole size heard) before after place =
     (after.heard ≡ heard) × (after.stopped ≡ false) × (size ≤ room) × (after.received ≡ before.received ++ take size place) × IsReady (take size place)
-Came Late before after _ =
-    (input : List ℕ) × (after.received ≡ before.received ++ input) × (input ≡ [] → ⊥) × (is_ready input ≡ false) × (after.late ≡ true)
+Came (Late size) before after place =
+    (size ≤ room) × (after.received ≡ before.received ++ take size place) × (take size place ≡ [] → ⊥) × (is_ready (take size place) ≡ false) × (after.late ≡ true)
 Came Gone _ after _ = after.stopped ≡ true
 
 -- いま `response` を送り始めてよい

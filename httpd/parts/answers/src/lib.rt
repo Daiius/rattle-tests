@@ -5,7 +5,7 @@
 #![never_panics]
 
 use files::{LARGEST, build, is_file_name};
-use request::{before, parse, stays_open};
+use request::{expects, lacks_tag, names_tag, parse, stays_open, target_path};
 
 pub mod pages;
 
@@ -47,12 +47,43 @@ fn head_of(page: &'static [u8]) -> &'static [u8]
     page
 }
 
+/// メソッドが分かる前に断る応答。HEAD だと分かっていれば、本文を付けない。
+fn for_head(input: &[u8], page: &'static [u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.for_head input.now page.now }
+{
+    if input.starts_with(&pages::HEAD_LINE) { head_of(page) } else { page }
+}
+
+/// HEAD には本文を付けない。
+fn sized(with_body: bool, page: &'static [u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.sized with_body page.now }
+{
+    if with_body { page } else { head_of(page) }
+}
+
+/// 200 を返すはずのところで、client の言う条件（`If-Match`・`If-None-Match`）のために、代わりに返すもの。
+pub fn checked(stays: bool, input: &[u8], with_body: bool) -> Option<&'static [u8]>
+    ensures value { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.checked stays input.now with_body }
+    ensures short { elim result [ Some it ↦ length it.now ≤ 300 | None ↦ ⊤ ] }
+{
+    if lacks_tag(input, &pages::NO_TAG) {
+        Some(sized(with_body, if stays { &pages::PRECONDITION_FAILED_STAYS } else { &pages::PRECONDITION_FAILED }))
+    } else if names_tag(input, &pages::NO_TAG) {
+        Some(sized(with_body, if stays { &pages::NOT_MODIFIED_STAYS } else { &pages::NOT_MODIFIED }))
+    } else {
+        None
+    }
+}
+
 /// そのページを GET にだけ見せる。
-fn for_get(stays: bool, method: &[u8], page: &'static [u8]) -> &'static [u8]
-    ensures { result.now ≡ specs.for_get stays method.now page.now }
+fn for_get(stays: bool, input: &[u8], method: &[u8], page: &'static [u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.for_get stays input.now method.now page.now }
 {
     if same(method, &pages::GET) {
-        page
+        match checked(stays, input, true) {
+            Some(other) => other,
+            None => page,
+        }
     } else if stays {
         &pages::NOT_ALLOWED_STAYS
     } else {
@@ -61,13 +92,13 @@ fn for_get(stays: bool, method: &[u8], page: &'static [u8]) -> &'static [u8]
 }
 
 /// パスとメソッドから、返すページを選ぶ。
-fn route(stays: bool, method: &[u8], path: &[u8]) -> &'static [u8]
-    ensures { result.now ≡ specs.route stays method.now path.now }
+fn route(stays: bool, input: &[u8], method: &[u8], path: &[u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.route stays input.now method.now path.now }
 {
     if same(path, &pages::AT_HOME) {
-        for_get(stays, method, if stays { &pages::HOME_STAYS } else { &pages::HOME })
+        for_get(stays, input, method, if stays { &pages::HOME_STAYS } else { &pages::HOME })
     } else if same(path, &pages::AT_HEALTH) {
-        for_get(stays, method, if stays { &pages::HEALTH_STAYS } else { &pages::HEALTH })
+        for_get(stays, input, method, if stays { &pages::HEALTH_STAYS } else { &pages::HEALTH })
     } else if stays {
         &pages::NOT_FOUND_STAYS
     } else {
@@ -76,17 +107,21 @@ fn route(stays: bool, method: &[u8], path: &[u8]) -> &'static [u8]
 }
 
 /// 大きすぎるものは、どのページかによらず 413。
-fn full_reply(stays: bool, size: usize, method: &[u8], path: &[u8]) -> &'static [u8]
-    ensures { result.now ≡ specs.full_reply stays size method.now path.now }
+fn full_reply(stays: bool, input: &[u8], size: usize, method: &[u8], path: &[u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.full_reply stays input.now size method.now path.now }
 {
-    if size > LIMIT { &pages::CONTENT_TOO_LARGE } else { route(stays, method, path) }
+    if size > LIMIT { &pages::CONTENT_TOO_LARGE } else { route(stays, input, method, path) }
 }
 
 /// HEAD には、GET への応答から本文だけを除いたものを返す。
-fn reply(stays: bool, size: usize, method: &[u8], path: &[u8]) -> &'static [u8]
-    ensures { result.now ≡ specs.reply stays size method.now path.now }
+fn reply(stays: bool, input: &[u8], size: usize, method: &[u8], path: &[u8]) -> &'static [u8]
+    ensures { result.now ≡ specs.reply stays input.now size method.now path.now }
 {
-    if same(method, &pages::HEAD) { head_of(full_reply(stays, size, &pages::GET, path)) } else { full_reply(stays, size, method, path) }
+    if same(method, &pages::HEAD) {
+        head_of(full_reply(stays, input, size, &pages::GET, path))
+    } else {
+        full_reply(stays, input, size, method, path)
+    }
 }
 
 /// 16 進の数字 1 つ。
@@ -148,18 +183,38 @@ fn decoded<'a>(path: &[u8], place: &'a mut [u8]) -> &'a [u8]
     place.split_at(count).0
 }
 
+/// 改行があるか。
+fn has_line(input: &[u8]) -> bool
+    ensures { result ≡ specs.contains input.now 10 }
+{
+    for &byte in input {
+        if byte == 10 {
+            return true;
+        }
+    }
+    false
+}
+
+/// 時間内にそろわなかったときの応答。`input` は、それまでに届いたもの。
+pub fn late_answer(input: &[u8]) -> &'static [u8]
+    ensures value { result.now ≡ specs.late_answer input.now }
+    ensures short { length result.now ≤ 300 }
+{
+    for_head(input, &pages::REQUEST_TIMEOUT)
+}
+
 /// どの応答を返すか。`stays` が `false` なら、応答のあとに閉じると伝える。
 pub fn respond(stays: bool, input: &[u8]) -> &'static [u8]
     ensures value { result.now ≡ specs.respond stays input.now }
     ensures short { length result.now ≤ 300 }
 {
     if !has_end(input) {
-        return &pages::TOO_LARGE;
+        return for_head(input, if has_line(input) { &pages::TOO_LARGE } else { &pages::URI_TOO_LONG });
     }
     let mut place = [0; 101];
     match parse(input) {
-        Some(request) => reply(stays, request.size, request.method, decoded(before(63, request.target), &mut place)),
-        None => &pages::BAD_REQUEST,
+        Some(request) => reply(stays, input, request.size, request.method, decoded(target_path(request.target), &mut place)),
+        None => for_head(input, &pages::BAD_REQUEST),
     }
 }
 
@@ -185,7 +240,7 @@ pub fn wanted<'a>(input: &[u8], place: &'a mut [u8]) -> Option<(&'a [u8], bool)>
     let Some(request) = parse(input) else {
         return None;
     };
-    let path = decoded(before(63, request.target), place);
+    let path = decoded(target_path(request.target), place);
     if request.size > LIMIT || same(path, &pages::AT_HEALTH) {
         None
     } else if same(request.method, &pages::GET) {
@@ -199,11 +254,11 @@ pub fn wanted<'a>(input: &[u8], place: &'a mut [u8]) -> Option<(&'a [u8], bool)>
 
 /// 大きすぎる file の代わりに返すもの。
 pub fn file_too_large(stays: bool, with_body: bool) -> &'static [u8]
-    ensures value { result.now ≡ cond with_body (specs.file_too_large stays) (specs.head_of (specs.file_too_large stays)) }
+    ensures value { result.now ≡ specs.sized with_body (specs.file_too_large stays) }
     ensures short { length result.now ≤ 300 }
 {
     let page: &'static [u8] = if stays { &pages::FILE_TOO_LARGE_STAYS } else { &pages::FILE_TOO_LARGE };
-    if with_body { page } else { head_of(page) }
+    sized(with_body, page)
 }
 
 /// file を読んだ結果から、応答を決める。`page` は応答を組み立てる場所。
@@ -223,6 +278,9 @@ pub fn file_response<'a>(
         return respond(stays, input);
     };
     if count < LARGEST {
+        if let Some(other) = checked(stays, input, with_body) {
+            return other;
+        }
         let size = build(page, name, contents.split_at(count).0, with_body, stays);
         page.split_at(size).0
     } else {
@@ -238,7 +296,7 @@ pub fn is_ready(input: &[u8]) -> bool
         return false;
     }
     match parse(input) {
-        Some(request) => request.size > LIMIT || request.size <= input.len(),
+        Some(request) => request.size > LIMIT || request.size <= input.len() || expects(input),
         None => true,
     }
 }

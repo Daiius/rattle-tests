@@ -1,6 +1,7 @@
 -- ほかのクレートからも使える補題（中身は `lemmas/`。読まなくてよい）
 
 pub mod Tools
+pub mod Chunks
 pub mod Line
 pub mod Rows
 pub mod Headers

@@ -5,7 +5,7 @@
 --   Writing    応答の送信
 
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
+from Rattle.answers.specs use file_response, is_ready, late_answer, persists, respond, wanted
 from Rattle.clock.specs use AsksClock, is_late, seconds
 from Rattle.files.specs use Fetched, Fetching
 from Rattle.std.specs.System.Io use Exchange, Transfers, bytes_in, count_of, is_counted
@@ -115,7 +115,7 @@ pub data Progress (late : Bool) (input : List ℕ) : (files : List Exchange) →
 -- 待ってよいのは、ちょうど 1 リクエスト分だけ届いていて、client も続けてよいと言っているときだけ（`Pages` の `persists`）
 pub data Answers (stays late : Bool) (input : List ℕ) : (files : List Exchange) (response : List ℕ) → Type 0 where
   -- 時間切れ
-  timeout : stays ≡ false → late ≡ true → Answers stays late input [] request_timeout
+  timeout : stays ≡ false → late ≡ true → Answers stays late input [] (late_answer input)
   -- file に関係ないもの。読んだ入力だけで決まる
   fixed : (stays ≡ true → persists input ≡ true) → late ≡ false → IsReady input → wanted input ≡ none
       → Answers stays late input [] (respond stays input)

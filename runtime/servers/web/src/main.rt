@@ -7,8 +7,7 @@
 
 #![targets("x86_64-linux")]
 
-use answers::pages::REQUEST_TIMEOUT;
-use answers::{file_response, is_ready, persists, respond, wanted};
+use answers::{file_response, is_ready, late_answer, persists, respond, wanted};
 use files::{LARGEST, PAGE, append};
 use driver::{Limit, Rule, SIZE, Stream, is_past};
 use server::serve;
@@ -43,8 +42,8 @@ impl Rule for Web {
 enum Received {
     /// 応答できるだけ届いた。その大きさと、届き終わった時刻
     Whole(usize, Option<u64>),
-    /// 途中まで届いて、時間切れになった
-    Late,
+    /// 途中まで届いて、時間切れになった。その大きさ
+    Late(usize),
     /// 相手が閉じたか、失敗したか、何も届かないまま時間切れになった
     Gone,
 }
@@ -69,7 +68,7 @@ async fn converse(mut stream: Stream<Web>, opened: Option<u64>) -> Stream<Web>
                     None => send(&mut stream, respond(stays, request)).await,
                 }
             }
-            Received::Late => send(&mut stream, &REQUEST_TIMEOUT).await,
+            Received::Late(size) => send(&mut stream, late_answer(input.split_at(size).0)).await,
             Received::Gone => return stream,
         };
         if !is_sent || !stays {
@@ -103,7 +102,7 @@ async fn receive(stream: &mut Stream<Web>, place: &mut [u8]) -> Received
     while size < MOST && !is_ready(place.split_at(size).0) {
         let answer = stream.read(if size == 0 { IDLE } else { LIMIT }).await;
         if answer.count == 0 {
-            return if answer.is_late && size > 0 { Received::Late } else { Received::Gone };
+            return if answer.is_late && size > 0 { Received::Late(size) } else { Received::Gone };
         }
         keep(place, size, answer.bytes.split_at(answer.count).0);
         size += answer.count;

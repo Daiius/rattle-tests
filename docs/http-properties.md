@@ -17,12 +17,12 @@ RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-r
 
 | 性質 | epoll | web | 根拠・補足 |
 |---|---|---|---|
-| 文法どおりのものだけ受け付ける（RFC 9112 の request-line・header） | ✅ | ✅ | `request/specs/Grammar.antt`。文法そのものは、例 90 件の一覧と突き合わせた。RFC で許される小文字のメソッドなどは、あえて断る。**受け付ける義務のある absolute-form と chunked も断っている**（[RFC の要件との対応](rfc-requirements.md)） |
-| リクエストの区切り方が 1 通り（request smuggling の入り込む場所がない） | ✅ | ✅ | `only_one`、`same_boundaries`。`Transfer-Encoding` と、2 つの `Content-Length` は断る |
-| 前段の proxy も同じ場所で区切ること | 🧪 | 🧪 | 証明したのは自分の読み方が 1 通りであることだけ。Node.js の llhttp とは、約 26 万件で違う区切り方がなかった（`httpd/examples/`）。ほかの実装とは比べていない |
-| header・本文の大きさの上限（431・413） | ✅ | ✅ | 4096 bytes まで |
+| 文法どおりのものだけ受け付ける（RFC 9112 の request-line・header） | ✅ | ✅ | `request/specs/Grammar.antt`。文法そのものは、例 122 件の一覧と突き合わせた。RFC で許される小文字のメソッドなどは、あえて断る |
+| リクエストの区切り方が 1 通り（request smuggling の入り込む場所がない） | ✅ | ✅ | `only_one`、`same_boundaries`。chunked も含む。`Content-Length` と `Transfer-Encoding` の両方と、2 つの `Content-Length` は断る |
+| 前段の proxy も同じ場所で区切ること | 🧪 | 🧪 | 証明したのは自分の読み方が 1 通りであることだけ。Node.js の llhttp とは、約 43 万件で違う区切り方がなかった（`httpd/examples/`）。ほかの実装とは比べていない |
+| request line・header・本文の大きさの上限（414・431・413） | ✅ | ✅ | 4096 bytes まで |
 | 受信の timeout（slowloris） | 🟡 | 🟡 | 時計の値が 10 秒に達したら、もう読まない。web は最初の bytes から 10 秒で、少しずつ届いても計り直さない（`in_time`）。時計が進むことは前提 |
-| `Expect: 100-continue` | ⬜ | ⬜ | 何も返さずに本文を待つ。RFC 9110 10.1.1 節の MUST に反する |
+| `Expect: 100-continue` | ✅ | ✅ | 本文を待たずに最終の応答を返して閉じる（`answers_expecting`）。100 は送らない |
 
 ## 応答
 
@@ -30,7 +30,7 @@ RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-r
 |---|---|---|---|
 | 応答はそのリクエストだけで決まり、ほかの接続のものが混ざらない | ✅ | ✅ | file descriptor の番号ではなく、accept から close までの区間で区別する |
 | `Content-Length` と本文の長さが一致する | ✅ | ✅ | `reads_back` |
-| HEAD は、GET の応答から本文だけを除いたもの | ✅ | ✅ | `head_like_get`。ただし 400・408・431 には本文が付く。RFC 9110 9.3.2 節の MUST NOT に反する（メソッドが分かる前に断るため） |
+| HEAD は、GET の応答から本文だけを除いたもの | ✅ | ✅ | `head_like_get`。読み終える前に断るとき（400・408・414・431）も、`HEAD ` で始まっていれば付けない（`no_body_when_refusing`） |
 | 送信の timeout（応答を読まない client） | 🟡 | 🟡 | 受信と同じく、時計が前提 |
 | 応答が client に届くこと | ⬜ | ⬜ | 分かるのは kernel に渡したところまで |
 | 大きすぎるリクエストを断ったあと、応答を読める（lingering close） | ⬜ | ⬜ | 読み残しのまま閉じるので、client に RST が届くことがある。`servers/web_file/` は対応した（2 秒・8 MiB まで読み捨てる） |

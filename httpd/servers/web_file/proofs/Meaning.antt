@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Meaning ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, request_timeout, respond, wanted
+from Rattle.answers.specs use file_too_large, head_of, is_ready, late_answer, persists, respond, wanted
 from Rattle.files.specs use largest, located, outside, partial_page, path_of, tagged_page
 from Rattle.request.specs use Asked, asks_range, lacks_tag, line, names_tag, text
 from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
@@ -136,7 +136,7 @@ heard_all _ _ _ (whole_request _ _ _ started last hearing ready) = (ready, start
 
 -- 時間切れなら、応答は 408 だけで、「閉じる」と伝える
 late_is_408 : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → Responds log input stays true response
-    → (stays ≡ false) × (response ≡ request_timeout)
+    → (stays ≡ false) × (response ≡ late_answer input)
 late_is_408 _ _ _ _ timed_out = (refl, refl)
 
 -- file でない応答に書いてある「続ける/閉じる」は、実際にそうするかと同じ

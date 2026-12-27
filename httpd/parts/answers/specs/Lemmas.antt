@@ -1,3 +1,4 @@
 -- ほかのクレートからも使える証明。
 pub mod Fixed
 pub mod Decoding
+pub mod Names

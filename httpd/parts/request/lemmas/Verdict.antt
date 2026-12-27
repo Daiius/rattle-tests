@@ -1,53 +1,49 @@
--- 前から順に見た結論（`body_length`）が、名前ごとに集めて見た結論（`Grammar` の条件）と一致すること。
+-- 前から順に見た結論（`framing_of`）が、名前ごとに集めて見た結論（`Grammar` の条件）と一致すること。
 
 from Prim.Native.Nat use ℕ
-from Rattle.request.specs.Fields use content_length, declared, is_host, one_host, values
+from Rattle.request.specs.Fields use content_length, declared, framed, is_chunked, is_host, one_host, values
 from Rattle.request.specs.Headers use Header, same_name
-from Rattle.request.specs.Parse use body_length, conclude, set_length
+from Rattle.request.specs.Lemmas.Tools use both
+from Rattle.request.specs.Parse use conclude, counted, framing_of, set_framing
 from Rattle.request.specs.Text use text
+from Rattle.request.types use Counted, Framing, InChunks
+from native.List use length
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-abbrev pub is_empty : List (List ℕ) → Bool
-is_empty [] = true
-is_empty _ = false
-
 -- 3 つの名前の値をそれぞれ集めたときの結論
-abbrev pub check : (hosts codings lengths : List (List ℕ)) → Option ℕ
-check hosts codings lengths = cond (one_host hosts && is_empty codings) (declared lengths) none
+abbrev pub check : (hosts codings lengths : List (List ℕ)) → Option Framing
+check hosts codings lengths = cond (one_host hosts) (framed codings lengths) none
 
 -- 途中の状態と、それまでに見た値の対応
 data HostIs : Bool → List (List ℕ) → Type 0 where
   unseen : HostIs false []
   seen : (value : List ℕ) → is_host value ≡ true → HostIs true [ value ]
 
-data LengthIs : Option ℕ → List (List ℕ) → Type 0 where
-  undeclared : LengthIs none []
-  given : (value : List ℕ) (n : ℕ) → content_length value ≡ some n → LengthIs (some n) [ value ]
+data FramingIs : Option Framing → (codings lengths : List (List ℕ)) → Type 0 where
+  undeclared : FramingIs none [] []
+  given : (value : List ℕ) (n : ℕ) → content_length value ≡ some n → FramingIs (some (Counted n)) [] [ value ]
+  coded : (value : List ℕ) → is_chunked value ≡ true → FramingIs (some InChunks) [ value ] []
+
+abbrev Verdict : Type 0
+Verdict = Bool → Option Framing → Option Framing
 
 -- この先の値が何であっても、そこまでの値に足して見た結論は同じになる
-abbrev Agrees : (verdict : Bool → Option ℕ → Option ℕ) (hosts codings lengths : List (List ℕ)) → Type 0
+abbrev Agrees : (verdict : Verdict) (hosts codings lengths : List (List ℕ)) → Type 0
 Agrees verdict hosts codings lengths =
-    (host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
-    → HostIs host old_hosts → LengthIs length old_lengths
-    → verdict host length ≡ check (old_hosts ++ hosts) codings (old_lengths ++ lengths)
+    (host : Bool) (framing : Option Framing) (old_hosts old_codings old_lengths : List (List ℕ))
+    → HostIs host old_hosts → FramingIs framing old_codings old_lengths
+    → verdict host framing ≡ check (old_hosts ++ hosts) (old_codings ++ codings) (old_lengths ++ lengths)
 
 refuse_hosts : (hosts codings lengths : List (List ℕ)) → one_host hosts ≡ false → none ≡ check hosts codings lengths
-refuse_hosts hosts codings lengths bad = sym (ap (λ it. cond (it && is_empty codings) (declared lengths) none) bad)
+refuse_hosts hosts codings lengths bad = sym (ap (λ it. cond it (framed codings lengths) none) bad)
 
-refuse_coding : (hosts : List (List ℕ)) (value : List ℕ) (rest lengths : List (List ℕ)) → none ≡ check hosts (value ∷ rest) lengths
-refuse_coding hosts value rest lengths = go (one_host hosts)
+refuse_framing : (hosts codings lengths : List (List ℕ)) → framed codings lengths ≡ none → none ≡ check hosts codings lengths
+refuse_framing hosts codings lengths bad = go (one_host hosts) ∙ ap (λ it. cond (one_host hosts) it none) (sym bad)
   where
-    go : (it : Bool) → none ≡ cond (it && false) (declared lengths) none
-    go true = refl
-    go false = refl
-
-refuse_lengths : (hosts codings lengths : List (List ℕ)) → declared lengths ≡ none → none ≡ check hosts codings lengths
-refuse_lengths hosts codings lengths bad = go (one_host hosts && is_empty codings) ∙ ap (λ it. cond (one_host hosts && is_empty codings) it none) (sym bad)
-  where
-    go : (it : Bool) → ◌≡◌ {A = Option ℕ} none (cond it none none)
+    go : (it : Bool) → ◌≡◌ {A = Option Framing} none (cond it none none)
     go true = refl
     go false = refl
 
@@ -55,89 +51,141 @@ bad_host : (value : List ℕ) (rest : List (List ℕ)) → is_host value ≡ fal
 bad_host value [] bad = bad
 bad_host value (_ ∷ _) _ = refl
 
-bad_length : (value : List ℕ) (rest : List (List ℕ)) → content_length value ≡ none → declared (value ∷ rest) ≡ none
-bad_length value [] bad = bad
-bad_length value (_ ∷ _) _ = refl
+-- `Content-Length` が正しくなければ、ほかに何があっても断る
+bad_length : (codings : List (List ℕ)) (value : List ℕ) (rest : List (List ℕ)) → content_length value ≡ none → framed codings (value ∷ rest) ≡ none
+bad_length [] value [] bad = ap (λ (it : Option ℕ). elim it [ some size ↦ some (Counted size) | none ↦ none ]) bad
+bad_length [] value (_ ∷ _) _ = refl
+bad_length (_ ∷ []) _ _ _ = refl
+bad_length (_ ∷ _ ∷ _) _ _ _ = refl
 
-abbrev next : (verdict : Bool → Option ℕ → Option ℕ) → Option (Bool × Option ℕ) → Option ℕ
-next verdict (some (host, length)) = verdict host length
+two_lengths : (codings : List (List ℕ)) (one two : List ℕ) (rest : List (List ℕ)) → framed codings (one ∷ two ∷ rest) ≡ none
+two_lengths [] _ _ _ = refl
+two_lengths (_ ∷ []) _ _ _ = refl
+two_lengths (_ ∷ _ ∷ _) _ _ _ = refl
+
+-- 両方あるもの
+both_ways : (value : List ℕ) (rest : List (List ℕ)) (one : List ℕ) (lengths : List (List ℕ)) → framed (value ∷ rest) (one ∷ lengths) ≡ none
+both_ways _ [] _ _ = refl
+both_ways _ (_ ∷ _) _ _ = refl
+
+bad_coding : (value : List ℕ) (rest lengths : List (List ℕ)) → is_chunked value ≡ false → framed (value ∷ rest) lengths ≡ none
+bad_coding value [] [] bad = ap (λ it. cond it (some InChunks) none) bad
+bad_coding _ [] (_ ∷ _) _ = refl
+bad_coding _ (_ ∷ _) _ _ = refl
+
+abbrev next : (verdict : Verdict) → Option (Bool × Option Framing) → Option Framing
+next verdict (some (host, framing)) = verdict host framing
 next _ none = none
 
-mod _ (verdict : Bool → Option ℕ → Option ℕ) (hosts codings lengths : List (List ℕ))
+mod _ (verdict : Verdict) (hosts codings lengths : List (List ℕ))
     (agrees : Agrees verdict hosts codings lengths) (value : List ℕ) where
 
   -- `Content-Length` の行
-  length_row : (host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
-      → HostIs host old_hosts → LengthIs length old_lengths
+  length_row : (host : Bool) (framing : Option Framing) (old_hosts old_codings old_lengths : List (List ℕ))
+      → HostIs host old_hosts → FramingIs framing old_codings old_lengths
       → (read : Option ℕ) → content_length value ≡ read
-      → next verdict (set_length host length read) ≡ check (old_hosts ++ hosts) codings (old_lengths ++ value ∷ lengths)
-  length_row host _ old_hosts _ is_host undeclared (some n) is = agrees host (some n) old_hosts [ value ] is_host (given value n is)
-  length_row host _ old_hosts _ _ undeclared none is = refuse_lengths (old_hosts ++ hosts) codings (value ∷ lengths) (bad_length value lengths is)
-  length_row host _ old_hosts _ _ (given old n _) (some _) _ = refuse_lengths (old_hosts ++ hosts) codings (old ∷ value ∷ lengths) refl
-  length_row host _ old_hosts _ _ (given old n _) none _ = refuse_lengths (old_hosts ++ hosts) codings (old ∷ value ∷ lengths) refl
+      → next verdict (set_framing host framing (counted read)) ≡ check (old_hosts ++ hosts) (old_codings ++ codings) (old_lengths ++ value ∷ lengths)
+  length_row host _ old_hosts _ _ is_host undeclared (some n) is = agrees host (some (Counted n)) old_hosts [] [ value ] is_host (given value n is)
+  length_row host _ old_hosts _ _ _ undeclared none is = refuse_framing (old_hosts ++ hosts) codings (value ∷ lengths) (bad_length codings value lengths is)
+  length_row host _ old_hosts _ _ _ (given old n _) (some _) _ = refuse_framing (old_hosts ++ hosts) codings (old ∷ value ∷ lengths) (two_lengths codings old value lengths)
+  length_row host _ old_hosts _ _ _ (given old n _) none _ = refuse_framing (old_hosts ++ hosts) codings (old ∷ value ∷ lengths) (two_lengths codings old value lengths)
+  length_row host _ old_hosts _ _ _ (coded old _) (some _) _ = refuse_framing (old_hosts ++ hosts) (old ∷ codings) (value ∷ lengths) (both_ways old codings value lengths)
+  length_row host _ old_hosts _ _ _ (coded old _) none _ = refuse_framing (old_hosts ++ hosts) (old ∷ codings) (value ∷ lengths) (both_ways old codings value lengths)
+
+  -- `Transfer-Encoding` の行
+  coding_row : (host : Bool) (framing : Option Framing) (old_hosts old_codings old_lengths : List (List ℕ))
+      → HostIs host old_hosts → FramingIs framing old_codings old_lengths
+      → (good : Bool) → is_chunked value ≡ good
+      → next verdict (set_framing host framing (cond good (some InChunks) none))
+        ≡ check (old_hosts ++ hosts) (old_codings ++ value ∷ codings) (old_lengths ++ lengths)
+  coding_row host _ old_hosts _ _ is_host undeclared true is = agrees host (some InChunks) old_hosts [ value ] [] is_host (coded value is)
+  coding_row host _ old_hosts _ _ _ undeclared false is = refuse_framing (old_hosts ++ hosts) (value ∷ codings) lengths (bad_coding value codings lengths is)
+  coding_row host _ old_hosts _ _ _ (given old _ _) true _ = refuse_framing (old_hosts ++ hosts) (value ∷ codings) (old ∷ lengths) (both_ways value codings old lengths)
+  coding_row host _ old_hosts _ _ _ (given old _ _) false _ = refuse_framing (old_hosts ++ hosts) (value ∷ codings) (old ∷ lengths) (both_ways value codings old lengths)
+  coding_row host _ old_hosts _ _ _ (coded old _) true _ = refuse_framing (old_hosts ++ hosts) (old ∷ value ∷ codings) lengths refl
+  coding_row host _ old_hosts _ _ _ (coded old _) false _ = refuse_framing (old_hosts ++ hosts) (old ∷ value ∷ codings) lengths refl
 
   -- `Host` かどうかは済んだあと
-  later_rows : (coding is_length host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
-      → HostIs host old_hosts → LengthIs length old_lengths
-      → next verdict (cond coding none (cond is_length (set_length host length (content_length value)) (some (host, length))))
-        ≡ check (old_hosts ++ hosts) (cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths)
-  later_rows true is_length _ _ old_hosts old_lengths _ _ =
-      refuse_coding (old_hosts ++ hosts) value codings (old_lengths ++ cond is_length (value ∷ lengths) lengths)
-  later_rows false true host length old_hosts old_lengths is_host is_length =
-      length_row host length old_hosts old_lengths is_host is_length (content_length value) refl
-  later_rows false false host length old_hosts old_lengths is_host is_length =
-      agrees host length old_hosts old_lengths is_host is_length
+  later_rows : (coding is_length host : Bool) (framing : Option Framing) (old_hosts old_codings old_lengths : List (List ℕ))
+      → (coding ≡ true → is_length ≡ false) → HostIs host old_hosts → FramingIs framing old_codings old_lengths
+      → next verdict (cond coding (set_framing host framing (cond (is_chunked value) (some InChunks) none))
+          (cond is_length (set_framing host framing (counted (content_length value))) (some (host, framing))))
+        ≡ check (old_hosts ++ hosts) (old_codings ++ cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths)
+  later_rows true true _ _ _ _ _ apart _ _ = absurd (false≢true (sym (apart refl)))
+  later_rows true false host framing old_hosts old_codings old_lengths _ is_host is_framing =
+      coding_row host framing old_hosts old_codings old_lengths is_host is_framing (is_chunked value) refl
+  later_rows false true host framing old_hosts old_codings old_lengths _ is_host is_framing =
+      length_row host framing old_hosts old_codings old_lengths is_host is_framing (content_length value) refl
+  later_rows false false host framing old_hosts old_codings old_lengths _ is_host is_framing =
+      agrees host framing old_hosts old_codings old_lengths is_host is_framing
 
--- 1 行分。3 つの名前との比較の結果（`host_line`、`coding`、`is_length`）は、どんな組み合わせでもよい
-one_row : (verdict : Bool → Option ℕ → Option ℕ) (hosts codings lengths : List (List ℕ))
+-- 1 行分。3 つの名前との比較の結果（`host_line`、`coding`、`is_length`）は、最後の 2 つが同時に真にならなければ、どんな組み合わせでもよい
+one_row : (verdict : Verdict) (hosts codings lengths : List (List ℕ))
     → Agrees verdict hosts codings lengths → (value : List ℕ)
-    → (host_line coding is_length : Bool) (good : Bool) → is_host value ≡ good
-    → (host : Bool) (length : Option ℕ) (old_hosts old_lengths : List (List ℕ))
-    → HostIs host old_hosts → LengthIs length old_lengths
+    → (host_line coding is_length : Bool) → (coding ≡ true → is_length ≡ false) → (good : Bool) → is_host value ≡ good
+    → (host : Bool) (framing : Option Framing) (old_hosts old_codings old_lengths : List (List ℕ))
+    → HostIs host old_hosts → FramingIs framing old_codings old_lengths
     → next verdict (cond (host_line && (host || not good)) none
-        (cond coding none (cond is_length (set_length (host_line || host) length (content_length value)) (some (host_line || host, length)))))
-      ≡ check (old_hosts ++ cond host_line (value ∷ hosts) hosts) (cond coding (value ∷ codings) codings)
+        (cond coding (set_framing (host_line || host) framing (cond (is_chunked value) (some InChunks) none))
+          (cond is_length (set_framing (host_line || host) framing (counted (content_length value))) (some (host_line || host, framing)))))
+      ≡ check (old_hosts ++ cond host_line (value ∷ hosts) hosts) (old_codings ++ cond coding (value ∷ codings) codings)
           (old_lengths ++ cond is_length (value ∷ lengths) lengths)
-one_row verdict hosts codings lengths agrees value false coding is_length _ _ host length old_hosts old_lengths is_host is_len =
-    later_rows verdict hosts codings lengths agrees value coding is_length host length old_hosts old_lengths is_host is_len
-one_row verdict hosts codings lengths agrees value true coding is_length _ _ _ length _ old_lengths (seen old _) _ =
-    refuse_hosts (old ∷ value ∷ hosts) (cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths) refl
-one_row verdict hosts codings lengths agrees value true coding is_length false bad _ length _ old_lengths unseen _ =
-    refuse_hosts (value ∷ hosts) (cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths)
+one_row verdict hosts codings lengths agrees value false coding is_length apart _ _ host framing old_hosts old_codings old_lengths is_host is_framing =
+    later_rows verdict hosts codings lengths agrees value coding is_length host framing old_hosts old_codings old_lengths apart is_host is_framing
+one_row verdict hosts codings lengths agrees value true coding is_length _ _ _ _ framing _ old_codings old_lengths (seen old _) _ =
+    refuse_hosts (old ∷ value ∷ hosts) (old_codings ++ cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths) refl
+one_row verdict hosts codings lengths agrees value true coding is_length _ false bad _ framing _ old_codings old_lengths unseen _ =
+    refuse_hosts (value ∷ hosts) (old_codings ++ cond coding (value ∷ codings) codings) (old_lengths ++ cond is_length (value ∷ lengths) lengths)
       (bad_host value hosts bad)
-one_row verdict hosts codings lengths agrees value true coding is_length true good _ length _ old_lengths unseen is_len =
-    later_rows verdict hosts codings lengths agrees value coding is_length true length [ value ] old_lengths (seen value good) is_len
+one_row verdict hosts codings lengths agrees value true coding is_length apart true good _ framing _ old_codings old_lengths unseen is_framing =
+    later_rows verdict hosts codings lengths agrees value coding is_length true framing [ value ] old_codings old_lengths apart (seen value good) is_framing
+
+-- 同じ名前なら、長さも同じ
+same_size : (one other : List ℕ) → same_name one other ≡ true → length one ≡ length other
+same_size [] [] _ = refl
+same_size [] (_ ∷ _) is = absurd (false≢true is)
+same_size (_ ∷ _) [] is = absurd (false≢true is)
+same_size (x ∷ one) (y ∷ other) is = omega (same_size one other (both _ _ is).1)
+
+-- `Transfer-Encoding` でも `Content-Length` でもある名前はない
+apart_names : (name : List ℕ) → same_name name (text "Transfer-Encoding") ≡ true → same_name name (text "Content-Length") ≡ false
+apart_names name coding = go (same_name name (text "Content-Length")) refl
+  where
+    go : (it : Bool) → same_name name (text "Content-Length") ≡ it → it ≡ false
+    go false _ = refl
+    go true is = absurd (omega (same_size name (text "Transfer-Encoding") coding, same_size name (text "Content-Length") is))
 
 all_rows : (headers : List Header)
-    → Agrees (λ host length. body_length host length headers) (values (text "Host") headers)
+    → Agrees (λ host framing. framing_of host framing headers) (values (text "Host") headers)
         (values (text "Transfer-Encoding") headers) (values (text "Content-Length") headers)
-all_rows [] _ _ _ _ unseen _ = refl
-all_rows [] _ _ _ _ (seen value good) undeclared = sym (ap (λ it. cond (it && true) (some 0) none) good)
-all_rows [] _ _ _ _ (seen value good) (given old n is) =
-    sym (ap (λ it. cond (it && true) (content_length old) none) good ∙ is)
-all_rows ((name, value) ∷ rest) host length old_hosts old_lengths is_host_now is_length_now =
-    as_next _ ∙ one_row (λ host length. body_length host length rest)
+all_rows [] _ _ _ _ _ unseen _ = refl
+all_rows [] _ _ _ _ _ (seen value good) undeclared = sym (ap (λ it. cond it (some (Counted 0)) none) good)
+all_rows [] _ _ _ _ _ (seen value good) (given old n is) =
+    sym (ap (λ it. cond it (framed [] [ old ]) none) good
+      ∙ ap (λ (it : Option ℕ). elim it [ some size ↦ some (Counted size) | none ↦ none ]) is)
+all_rows [] _ _ _ _ _ (seen value good) (coded old is) =
+    sym (ap (λ it. cond it (framed [ old ] []) none) good ∙ ap (λ it. cond it (some InChunks) none) is)
+all_rows ((name, value) ∷ rest) host framing old_hosts old_codings old_lengths is_host_now is_framing_now =
+    as_next _ ∙ one_row (λ host framing. framing_of host framing rest)
       (values (text "Host") rest) (values (text "Transfer-Encoding") rest) (values (text "Content-Length") rest)
       (all_rows rest) value
       (same_name name (text "Host")) (same_name name (text "Transfer-Encoding")) (same_name name (text "Content-Length"))
-      (is_host value) refl host length old_hosts old_lengths is_host_now is_length_now
+      (apart_names name) (is_host value) refl host framing old_hosts old_codings old_lengths is_host_now is_framing_now
   where
-    as_next : (taken : Option (Bool × Option ℕ))
-        → elim taken [ some (host, length) ↦ body_length host length rest | none ↦ none ]
-          ≡ next (λ host length. body_length host length rest) taken
+    as_next : (taken : Option (Bool × Option Framing))
+        → elim taken [ some (host, framing) ↦ framing_of host framing rest | none ↦ none ]
+          ≡ next (λ host framing. framing_of host framing rest) taken
     as_next taken = refl
 
-pub same_verdict : (headers : List Header) → body_length false none headers
+pub same_verdict : (headers : List Header) → framing_of false none headers
     ≡ check (values (text "Host") headers) (values (text "Transfer-Encoding") headers) (values (text "Content-Length") headers)
-same_verdict headers = all_rows headers false none [] [] unseen undeclared
+same_verdict headers = all_rows headers false none [] [] [] unseen undeclared
 
--- 結論が出たなら、3 つの条件が全部成り立つ
-pub accepted : (hosts codings lengths : List (List ℕ)) (n : ℕ) → check hosts codings lengths ≡ some n
-    → (one_host hosts ≡ true) × (codings ≡ []) × (declared lengths ≡ some n)
-accepted hosts codings lengths n is = go (one_host hosts) codings is
+-- 結論が出たなら、条件が両方とも成り立つ
+pub accepted : (hosts codings lengths : List (List ℕ)) (framing : Framing) → check hosts codings lengths ≡ some framing
+    → (one_host hosts ≡ true) × (framed codings lengths ≡ some framing)
+accepted hosts codings lengths framing is = go (one_host hosts) is
   where
-    go : (host : Bool) (codings : List (List ℕ)) → cond (host && is_empty codings) (declared lengths) none ≡ some n
-        → (host ≡ true) × (codings ≡ []) × (declared lengths ≡ some n)
-    go true [] is = (refl, refl, is)
-    go true (_ ∷ _) is = absurd (cc only is)
-    go false _ is = absurd (cc only is)
+    go : (host : Bool) → cond host (framed codings lengths) none ≡ some framing → (host ≡ true) × (framed codings lengths ≡ some framing)
+    go true is = (refl, is)
+    go false is = absurd (cc only is)

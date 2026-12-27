@@ -125,8 +125,56 @@ high_in_target = refused high_in_target_input refl
 abbrev absolute_target_input : List ℕ
 absolute_target_input = text "GET http://a/ HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
 
-absolute_target : Refuses absolute_target_input
-absolute_target = refused absolute_target_input refl
+absolute_target : Reads absolute_target_input (text "GET") (text "http://a/") 35
+absolute_target = sound absolute_target_input (text "GET") (text "http://a/") 35 refl
+
+abbrev absolute_path_input : List ℕ
+absolute_path_input = text "GET http://a:80/b?c HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_path : Reads absolute_path_input (text "GET") (text "http://a:80/b?c") 41
+absolute_path = sound absolute_path_input (text "GET") (text "http://a:80/b?c") 41 refl
+
+abbrev absolute_no_path_input : List ℕ
+absolute_no_path_input = text "GET http://a HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_no_path : Reads absolute_no_path_input (text "GET") (text "http://a") 34
+absolute_no_path = sound absolute_no_path_input (text "GET") (text "http://a") 34 refl
+
+abbrev absolute_only_query_input : List ℕ
+absolute_only_query_input = text "GET http://a?b HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_only_query : Reads absolute_only_query_input (text "GET") (text "http://a?b") 36
+absolute_only_query = sound absolute_only_query_input (text "GET") (text "http://a?b") 36 refl
+
+abbrev absolute_upper_input : List ℕ
+absolute_upper_input = text "GET HTTP://a/ HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_upper : Reads absolute_upper_input (text "GET") (text "HTTP://a/") 35
+absolute_upper = sound absolute_upper_input (text "GET") (text "HTTP://a/") 35 refl
+
+abbrev absolute_no_host_input : List ℕ
+absolute_no_host_input = text "GET http:///b HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_no_host : Refuses absolute_no_host_input
+absolute_no_host = refused absolute_no_host_input refl
+
+abbrev absolute_user_input : List ℕ
+absolute_user_input = text "GET http://u@a/ HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_user : Refuses absolute_user_input
+absolute_user = refused absolute_user_input refl
+
+abbrev absolute_https_input : List ℕ
+absolute_https_input = text "GET https://a/ HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
+
+absolute_https : Refuses absolute_https_input
+absolute_https = refused absolute_https_input refl
+
+abbrev absolute_no_host_line_input : List ℕ
+absolute_no_host_line_input = text "GET http://a/ HTTP/1.1" ++ [ 13, 10, 13, 10 ]
+
+absolute_no_host_line : Refuses absolute_no_host_line_input
+absolute_no_host_line = refused absolute_no_host_line_input refl
 
 abbrev star_target_input : List ℕ
 star_target_input = text "OPTIONS * HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10, 13, 10 ]
@@ -491,8 +539,152 @@ length_twice = refused length_twice_input refl
 abbrev chunked_input : List ℕ
 chunked_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
 
-chunked : Refuses chunked_input
-chunked = refused chunked_input refl
+chunked : Reads chunked_input (text "POST") (text "/") 61
+chunked = sound chunked_input (text "POST") (text "/") 61 refl
+
+abbrev chunk_one_input : List ℕ
+chunk_one_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_one : Reads chunk_one_input (text "POST") (text "/") 71
+chunk_one = sound chunk_one_input (text "POST") (text "/") 71 refl
+
+abbrev chunk_two_input : List ℕ
+chunk_two_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "1" ++ [ 13, 10 ] ++ text "!" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_two : Reads chunk_two_input (text "POST") (text "/") 77
+chunk_two = sound chunk_two_input (text "POST") (text "/") 77 refl
+
+abbrev chunk_hex_input : List ℕ
+chunk_hex_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "C" ++ [ 13, 10 ] ++ text "hello, world" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_hex : Reads chunk_hex_input (text "POST") (text "/") 78
+chunk_hex = sound chunk_hex_input (text "POST") (text "/") 78 refl
+
+abbrev chunk_two_digits_input : List ℕ
+chunk_two_digits_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "10" ++ [ 13, 10 ] ++ text "0123456789abcdef" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_two_digits : Reads chunk_two_digits_input (text "POST") (text "/") 83
+chunk_two_digits = sound chunk_two_digits_input (text "POST") (text "/") 83 refl
+
+abbrev chunk_zeros_input : List ℕ
+chunk_zeros_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "005" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_zeros : Reads chunk_zeros_input (text "POST") (text "/") 73
+chunk_zeros = sound chunk_zeros_input (text "POST") (text "/") 73 refl
+
+abbrev chunk_note_input : List ℕ
+chunk_note_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5;a=b" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_note : Reads chunk_note_input (text "POST") (text "/") 75
+chunk_note = sound chunk_note_input (text "POST") (text "/") 75 refl
+
+abbrev chunk_trailer_input : List ℕ
+chunk_trailer_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10 ] ++ text "X: y" ++ [ 13, 10, 13, 10 ]
+
+chunk_trailer : Reads chunk_trailer_input (text "POST") (text "/") 67
+chunk_trailer = sound chunk_trailer_input (text "POST") (text "/") 67 refl
+
+abbrev chunk_break_inside_input : List ℕ
+chunk_break_inside_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_break_inside : Reads chunk_break_inside_input (text "POST") (text "/") 71
+chunk_break_inside = sound chunk_break_inside_input (text "POST") (text "/") 71 refl
+
+abbrev chunk_then_more_input : List ℕ
+chunk_then_more_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ] ++ text "GET / HTTP/1.1" ++ [ 13, 10 ]
+
+chunk_then_more : Reads chunk_then_more_input (text "POST") (text "/") 71
+chunk_then_more = sound chunk_then_more_input (text "POST") (text "/") 71 refl
+
+abbrev chunk_none_yet_input : List ℕ
+chunk_none_yet_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ]
+
+chunk_none_yet : Reads chunk_none_yet_input (text "POST") (text "/") 61
+chunk_none_yet = sound chunk_none_yet_input (text "POST") (text "/") 61 refl
+
+abbrev chunk_partial_input : List ℕ
+chunk_partial_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5" ++ [ 13, 10 ] ++ text "he"
+
+chunk_partial : Reads chunk_partial_input (text "POST") (text "/") 71
+chunk_partial = sound chunk_partial_input (text "POST") (text "/") 71 refl
+
+abbrev chunk_no_size_input : List ℕ
+chunk_no_size_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_no_size : Refuses chunk_no_size_input
+chunk_no_size = refused chunk_no_size_input refl
+
+abbrev chunk_not_hex_input : List ℕ
+chunk_not_hex_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "g" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_not_hex : Refuses chunk_not_hex_input
+chunk_not_hex = refused chunk_not_hex_input refl
+
+abbrev chunk_prefix_input : List ℕ
+chunk_prefix_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0x5" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_prefix : Refuses chunk_prefix_input
+chunk_prefix = refused chunk_prefix_input refl
+
+abbrev chunk_minus_input : List ℕ
+chunk_minus_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "-1" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_minus : Refuses chunk_minus_input
+chunk_minus = refused chunk_minus_input refl
+
+abbrev chunk_space_first_input : List ℕ
+chunk_space_first_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text " 5" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_space_first : Refuses chunk_space_first_input
+chunk_space_first = refused chunk_space_first_input refl
+
+abbrev chunk_too_long_input : List ℕ
+chunk_too_long_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5" ++ [ 13, 10 ] ++ text "hello!" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_too_long : Refuses chunk_too_long_input
+chunk_too_long = refused chunk_too_long_input refl
+
+abbrev chunk_line_feed_input : List ℕ
+chunk_line_feed_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5" ++ [ 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_line_feed : Refuses chunk_line_feed_input
+chunk_line_feed = refused chunk_line_feed_input refl
+
+abbrev chunk_note_line_feed_input : List ℕ
+chunk_note_line_feed_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "5;a" ++ [ 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_note_line_feed : Refuses chunk_note_line_feed_input
+chunk_note_line_feed = refused chunk_note_line_feed_input refl
+
+abbrev chunk_huge_input : List ℕ
+chunk_huge_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "fffffffffffffffff" ++ [ 13, 10 ] ++ text "hello" ++ [ 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunk_huge : Refuses chunk_huge_input
+chunk_huge = refused chunk_huge_input refl
+
+abbrev chunk_bad_trailer_input : List ℕ
+chunk_bad_trailer_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10 ] ++ text "X y: z" ++ [ 13, 10, 13, 10 ]
+
+chunk_bad_trailer : Refuses chunk_bad_trailer_input
+chunk_bad_trailer = refused chunk_bad_trailer_input refl
+
+abbrev chunked_upper_input : List ℕ
+chunked_upper_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: Chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_upper : Reads chunked_upper_input (text "POST") (text "/") 61
+chunked_upper = sound chunked_upper_input (text "POST") (text "/") 61 refl
+
+abbrev chunked_twice_input : List ℕ
+chunked_twice_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_twice : Refuses chunked_twice_input
+chunked_twice = refused chunked_twice_input refl
+
+abbrev chunked_after_other_input : List ℕ
+chunked_after_other_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding: gzip, chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
+
+chunked_after_other : Refuses chunked_after_other_input
+chunked_after_other = refused chunked_after_other_input refl
 
 abbrev length_and_chunked_input : List ℕ
 length_and_chunked_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Content-Length: 5" ++ [ 13, 10 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ] ++ text "G"
@@ -527,8 +719,8 @@ chunked_space_colon = refused chunked_space_colon_input refl
 abbrev chunked_tab_value_input : List ℕ
 chunked_tab_value_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "Transfer-Encoding:" ++ [ 9 ] ++ text "chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]
 
-chunked_tab_value : Refuses chunked_tab_value_input
-chunked_tab_value = refused chunked_tab_value_input refl
+chunked_tab_value : Reads chunked_tab_value_input (text "POST") (text "/") 61
+chunked_tab_value = sound chunked_tab_value_input (text "POST") (text "/") 61 refl
 
 abbrev chunked_hidden_in_value_input : List ℕ
 chunked_hidden_in_value_input = text "POST / HTTP/1.1" ++ [ 13, 10 ] ++ text "Host: a" ++ [ 13, 10 ] ++ text "X: b" ++ [ 13 ] ++ text "Transfer-Encoding: chunked" ++ [ 13, 10, 13, 10 ] ++ text "0" ++ [ 13, 10, 13, 10 ]

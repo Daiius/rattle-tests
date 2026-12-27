@@ -9,7 +9,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web_file.crate.needs as needs
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.answers.specs use is_ready, persists, respond, wanted
+from Rattle.answers.specs use is_ready, late_answer, persists, respond, wanted
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some
 from Rattle.web_file.crate.proofs.Pieces use length_take_is, placed, take_after, take_front_is, take_more
 from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, opened_ok, path_built, run_kept, tagged, was_no_status, was_opened, was_status
@@ -911,7 +911,7 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
               subst (λ late. MayStay stays late input) it.if-late.is may_stay,
               λ now _.
                 subst (λ stays. Responds now input stays true known.if-late.response.now) (sym (ends_when_late it.if-late.is))
-                  (subst (Responds now input false true) (ap (λ own. own.now) (sym it.response-is)) timed_out))
+                  (subst (Responds now input false true) (sym (ap (λ own. own.now) it.response-is ∙ it.late_answer-response.ensures.value ∙ ap late_answer request)) timed_out))
         | inr it ↦
             (false, input, subst (HasHeard connection.session.calls connection.descriptor input) it.if-late.is has_heard,
               subst (λ late. MayStay stays late input) it.if-late.is may_stay,

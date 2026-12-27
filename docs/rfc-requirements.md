@@ -7,22 +7,27 @@
 - 両方の本文から MUST・SHALL・REQUIRED・SHOULD・RECOMMENDED を含む文を抜き出すと 429 ある（MUST を含むもの 285、SHOULD だけのもの 144）。
   そのうち、file を配信するだけの origin server に当てはまるものを人が選んだ。
   client・proxy・cache・TLS の義務と、使っていない機能（PUT、認証、Upgrade、trailer、複数の範囲など）は除いた。**選び方の誤りはありうる。**
-- 満たしていないものは、server を動かして確かめた。
-- `epoll` と `runtime` の `web` は、読み取り（`request`）と応答（`answers`）を共有する。下の 1〜6 は、共有する定義から見て同じはずだが、動かしたのは `web_file` だけである。
+- 直す前と直した後の動きは、`web_file` を動かして確かめた。`epoll` と `runtime` の `web` は、読み取り（`request`）と応答（`answers`）を共有する。
 
-## 満たしていない MUST
+## 見つけて直した MUST
 
-| | 要件 | いまの動き | 直すなら |
-|---|---|---|---|
-| 1 | absolute-form（`GET http://a/x HTTP/1.1`）を受け付ける（9112 3.2.2 節） | 400 | request target の文法を足す。`Host` より request target の host を優先する |
-| 2 | chunked を読めること（9112 6.1 節・7.1 節） | 400 で閉じる | 本文の区切りの文法を足す。request smuggling の入り口なので、最も慎重に扱う |
-| 3 | `Expect: 100-continue` には、すぐ 100 か最終の応答を返す（9110 10.1.1 節） | 何も返さず本文を待つ。本文が来なければ 10 秒で 408 | 本文を使うページはないので、最終の応答をすぐ返して閉じればよい |
-| 4 | HEAD の応答に本文を付けない（9110 9.3.2 節） | 400・408・431 には付く | 先頭が `HEAD ` なら本文を除く。必ず閉じるので、次の応答とは混ざらない |
-| 5 | 長すぎる request target には 414（9112 3 節） | ヘッダーと区別せず 431 | 上限まで届いても 1 行目が終わっていなければ 414 |
-| 6 | `If-Match`・`If-None-Match` を評価する（9110 13.1.1 節・13.1.2 節） | file では評価する。組み込みの `/` と `/health` は無視して 200 | 印のない応答での答え（412、`*` なら 304）を決める |
+この表を作るまで、次の 6 つを満たしていなかった。読み取りと応答の約束を直し、3 つの server に反映した。`G`・`A` は下の表と同じ。
 
-1 と 2 は、`httpd/examples/requests.txt` で「断るかどうかは任されている」（`strict`）と**誤って分類していた**。`unmet` に直した。
-要件の一覧そのものを間違えていたので、証明でも試験でも見つからなかった。
+| | 要件 | 直す前 | いま | 補題 |
+|---|---|---|---|---|
+| 1 | absolute-form（`GET http://a/x HTTP/1.1`）を受け付ける（9112 3.2.2 節） | 400 | `/x` と同じ応答。host がないものと `https://` は 400 | `G` `with_authority`・`same_path`・`no_authority`、`A` `with_authority` |
+| 2 | chunked を読めること（9112 6.1 節・7.1 節） | 400 で閉じる | 最後の空行まで読む。拡張と trailer は読み飛ばす | `G` `chunks`・`all_parts`・`wrong_size` など、`A` `chunks_wait` |
+| 3 | `Expect: 100-continue` には、すぐ 100 か最終の応答を返す（9110 10.1.1 節） | 何も返さず、10 秒で 408 | 本文を待たずに最終の応答を返して閉じる。本文を使うページはないので、100 は送らない | `G` `waits_for_reply`、`A` `answers_expecting` |
+| 4 | HEAD の応答に本文を付けない（9110 9.3.2 節） | 400・408・431 には付く | 届いたものが `HEAD ` で始まれば付けない | `A` `no_body_when_refusing` |
+| 5 | 長すぎる request target には 414（9112 3 節） | 431 | 上限まで届いても 1 行目が終わっていなければ 414 | `A` `long_target` |
+| 6 | `If-Match`・`If-None-Match` を評価する（9110 13.1.1 節・13.1.2 節） | `/` と `/health`、`epoll` と `web` の file では無視 | 印のない応答なので、`If-Match` に印が並べば 412、`If-None-Match: *` なら 304 | `A` `conditions_on_pages`・`conditions_ignored`・`conditions_on_files` |
+
+- 1 と 2 は、`httpd/examples/requests.txt` で「断るかどうかは任されている」（`strict`）と**誤って分類していた**。
+  要件の一覧そのものを間違えていたので、証明でも試験でも見つからなかった。
+- `Transfer-Encoding` は `chunked` だけのものを 1 つだけ受け付ける。`Content-Length` と両方あれば、これまでどおり断る（9112 6.3 節で許されている）。
+- `Expect` は、値の全体が `100-continue` のときだけ見る。`,` でほかの値と並べたものは見ない。
+- chunked の途中では、全体の長さがまだ決まらない。`parse` は「いちばん短く終わったときの長さ」を返し、それは必ず今あるものより長い。
+  そのため、「後ろに何が続いても読み方は変わらない」（`longer`）は、**全体が届いているとき**の約束になった。
 
 ## 解釈によるもの
 
@@ -48,7 +53,7 @@
 | 折り返した行は、断るか空白に直す（9112 5.2 節） | `G` `folded` | 例 |
 | 1 行目と最初のヘッダーの間の空白（9112 2.2 節）、CR・LF・NUL を含む値（9110 5.5 節）は、断るか直す | `G` `lone_return`・`zero_in_value`、`httpd/examples` の `space_before_first` | 例 |
 | 正しくない `Content-Length` は 400 で閉じる（9112 6.3 節） | `G` `not_number`・`with_sign`・`two_numbers`・`two_lengths`、`A` `whole_errors` | 例 |
-| 大きな数で桁あふれしない（9110 8.6 節） | `G` `too_long` | 例 |
+| 大きな数で桁あふれしない（9110 8.6 節、9112 7.1 節） | `G` `too_long`・`huge_chunk` | 例 |
 | chunked が最後でない `Transfer-Encoding` は 400 で閉じる（9112 6.3 節） | `httpd/examples` の `chunked_identity`、`A` `whole_errors` | 例 |
 | ヘッダーが全部届くまで、応じない（9110 5.3 節） | `W` `ready_means`・`when_to_hear` | 全 |
 | 大きすぎるヘッダーには 4xx（9110 5.4 節） | `A` `must_end`、`W` `ready_means` | 例 |
@@ -60,7 +65,7 @@
 | 途中で切れたリクエストには応じず、閉じる（9112 6.3 節） | `W` `late_is_408`・`hearing_ends_well` | 全 |
 | **応答** | | |
 | GET と HEAD に対応する（9110 9.1 節） | `A` `home_is_served`・`head_like_get` | 例 |
-| HEAD には本文を付けない（9110 9.3.2 節。上の 4 を除く） | `A` `head_of_health`・`head_of_nowhere`、`W` `no_body_for_head` | 例 |
+| HEAD には本文を付けない（9110 9.3.2 節） | `A` `head_of_health`・`head_of_nowhere`、`W` `no_body_for_head` | 例 |
 | HEAD の `Content-Length` は GET と同じ（9110 8.6 節） | `A` `head_like_get`、`F` `tagged_head_then_contents` | 全 |
 | 405 には `Allow`（9110 15.5.6 節） | `A` `whole_pages` | 例 |
 | 304 には、200 と同じ `ETag` と `Cache-Control`（9110 15.4.5 節） | `F` `whole_304`・`whole_200` | 例 |

@@ -7,7 +7,9 @@ pub mod Drives
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.answers.specs use file_response, file_too_large, head_of, is_ready, persists, respond, wanted
+from Rattle.answers.specs use file_response, file_too_large, is_ready, late_answer, persists, respond, sized, unless, wanted
+from Rattle.answers.specs use checked as condition
+from Rattle.answers.specs.Lemmas.Names use is_allowed
 from Rattle.clock.specs use AsksClock, is_late, seconds
 use Rattle.connection.crate.needs as needs
 from Rattle.connection.crate.proofs.Phases use
@@ -25,11 +27,11 @@ from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Transfers, Writ
 from Rattle.std.types use io-Errno
 from Rattle.talk.specs use IsReady, SoFar, not_yet, timed_out, timeout
 from Rattle.talk.specs.Lemmas.Moves use a_read, a_write, only_read, room, still_fits, take_all
-from RattleGenerated.Prelude use Err, Ok
+from RattleGenerated.Prelude use Err, Ok, ⊤
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleStatements.Proofs.OwnCalls use own_steps
 from native.Bool use ltb
-from native.List use drop, length, take
+from native.List use drop, length, length-replicate, take
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -37,6 +39,11 @@ from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
 -- ---- 応答を決める
+
+pub answer-fetch-count-requires {𝓁} : needs.answer-fetch-count-requires-goal {𝓁}
+answer-fetch-count-requires known =
+    let is_wanted = sym (rw known.in-Some.is at known.wanted-name.ensures.value) in
+    record { plain = (is_allowed known.args.input.now known.in-Some.field-0.0.now known.in-Some.field-0.1 is_wanted, length-replicate 65536 0); io = tt }
 
 pub answer-returns-else-wanted {𝓁} : needs.answer-returns-else-wanted-goal {𝓁}
 answer-returns-else-wanted known =
@@ -52,15 +59,17 @@ answer-returns-else-wanted known =
 
 -- 読んだ中身の長さで、応答が決まる
 small_file : (stays with_body : Bool) (input name contents : List ℕ) → length contents < 65536
-    → file_response stays input name with_body (some contents) ≡ file_page name contents with_body stays
-small_file stays with_body input name contents few = ap (λ it. cond it (file_page name contents with_body stays) (cond with_body (file_too_large stays) (head_of (file_too_large stays)))) (fits few)
+    → file_response stays input name with_body (some contents) ≡ unless (condition stays input with_body) (file_page name contents with_body stays)
+small_file stays with_body input name contents few =
+    ap (λ it. cond it (unless (condition stays input with_body) (file_page name contents with_body stays)) (sized with_body (file_too_large stays))) (fits few)
   where
     fits : {n : ℕ} → n < 65536 → ltb n 65536 ≡ true
     fits few = grind only few
 
 large_file : (stays with_body : Bool) (input name contents : List ℕ) → 65536 ≤ length contents
-    → file_response stays input name with_body (some contents) ≡ cond with_body (file_too_large stays) (head_of (file_too_large stays))
-large_file stays with_body input name contents many = ap (λ it. cond it (file_page name contents with_body stays) (cond with_body (file_too_large stays) (head_of (file_too_large stays)))) (over many)
+    → file_response stays input name with_body (some contents) ≡ sized with_body (file_too_large stays)
+large_file stays with_body input name contents many =
+    ap (λ it. cond it (unless (condition stays input with_body) (file_page name contents with_body stays)) (sized with_body (file_too_large stays))) (over many)
   where
     over : {n : ℕ} → 65536 ≤ n → ltb n 65536 ≡ false
     over many = grind only many
@@ -80,9 +89,17 @@ answer-returns known =
     let found_it : Fetched name files (some contents) =
             subst (λ result. Fetched name files (found_in result known.borrow-fetch.new)) known.in-Some-fetch.is fetched in
     let answers : take got.value got.page ≡ file_response stays known.args.input.now name with_body (some contents) = elim got.branch [
-      | inl way ↦ (λ i. take (way.value-is i) (way.page-is i)) ∙ way.build.ensures.value
-          ∙ ap (λ c. file_page name c with_body stays) way.split_at.ensures.front
-          ∙ sym (small_file stays with_body known.args.input.now name contents (omega only (size, way.if-count-lt65536.is)))
+      | inl way ↦
+          let whole = small_file stays with_body known.args.input.now name contents (omega only (size, way.if-count-lt65536.is)) in
+          (λ i. take (way.value-is i) (way.page-is i)) ∙ elim way.match-checked.branch [
+            | inl arm ↦ (λ i. take (arm.value-is i) (arm.page-is i)) ∙ arm.append-in-Some.ensures.adds
+                ∙ sym (whole ∙ ap (λ it. unless it (file_page name contents with_body stays))
+                    (sym way.checked.ensures.value ∙ ap (λ it. elim it [ some it ↦ some it.now | none ↦ none ]) arm.in-Some-checked.is))
+            | inr arm ↦ (λ i. take (arm.value-is i) (arm.page-is i)) ∙ arm.build.ensures.value
+                ∙ ap (λ c. file_page name c with_body stays) arm.split_at.ensures.front
+                ∙ sym (whole ∙ ap (λ it. unless it (file_page name contents with_body stays))
+                    (sym way.checked.ensures.value ∙ ap (λ it. elim it [ some it ↦ some it.now | none ↦ none ]) arm.in-None-checked.is))
+          ]
       | inr way ↦ (λ i. take (way.value-is i) (way.page-is i)) ∙ way.append-else-count-lt65536.ensures.adds ∙ way.file_too_large.ensures.value
           ∙ sym (large_file stays with_body known.args.input.now name contents (omega only (size, way.if-count-lt65536.is)))
     ] in
@@ -90,7 +107,13 @@ answer-returns known =
       plain = record {
         same_length = ap length known.end-page ∙ got.page-keeps_length;
         fits = elim got.branch [
-          | inl way ↦ omega only (way.value-is, way.build.ensures.fits, way.borrow-build.length, known.requires.plain)
+          | inl way ↦ elim way.match-checked.branch [
+              | inl arm ↦
+                  let few : length arm.in-Some-checked.field-0.now ≤ 300 =
+                          subst (λ (it : _). elim it [ some it ↦ length it.now ≤ 300 | none ↦ ⊤ ]) arm.in-Some-checked.is way.checked.ensures.short in
+                  omega only (way.value-is, arm.value-is, arm.append-in-Some.ensures.size, few)
+              | inr arm ↦ omega only (way.value-is, arm.value-is, arm.build.ensures.fits, arm.borrow-build.length, known.requires.plain)
+            ]
           | inr way ↦ omega only (way.value-is, way.append-else-count-lt65536.ensures.size, way.file_too_large.ensures.short)
         ];
       };
@@ -211,11 +234,12 @@ impl-Connection-receive-returns-then-is_late known =
     let (again, then, asks_again, is_started) = known.reply.ensures.io in
     let how = known.reply.ensures.plain in
     let first : (known.args.self.old.served ≤ 0) ⊎ ¬ (known.args.self.old.count ≡ 0) = elim known.not-then-served-gt0.branch [ | inl way ↦ inl way.if-served-gt0.is | inr way ↦ inr way.if-count-eq0.is ] in
-    let is_response = (λ i. take (how.phase.2 i) (how.page i)) ∙ known.append-size.ensures.adds in
+    let is_response = (λ i. take (how.phase.2 i) (how.page i)) ∙ known.append-size.ensures.adds
+            ∙ known.late_answer.ensures.value ∙ ap late_answer known.split_at.ensures.front in
     record {
       plain = record {
         client = how.client;
-        sane = may_send after how.phase.0 how.phase.1 (omega only (how.phase.2, known.append-size.ensures.size)) (λ is. absurd (cc only (is, how.phase.3)));
+        sane = may_send after how.phase.0 how.phase.1 (omega only (how.phase.2, known.append-size.ensures.size, known.late_answer.ensures.short)) (λ is. absurd (cc only (is, how.phase.3)));
       };
       io = ([ clock, again ], joins [ clock ] [ again ] next then, (λ calls enters. let holds = hold_of self enters in
         let (it, how_late) = late_receiving (while_receiving self known.requires.plain.0 holds) few clock asks in
