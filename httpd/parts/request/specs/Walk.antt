@@ -1,0 +1,91 @@
+-- chunked の読み取りの計算方法。1 byte ずつ、いまどこにいるかを進める。
+-- 文法（`Chunked.antt`）と食い違わないことは `lemmas/Chunks.antt` が証明するので、読まなくてよい
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.request.specs.Chunked use digit
+from Rattle.request.specs.Fields use is_blank, largest
+from Rattle.request.specs.Headers use is_name_byte, is_value_byte
+from Rattle.request.types use
+    Closing, Finished, LastEnding, Naming, Noting, Place, ReadAll, Reading, Row, RowEnding, Sizing, Spacing, Start, Turning, Valuing
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from RattleGenerated.Prelude use ⊤
+from std.Option use Option, none, some
+
+abbrev pub add_to : ℕ → Option ℕ → Option ℕ
+add_to start (some more) = some (start + more)
+add_to _ none = none
+
+-- 長さは、どれも上限以下
+abbrev pub Fits : Place → Type 0
+Fits (Sizing size) = size ≤ largest
+Fits (Spacing size) = size ≤ largest
+Fits (Noting size) = size ≤ largest
+Fits (Turning size) = size ≤ largest
+Fits (Reading left) = left ≤ largest
+Fits _ = ⊤
+
+-- 長さの行が終わったあと
+abbrev pub after_size : (size : ℕ) → Place
+after_size zero = Row
+after_size (suc left) = Reading left
+
+abbrev pub after_byte : (left : ℕ) → Place
+after_byte zero = ReadAll
+after_byte (suc left) = Reading left
+
+-- 長さのあとの空白か `;`
+abbrev pub spaced : (size byte : ℕ) → Option Place
+spaced size byte = cond (is_blank byte) (some (Spacing size)) (cond (eqb byte 59) (some (Noting size)) none)
+
+abbrev pub grown : (size : ℕ) → Option Place
+grown size = cond (leb size largest) (some (Sizing size)) none
+
+abbrev pub step : Place → (byte : ℕ) → Option Place
+step Start byte = elim (digit byte) [ some it ↦ grown it | none ↦ none ]
+step (Sizing size) byte =
+    elim (digit byte) [ some it ↦ grown (size * 16 + it) | none ↦ cond (eqb byte 13) (some (Turning size)) (spaced size byte) ]
+step (Spacing size) byte = spaced size byte
+step (Noting size) byte = cond (eqb byte 13) (some (Turning size)) (cond (is_value_byte byte) (some (Noting size)) none)
+step (Turning size) byte = cond (eqb byte 10) (some (after_size size)) none
+step (Reading left) _ = some (after_byte left)
+step ReadAll byte = cond (eqb byte 13) (some Closing) none
+step Closing byte = cond (eqb byte 10) (some Start) none
+step Row byte = cond (eqb byte 13) (some LastEnding) (cond (is_name_byte byte) (some Naming) none)
+step Naming byte = cond (eqb byte 58) (some Valuing) (cond (is_name_byte byte) (some Naming) none)
+step Valuing byte = cond (eqb byte 13) (some RowEnding) (cond (is_value_byte byte) (some Valuing) none)
+step RowEnding byte = cond (eqb byte 10) (some Row) none
+step LastEnding byte = cond (eqb byte 10) (some Finished) none
+step Finished _ = none
+
+-- ここから、いちばん短く終わるまでの長さ
+abbrev pub least_after : (size : ℕ) → ℕ
+least_after zero = 2
+least_after (suc left) = left + 8
+
+abbrev pub least : Place → ℕ
+least Start = 5
+least (Sizing size) = 2 + least_after size
+least (Spacing size) = 3 + least_after size
+least (Noting size) = 2 + least_after size
+least (Turning size) = 1 + least_after size
+least (Reading left) = left + 8
+least ReadAll = 7
+least Closing = 6
+least Row = 2
+least Naming = 5
+least Valuing = 4
+least RowEnding = 3
+least LastEnding = 1
+least Finished = 0
+
+abbrev pub is_over : Place → Bool
+is_over Finished = true
+is_over _ = false
+
+-- 本文の長さ。途中なら、いちばん短く終わったときの長さ。形が違えば none
+abbrev pub walk : Place → List ℕ → Option ℕ
+walk place [] = some (least place)
+walk place (byte ∷ rest) =
+    cond (is_over place) (some 0) (elim (step place byte) [ some next ↦ add_to 1 (walk next rest) | none ↦ none ])

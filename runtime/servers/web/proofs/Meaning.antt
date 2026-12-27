@@ -1,6 +1,6 @@
 -- `Talks WebRule` から言えること。`WebServing` の `Visit` は、どの接続の記録も `WebRule` に従うと約束しているので、これはどの接続にも当てはまる。
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
+from Rattle.answers.specs use file_response, is_ready, persists, late_answer, respond, wanted
 from Rattle.driver.specs use
     Fetched, FileStep, Opened, Outcome, Talk, Talks, Time, Timed, Wait, begins, closing, ended, expires, failed, going, handles, is_late, loading, moves, nothing, on_file, opening, outcome_of, reading, refused, shelved, waits, worked, writing
 from Rattle.driver.types use Each, Limit, Total
@@ -163,7 +163,7 @@ replied_well _ _ _ _ (replied _ past said earlier input used response before sta
 -- 返してよいのは、そろったリクエストへの正しい応答か、途中で時間切れになったときの 408 だけ
 responds_for_a_reason : (stays late : Bool) (input : List ℕ) (used : List Fetched) (response : List ℕ) → Responds stays late input used response
     → (IsReady input × (stays ≡ true → persists input ≡ true) × Answers stays input used response)
-      ⊎ ((stays ≡ false) × (late ≡ true) × (input ≡ [] → ⊥) × (is_ready input ≡ false) × (used ≡ []) × (response ≡ request_timeout))
+      ⊎ ((stays ≡ false) × (late ≡ true) × (input ≡ [] → ⊥) × (is_ready input ≡ false) × (used ≡ []) × (response ≡ late_answer input))
 responds_for_a_reason _ _ _ _ _ (whole _ _ ready stays_well answers) = inl (ready, stays_well, answers)
 responds_for_a_reason _ _ _ _ _ (too_late closes_it is_late_now some_came unready) = inr (closes_it, is_late_now, some_came, unready, refl, refl)
 

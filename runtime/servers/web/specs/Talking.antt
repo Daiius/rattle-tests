@@ -6,7 +6,7 @@
 --   Dialogue   済んだやりとり
 --   Answers    リクエストに対する、file も含めた正しい応答
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
+from Rattle.answers.specs use file_response, is_ready, persists, respond, late_answer, wanted
 from Rattle.driver.specs use Allows, Fetched, FileStep, Opened, Order, Progress, Talk, closing, failed, going, is_late, loading, nothing, on_file, opening, reading, writing
 from Rattle.files.specs use largest, path_of
 from Rattle.driver.types use Each, Limit, Total
@@ -82,7 +82,7 @@ pub data Responds (stays : Bool) (late : Bool) (input : List ℕ) : (used : List
   whole : (used : List Fetched) (response : List ℕ) → IsReady input → (stays ≡ true → persists input ≡ true) → Answers stays input used response
       → Responds stays late input used response
   -- 408。リクエストの途中で時間切れになったときだけ。何も届いていなければ、黙って閉じる
-  too_late : stays ≡ false → late ≡ true → (input ≡ [] → ⊥) → is_ready input ≡ false → Responds stays late input [] request_timeout
+  too_late : stays ≡ false → late ≡ true → (input ≡ [] → ⊥) → is_ready input ≡ false → Responds stays late input [] (late_answer input)
 
 -- 書き始めてしまえば、残りを書くときには、直前の処理が時間切れだったかどうかは問わない
 abbrev pub may_be_late : (part : List ℕ) (late : Bool) → Bool

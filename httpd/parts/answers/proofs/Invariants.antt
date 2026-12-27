@@ -2,8 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌≤◌
-from Rattle.answers.crate.given use decoded-given, has_end-given, head_of-given
-from Rattle.answers.specs use decode, has_end as ends, head_of as front
+from Rattle.answers.crate.given use decoded-given, has_end-given, has_line-given, head_of-given
+from Rattle.answers.specs use contains, decode, has_end as ends, head_of as front
 from Rattle.answers.specs.Lemmas.Decoding use after_these
 from native.List use drop, length, take
 from std.List use ◌++◌
@@ -11,6 +11,9 @@ from std.Path use ◌≡◌
 
 abbrev pub has_end {𝓁} : has_end-given {𝓁, _}
 has_end = record { loop-rest = λ now. ends now.rest.now ≡ ends now.input.now }
+
+abbrev pub has_line {𝓁} : has_line-given {𝓁, _}
+has_line = record { loop-byte = λ now. contains now.input.now 10 ≡ contains now.byte-iterator 10 }
 
 -- ここまでに見た `count` 個の中では、空行は始まっていない。
 abbrev pub head_of {𝓁} : head_of-given {𝓁, _}

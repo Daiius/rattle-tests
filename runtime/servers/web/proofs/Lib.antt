@@ -10,7 +10,7 @@ pub mod Timing
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web.crate.needs as needs
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
+from Rattle.answers.specs use file_response, is_ready, late_answer, persists, respond, wanted
 from Rattle.driver.contracts use impl-Stream-R-2-close_file-future-Hidden, impl-Stream-R-2-load-future-Hidden, impl-Stream-R-2-open_file-future-Hidden, impl-Stream-R-2-read-future-Hidden, impl-Stream-R-2-write-future-Hidden
 from Rattle.driver.specs use End, Fetched, Talk, Time, after, closing, is_late, loading, nothing, on_file, opening
 from Rattle.files.specs use found_in, is_file_name, path_of, text
@@ -19,9 +19,11 @@ from RattleGenerated.Prelude use None, Option, Some
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.web.contracts use fetch-future-Hidden, receive-future-Hidden, send-future-Hidden, send_file-future-Hidden
 from Rattle.web.crate.proofs.Pieces use length_take_is, placed, split_length, take_all, take_more, take_take
-from Rattle.web.crate.proofs.Naming use is_a_path, is_allowed, short_name
+from Rattle.answers.specs.Lemmas.Names use is_allowed
+from Rattle.web.crate.proofs.Naming use is_a_path, short_name
 from Rattle.web.specs.Steps use Came, MayAnswer, Read, Sent, SentFile, Steady
 from Rattle.web.specs.Talking use Answers, Asks, Concluded, Dialogue, IsRead, IsYoung, Responds, WebEnds, fixed, found, fresh, from_file, lifetime, may_be_late, most_requests, read_limit, replied, time_limit, too_late, whole
+from Rattle.web.specs.Steps use room
 from Rattle.web.types use Gone, Late, Received, Whole
 from native.Bool use eqb
 from native.List use drop, length, take
@@ -67,16 +69,16 @@ for_whole {before} {after} {place} {size = size} {served = served} past few sent
 
 -- 途中で時間切れになったとき
 for_late : {before after : Talk} {place : List ℕ} {result : Received} {response : List ℕ}
-    {served : ℕ} → Dialogue served before.received before.sent before.files → served < most_requests → after.sent ≡ before.sent → after.files ≡ before.files
-    → Came result before after place → result ≡ Late → response ≡ request_timeout → (it : MayAnswer after response) × (it.stays ≡ false) × (it.served ≡ served)
-for_late {before} {after} {place} {served = served} past few sent files came is response_is =
-    let (input, received, not_empty, unready, late) = subst (λ it. Came it before after place) is came in
+    {size served : ℕ} → Dialogue served before.received before.sent before.files → served < most_requests → after.sent ≡ before.sent → after.files ≡ before.files
+    → Came result before after place → result ≡ Late size → response ≡ late_answer (take size place) → (it : MayAnswer after response) × (it.stays ≡ false) × (it.served ≡ served)
+for_late {before} {after} {place} {size = size} {served = served} past few sent files came is response_is =
+    let (_, received, not_empty, unready, late) = subst (λ it. Came it before after place) is came in
     (record {
-        past = before.received; input = input; stays = false; received = sym received;
+        past = before.received; input = take size place; stays = false; received = sym received;
         earlier = before.files; used = []; files = append-nil _ ∙ sym files;
         served = served; few = few;
         before = subst (λ it. Dialogue served before.received it before.files) (sym sent) past;
-        responds = subst (Responds false after.late input []) (sym response_is) (too_late refl late not_empty unready);
+        responds = subst (Responds false after.late (take size place) []) (sym response_is) (too_late refl late not_empty unready);
       }, refl, refl)
 
 -- 送り終えたか、途中で進めなくなった
@@ -165,7 +167,7 @@ pub converse-send-in-Late-requires-clause-allowed {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-send-in-Late-requires-clause-allowed-goal {𝓁}
 converse-send-in-Late-requires-clause-allowed known =
     let now = known.await-receive.ensures.lower in
-    (for_late {before = known.loop-stream.stream.talk} known.loop-stream.invariant.2 known.loop-stream.invariant.6 now.same.2 now.files.0 now.came known.in-Late.is refl).0
+    (for_late {before = known.loop-stream.stream.talk} known.loop-stream.invariant.2 known.loop-stream.invariant.6 now.same.2 now.files.0 now.came known.in-Late.is (known.late_answer.ensures.value ∙ ap late_answer known.split_at.ensures.front)).0
 
 pub converse-send-requires-clause-allowed {𝓁} :
     ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ → ⦃the-send_file-future : send_file-future-Hidden {𝓁}⦄ → ⦃the-send-future : send-future-Hidden {𝓁}⦄ → needs.converse-send-requires-clause-allowed-goal {𝓁}
@@ -226,7 +228,7 @@ converse-returns-then-not-stays known =
           | inr way ↦
               let then = way.await-is_sent-in-Late.ensures.lower in
               let answer = for_late {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
-                    past few now.same.2 now.files.0 now.came way.in-Late.is refl in
+                    past few now.same.2 now.files.0 now.came way.in-Late.is (way.late_answer.ensures.value ∙ ap late_answer way.split_at.ensures.front) in
               moved_to {ready = ready} way.stream-is way.stays-is way.is_sent-is
                 (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = way.borrow-send-in-Late.new.talk} answer then.same.2 then.files then.sent,
                   then.steady, λ never. absurd (cc only never))
@@ -274,7 +276,7 @@ converse-loop-stream-preserved known =
           | inr way ↦
               let then = way.await-is_sent-in-Late.ensures.lower in
               let answer = for_late {before = known.loop-stream.stream.talk} {after = ready} {place = known.borrow-receive-2.new}
-                    past few now.same.2 now.files.0 now.came way.in-Late.is refl in
+                    past few now.same.2 now.files.0 now.came way.in-Late.is (way.late_answer.ensures.value ∙ ap late_answer way.split_at.ensures.front) in
               moved_to {ready = ready} way.stream-is way.stays-is way.is_sent-is
                 (then.same.0 ∙ now.same.0 ∙ same_id, then.same.1, answered {after = way.borrow-send-in-Late.new.talk} answer then.same.2 then.files then.sent,
                   then.steady, λ never. absurd (cc only never))
@@ -381,10 +383,12 @@ receive-returns-then-count-eq0 known =
     let came : Came known.after-if-is_late.value known.args.stream.old.talk known.args.stream.new.talk known.args.place.new =
           elim known.after-if-is_late.branch [
             | inl way ↦ subst (λ it. Came it known.args.stream.old.talk known.args.stream.new.talk known.args.place.new) (sym way.value-is)
-                (input, ap (λ (it : Talk). it.received) talk ∙ ap (λ n. known.loop-size.stream.talk.received ++ take n known.await-answer.result.bytes) none
+                (subst (λ place. (size ≤ room) × (known.args.stream.new.talk.received ≡ known.args.stream.old.talk.received ++ take size place)
+                    × (take size place ≡ [] → ⊥) × (is_ready (take size place) ≡ false) × (known.args.stream.new.talk.late ≡ true)) (sym known.end-place)
+                  (few, ap (λ (it : Talk). it.received) talk ∙ ap (λ n. known.loop-size.stream.talk.received ++ take n known.await-answer.result.bytes) none
                     ∙ append-nil _ ∙ received,
                   (λ is. absurd (omega only (way.if-size-gt0.is, ap length is, length_take_is size place (omega only (few, all))))),
-                  unready, ap (λ (it : Talk). it.late) talk ∙ way.if-is_late.is)
+                  unready, ap (λ (it : Talk). it.late) talk ∙ way.if-is_late.is))
             | inr way ↦ subst (λ it. Came it known.args.stream.old.talk known.args.stream.new.talk known.args.place.new) (sym way.value-is)
                 (ap (λ (it : Talk). it.stopped) talk ∙ ap (λ n. eqb n 0) none)
           ] in

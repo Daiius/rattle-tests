@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Guarantee ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
-from Rattle.request.specs use line, new_line, parse, stays_open, text
+from Rattle.request.specs use expects, line, new_line, parse, stays_open, target_path, text
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -174,13 +174,75 @@ two_lengths = refl
 same_lengths : parse (get (line "Host: a" ++ line "Content-Length: 5" ++ line "Content-Length: 5")) ≡ none
 same_lengths = refl
 
--- `Transfer-Encoding`。この形式は扱わない
-chunked : parse (get (line "Host: a" ++ line "Transfer-Encoding: chunked")) ≡ none
-chunked = refl
-
--- 両方ある
+-- chunked と `Content-Length` の両方ある
 chunked_and_length : parse (get (line "Host: a" ++ line "Content-Length: 5" ++ line "transfer-encoding: chunked")) ≡ none
 chunked_and_length = refl
+
+-- ---- 区切って送る本文（chunked）
+
+abbrev in_chunks : List ℕ → List ℕ
+in_chunks body = get (line "Host: a" ++ line "Transfer-Encoding: Chunked") ++ body
+
+-- 1 行目からここまでが 55 バイト
+chunks : parse (in_chunks (line "5" ++ line "hello" ++ line "0" ++ new_line)) ≡ accepted 70
+chunks = refl
+
+-- 長さは 16 進。`;` から後ろと、trailer は読み飛ばす
+all_parts : parse (in_chunks (line "00a ;x=y" ++ line "0123456789" ++ line "0" ++ line "X: y" ++ new_line)) ≡ accepted 88
+all_parts = refl
+
+-- 後ろに次のリクエストが続いていても、長さは変わらない
+more_after_chunks : parse (in_chunks (line "0" ++ new_line) ++ line "GET /health HTTP/1.1") ≡ accepted 60
+more_after_chunks = refl
+
+-- まだ途中なら、いちばん短く終わったときの長さ。だから、必ず今あるものより長い
+nothing_yet : parse (in_chunks []) ≡ accepted 60
+nothing_yet = refl
+
+partly : parse (in_chunks (line "5" ++ text "he")) ≡ accepted 70
+partly = refl
+
+-- 断るもの。中身が長さより長い、16 進でない、改行が LF だけ、大きすぎる
+wrong_size : parse (in_chunks (line "4" ++ line "hello" ++ line "0" ++ new_line)) ≡ none
+wrong_size = refl
+
+not_hex : parse (in_chunks (line "0x5" ++ line "hello" ++ line "0" ++ new_line)) ≡ none
+not_hex = refl
+
+line_feed_chunk : parse (in_chunks (text "5" ++ [ 10 ])) ≡ none
+line_feed_chunk = refl
+
+huge_chunk : parse (in_chunks (line "FFFFFFFFFFFFFFFFF")) ≡ none
+huge_chunk = refl
+
+-- ほかの変換を重ねたもの
+other_coding : parse (get (line "Host: a" ++ line "Transfer-Encoding: gzip, chunked")) ≡ none
+other_coding = refl
+
+two_codings : parse (get (line "Host: a" ++ line "Transfer-Encoding: chunked" ++ line "Transfer-Encoding: chunked")) ≡ none
+two_codings = refl
+
+-- ---- host も書いた request target
+
+with_authority : parse (with_host (line "GET HTTP://example.com:80/a?b HTTP/1.1")) ≡ reads (text "GET") (text "HTTP://example.com:80/a?b") 51
+with_authority = refl
+
+-- 指しているものは、`/a?b` と同じ
+same_path : target_path (text "http://example.com:80/a?b") ≡ text "/a"
+same_path = refl
+
+-- path がなければ `/`
+no_path : target_path (text "http://example.com?b") ≡ text "/"
+no_path = refl
+
+encrypted : parse (with_host (line "GET https://example.com/ HTTP/1.1")) ≡ none
+encrypted = refl
+
+no_authority : parse (with_host (line "GET http:///a HTTP/1.1")) ≡ none
+no_authority = refl
+
+with_password : parse (with_host (line "GET http://a@b/ HTTP/1.1")) ≡ none
+with_password = refl
 
 -- ---- 続けてよいか
 
@@ -204,3 +266,8 @@ one_of_two = refl
 
 wants_upgrade : stays_open (get (line "Host: a" ++ line "Connection: Upgrade")) ≡ false
 wants_upgrade = refl
+
+-- 大文字と小文字は区別しない。ほかの値は、待っているとはみなさない
+waits_for_reply : (expects (get (line "Host: a" ++ line "EXPECT:  100-Continue")) ≡ true)
+    × (expects (get (line "Host: a" ++ line "Expect: 200-ok")) ≡ false) × (expects (get (line "Host: a")) ≡ false)
+waits_for_reply = (refl, refl, refl)

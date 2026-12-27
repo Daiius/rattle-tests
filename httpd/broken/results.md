@@ -4,44 +4,54 @@ check.sh が書き出す（手で直さない）。
 
 ## answers_any_method
 
-source: `d79cd026e7ad86b8`、Rattle: `c3ee4e107`
+source: `f58868735f4130b0`、Rattle: `c3ee4e107`
 
 ```
 error: `for_get` has goals that its tactic doesn't prove
-goal returns, line 63 : ⟦result.now ≡ specs.for_get stays method.now page.now⟧ where stays = args.stays, method = args.method, page = args.page, result = if-len
+goal returns, line 94 : ⟦result.now ≡ specs.for_get stays input.now method.now page.now⟧ where stays = args.stays, input = args.input, method = args.method, pag
 ```
 
 ## answers_any_name
 
-source: `ebe2833180d33cf9`、Rattle: `c3ee4e107`
+source: `0da0c7763e47f850`、Rattle: `c3ee4e107`
 
 ```
 error: `named` has goals that its tactic doesn't prove
-goal returns, line 177 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.named path.now with_body⟧ where path = args.path, with_body = ar
+goal returns, line 232 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.named path.now with_body⟧ where path = args.path, with_body = ar
+```
+
+## answers_blames_headers
+
+source: `537ab2ab932927bf`、Rattle: `c3ee4e107`
+
+```
+error: `respond` has goals that its tactic doesn't prove
+goal returns-then-not-has_end, line 215 : ⟦result.now ≡ specs.respond stays input.now⟧ where stays = args.stays, input = args.input, result = for_head.result
 ```
 
 ## answers_cuts_at_percent
 
-source: `938ed3ff008fe51f`、Rattle: `c3ee4e107`
+source: `9f0ce61718f0c37a`、Rattle: `c3ee4e107`
 
 ```
 error: record `needs.decoded-known-20` has no field `split_at` (did you mean `split_at-2`?)
 error: `decoded` has goals that its tactic doesn't prove
-goal returns-else-unescape, line 139 : ⟦result.now ≡ specs.decoded path.now⟧ where path = args.path, result = split_at.result.0
+goal returns-else-unescape, line 174 : ⟦result.now ≡ specs.decoded path.now⟧ where path = args.path, result = split_at.result.0
 ```
 
 ## answers_cuts_large_file
 
-source: `f6ed628294fb33a8`、Rattle: `c3ee4e107`
+source: `72010d7985abe335`、Rattle: `c3ee4e107`
 
 ```
 error: `file_response` has goals that its tactic doesn't prove
-goal returns, line 233 : ⟦result.now ≡ specs.file_response stays input.now name.now with_body (specs.found_in found contents.now)⟧ where stays = args.stays, inp
+goal returns-in-Some, line 285 : ⟦result.now ≡ specs.file_response stays input.now name.now with_body (specs.found_in found contents.now)⟧ where stays = args.st
+goal returns, line 291 : ⟦result.now ≡ specs.file_response stays input.now name.now with_body (specs.found_in found contents.now)⟧ where stays = args.stays, inp
 ```
 
 ## answers_early
 
-source: `4aa34352e668c189`、Rattle: `c3ee4e107`
+source: `a0248412038cc18f`、Rattle: `c3ee4e107`
 
 ```
 error: `has_end` has goals that its tactic doesn't prove
@@ -50,7 +60,7 @@ goal returns-then-starts_with, line 25 : ⟦result ≡ specs.has_end input.now�
 
 ## answers_eats_two
 
-source: `bd656f91a94f437f`、Rattle: `c3ee4e107`
+source: `ab67313575baf16f`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `2` (expected), right after `decode known.loop-rest.rest.now ≡ put way.in-Some.field-0 (decode (drop`
@@ -58,43 +68,43 @@ error: as printed, the two types differ only where one has `2` (expected), right
 
 ## answers_file_for_post
 
-source: `2b28d92c0f6f2597`、Rattle: `c3ee4e107`
+source: `4b6a256bb2723e7c`、Rattle: `c3ee4e107`
 
 ```
 error: `wanted` has goals that its tactic doesn't prove
-goal returns, line 200 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.wanted input.now⟧ where input = args.input, result = after-if-si
+goal returns, line 255 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.wanted input.now⟧ where input = args.input, result = after-if-si
 ```
 
 ## answers_file_head_body
 
-source: `c595e9f1a6c3983e`、Rattle: `c3ee4e107`
+source: `1bbd62f33f044d01`、Rattle: `c3ee4e107`
 
 ```
 error: `wanted` has goals that its tactic doesn't prove
-goal returns, line 200 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.wanted input.now⟧ where input = args.input, result = after-if-si
+goal returns, line 255 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.wanted input.now⟧ where input = args.input, result = after-if-si
 ```
 
 ## answers_forgets_high
 
-source: `3a1c24d7358579db`、Rattle: `c3ee4e107`
+source: `4a67db7f8d28cac5`、Rattle: `c3ee4e107`
 
 ```
 error: `unescape` has goals that its tactic doesn't prove
-goal returns, line 124 : ⟦specs.Unescapes rest.now result⟧ where rest = args.rest, result = option-Option-make-Some ℕ (in-Some.field-0 + in-Some-digit.field-0)
+goal returns, line 159 : ⟦specs.Unescapes rest.now result⟧ where rest = args.rest, result = option-Option-make-Some ℕ (in-Some.field-0 + in-Some-digit.field-0)
 ```
 
 ## answers_forgets_to_say
 
-source: `bde37c855f57f8db`、Rattle: `c3ee4e107`
+source: `4c8c3d17211f106c`、Rattle: `c3ee4e107`
 
 ```
 error: `route` has goals that its tactic doesn't prove
-goal returns, line 78 : ⟦result.now ≡ specs.route stays method.now path.now⟧ where stays = args.stays, method = args.method, path = args.path, result = if-same.
+goal returns, line 109 : ⟦result.now ≡ specs.route stays input.now method.now path.now⟧ where stays = args.stays, input = args.input, method = args.method, path
 ```
 
 ## answers_head_cut_short
 
-source: `b3a91efdf3a34ff1`、Rattle: `c3ee4e107`
+source: `86262c7e549f6ec0`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `2` (expected), right after `take (known.loop-count.count +`, and the other has `4` (found)
@@ -102,102 +112,147 @@ error: as printed, the two types differ only where one has `2` (expected), right
 
 ## answers_head_with_body
 
-source: `92c1b134a70b8667`、Rattle: `c3ee4e107`
+source: `8a32707c757bb944`、Rattle: `c3ee4e107`
 
 ```
 error: `reply` has goals that its tactic doesn't prove
-goal returns, line 92 : ⟦result.now ≡ specs.reply stays size method.now path.now⟧ where stays = args.stays, size = args.size, method = args.method, path = args.
+goal returns, line 127 : ⟦result.now ≡ specs.reply stays input.now size method.now path.now⟧ where stays = args.stays, input = args.input, size = args.size, met
 ```
 
 ## answers_hides_health
 
-source: `e0711afabe6a3643`、Rattle: `c3ee4e107`
+source: `d5348cc4bc50164b`、Rattle: `c3ee4e107`
 
 ```
 error: `wanted` has goals that its tactic doesn't prove
-goal returns, line 200 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.wanted input.now⟧ where input = args.input, result = if-size-gt4
+goal returns, line 255 : ⟦elim result [ Some it ↦ Some (it.0.now, it.1) | None ↦ None ] ≡ specs.wanted input.now⟧ where input = args.input, result = if-size-gt4
 ```
 
 ## answers_ignores_body
 
-source: `91c0fe024d1bcb07`、Rattle: `c3ee4e107`
+source: `474b2294b694186d`、Rattle: `c3ee4e107`
 
 ```
 error: `is_ready` has goals that its tactic doesn't prove
-goal returns, line 246 : ⟦result ≡ specs.is_ready input.now⟧ where input = args.input, result = true
+goal returns, line 304 : ⟦result ≡ specs.is_ready input.now⟧ where input = args.input, result = match-parse.value-2
+```
+
+## answers_ignores_conditions
+
+source: `3dfc2ab7cb17f60a`、Rattle: `c3ee4e107`
+
+```
+error: `file_response` has goals that its tactic doesn't prove
+goal returns, line 291 : ⟦result.now ≡ specs.file_response stays input.now name.now with_body (specs.found_in found contents.now)⟧ where stays = args.stays, inp
+```
+
+## answers_ignores_if_match
+
+source: `c6846bbf82fbd04a`、Rattle: `c3ee4e107`
+
+```
+error: `checked` has goals that its tactic doesn't prove
+goal returns, line 78 : ⟦elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.checked stays input.now with_body⟧ where stays = args.stays, input = args.i
 ```
 
 ## answers_keeps_query
 
-source: `9a9560e26c88fd51`、Rattle: `c3ee4e107`
+source: `57e65ae90de7f986`、Rattle: `c3ee4e107`
 
 ```
 error: `respond` has goals that its tactic doesn't prove
-goal returns, line 166 : ⟦result.now ≡ specs.respond stays input.now⟧ where stays = args.stays, input = args.input, result = match-parse.value-2
+goal returns, line 221 : ⟦result.now ≡ specs.respond stays input.now⟧ where stays = args.stays, input = args.input, result = match-parse.value-2
 ```
 
 ## answers_no_limit
 
-source: `e2c3b8f93922ff8b`、Rattle: `c3ee4e107`
+source: `9c575fc0b97bf0d0`、Rattle: `c3ee4e107`
 
 ```
 error: `full_reply` has goals that its tactic doesn't prove
-goal returns, line 85 : ⟦result.now ≡ specs.full_reply stays size method.now path.now⟧ where stays = args.stays, size = args.size, method = args.method, path = 
+goal returns, line 116 : ⟦result.now ≡ specs.full_reply stays input.now size method.now path.now⟧ where stays = args.stays, input = args.input, size = args.size
 ```
 
 ## answers_raw_path
 
-source: `5fc771a1cc0a8d7c`、Rattle: `c3ee4e107`
+source: `96d9bd4ef97afb0b`、Rattle: `c3ee4e107`
 
 ```
 error: `respond` has goals that its tactic doesn't prove
-goal returns, line 166 : ⟦result.now ≡ specs.respond stays input.now⟧ where stays = args.stays, input = args.input, result = match-parse.value-2
+goal returns, line 221 : ⟦result.now ≡ specs.respond stays input.now⟧ where stays = args.stays, input = args.input, result = match-parse.value-2
+```
+
+## answers_refuses_with_body
+
+source: `38eaa4cd32a93fa0`、Rattle: `c3ee4e107`
+
+```
+error: `for_head` has goals that its tactic doesn't prove
+goal returns, line 57 : ⟦result.now ≡ specs.for_head input.now page.now⟧ where input = args.input, page = args.page, result = args.page
 ```
 
 ## answers_stays_anyway
 
-source: `e8abda881d76fdd3`、Rattle: `c3ee4e107`
+source: `3803541905b388c3`、Rattle: `c3ee4e107`
 
 ```
 error: `persists` has goals that its tactic doesn't prove
-goal returns, line 259 : ⟦result ≡ specs.persists input.now⟧ where input = args.input, result = match-parse.value-2
+goal returns, line 317 : ⟦result ≡ specs.persists input.now⟧ where input = args.input, result = match-parse.value-2
 ```
 
 ## answers_stays_with_rest
 
-source: `659b48c6bcbb20f6`、Rattle: `c3ee4e107`
+source: `747eec5e20f78fbc`、Rattle: `c3ee4e107`
 
 ```
 error: `persists` has goals that its tactic doesn't prove
-goal returns, line 259 : ⟦result ≡ specs.persists input.now⟧ where input = args.input, result = match-parse.value-2
+goal returns, line 317 : ⟦result ≡ specs.persists input.now⟧ where input = args.input, result = match-parse.value-2
+```
+
+## answers_takes_empty_tag
+
+source: `ee278206fa00b860`、Rattle: `c3ee4e107`
+
+```
+error: `checked` has goals that its tactic doesn't prove
+goal returns, line 78 : ⟦elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.checked stays input.now with_body⟧ where stays = args.stays, input = args.i
+```
+
+## answers_waits_expecting
+
+source: `9c61066a28f97c54`、Rattle: `c3ee4e107`
+
+```
+error: `is_ready` has goals that its tactic doesn't prove
+goal returns, line 304 : ⟦result ≡ specs.is_ready input.now⟧ where input = args.input, result = match-parse.value-2
 ```
 
 ## answers_waits_for_large
 
-source: `9e6e7b14cd6e1da6`、Rattle: `c3ee4e107`
+source: `415b18f2d6be0b6f`、Rattle: `c3ee4e107`
 
 ```
 error: `is_ready` has goals that its tactic doesn't prove
-goal returns, line 246 : ⟦result ≡ specs.is_ready input.now⟧ where input = args.input, result = match-parse.value-2
+goal returns, line 304 : ⟦result ≡ specs.is_ready input.now⟧ where input = args.input, result = match-parse.value-2
 ```
 
 ## answers_whole_buffer
 
-source: `bb24da7acf0822cf`、Rattle: `c3ee4e107`
+source: `75bd6e42d2e3ab12`、Rattle: `c3ee4e107`
 
 ```
 error: `file_response` has goals that its tactic doesn't prove
-goal returns, line 233 : ⟦result.now ≡ specs.file_response stays input.now name.now with_body (specs.found_in found contents.now)⟧ where stays = args.stays, inp
+goal returns, line 291 : ⟦result.now ≡ specs.file_response stays input.now name.now with_body (specs.found_in found contents.now)⟧ where stays = args.stays, inp
 ```
 
 ## answers_wrong_hex
 
-source: `a137bd8a72a9c29c`、Rattle: `c3ee4e107`
+source: `67147adda018bed6`、Rattle: `c3ee4e107`
 
 ```
 error: `digit` has goals that its tactic doesn't prove
-goal returns, line 108 : ⟦result ≡ specs.digit byte⟧ where byte = args.byte, result = after-if-byte.value
-goal returns-clause-small, line 108 : ⟦(it : ℕ) → result ≡ Some it → it < 16⟧ where result = after-if-byte.value
+goal returns, line 143 : ⟦result ≡ specs.digit byte⟧ where byte = args.byte, result = after-if-byte.value
+goal returns-clause-small, line 143 : ⟦(it : ℕ) → result ≡ Some it → it < 16⟧ where result = after-if-byte.value
 ```
 
 ## clock_long_time_limit
@@ -231,7 +286,7 @@ goal returns, line 23 : seconds-io-ensures-as-written { } io.old clock_gettime-a
 
 ## connection_answers_unasked
 
-source: `238f09c2e90dbb49`、Rattle: `c3ee4e107`
+source: `e8c05e38ee3ea087`、Rattle: `c3ee4e107`
 
 ```
 error: expected type `known.args.self.old.served ≤ 0`, but this has type `known.args.self.old.count ≤ 0` — `omega` may prove what is wanted; `omega h` also read
@@ -240,7 +295,7 @@ error: expected type `0 < known.args.self.old.served`, but this has type `0 < kn
 
 ## connection_closes_when_blocked
 
-source: `02b3403d647446ef`、Rattle: `c3ee4e107`
+source: `fda1cd9d2c12a875`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ, and at least one is too long to quote (over 4096 bytes)
@@ -249,7 +304,7 @@ error: this λ is checked against `Unit {0}`, which is not a function or extensi
 
 ## connection_endless_requests
 
-source: `4f372f6603809ef4`、Rattle: `c3ee4e107`
+source: `c746c43bd9cf74cc`、Rattle: `c3ee4e107`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -257,7 +312,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## connection_forgets_served
 
-source: `306f4c6a26699132`、Rattle: `c3ee4e107`
+source: `caee93e3f5cea919`、Rattle: `c3ee4e107`
 
 ```
 error: `needs.impl-Connection-drive-overflow_add-served-goal`: module `Rattle.connection_forgets_served.crate.needs` has no `impl-Connection-drive-overflow_add-
@@ -265,9 +320,17 @@ error: as printed, the two types first differ where one has `(known.if-sending.s
 error: as printed, the two types agree until one ends (found), and the other goes on with `+ 1` (expected)
 ```
 
+## connection_ignores_conditions
+
+source: `39a06ae31fa437f9`、Rattle: `c3ee4e107`
+
+```
+error: as printed, the two sides differ only where one has `(static_value (λ declarations. ref_source (empty_list {𝓁, 0} {A = ℕ}) (array_source (unsigned_…[65 b
+```
+
 ## connection_keeps_not_trying
 
-source: `b446361df2ceefd5`、Rattle: `c3ee4e107`
+source: `96a972e0c9c935c2`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.args.ready` (expected) and the other has `true` (found), in 2 places
@@ -275,16 +338,16 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## connection_keeps_old_clock
 
-source: `37a3d02ab02cca73`、Rattle: `c3ee4e107`
+source: `59186592a365305f`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-reply` has goals that its tactic doesn't prove
-goal returns, line 129 : impl-Connection-reply-io-ensures-as-written { } io.old io.old (at_return this-call) args.self args.size args.stays { }
+goal returns, line 132 : impl-Connection-reply-io-ensures-as-written { } io.old io.old (at_return this-call) args.self args.size args.stays { }
 ```
 
 ## connection_keeps_old_count
 
-source: `25c317051e4d3c23`、Rattle: `c3ee4e107`
+source: `9dd34804a30be388`、Rattle: `c3ee4e107`
 
 ```
 error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.args.self.old.count` = 4096. It read 8 hypotheses a
@@ -292,58 +355,66 @@ error: as printed, the two types differ only where one has `(take known.args.sel
 error: as printed, the two types differ only where one has `false` (expected), right after `is_ready (take known.args.self.old.count known.args.self.old.input) 
 ```
 
+## connection_late_with_body
+
+source: `23139a0d9430fd89`、Rattle: `c3ee4e107`
+
+```
+error: as printed, the two types differ only where one has `known.args.self.old.count` (expected), right after `take known.args.self.new.size known.args.self.ne
+```
+
 ## connection_logs_error_as_whole
 
-source: `40bc8e8aeab77670`、Rattle: `c3ee4e107`
+source: `f20f5116426ce837`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `known.note-then-is_late.io` (expected), right after `known.io.old ++ known.seconds-now.ensures.io.0 
 error: `impl-Connection-send` has goals that its tactic doesn't prove
-goal note-then-is_late-always, line 194 : AtEveryEvent (λ now. impl-Connection-note-io-always-as-written { } seconds-now.io now this-call { now = args.self.old;
+goal note-then-is_late-always, line 197 : AtEveryEvent (λ now. impl-Connection-note-io-always-as-written { } seconds-now.io now this-call { now = args.self.old;
 ```
 
 ## connection_logs_nothing_asked
 
-source: `3c233f79e35727ee`、Rattle: `c3ee4e107`
+source: `529f009f707e94f6`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-reply` has goals that its tactic doesn't prove
-goal returns, line 130 : impl-Connection-reply-io-ensures-as-written { } io.old seconds-started.io (at_return this-call) args.self args.size args.stays { }
+goal returns, line 133 : impl-Connection-reply-io-ensures-as-written { } io.old seconds-started.io (at_return this-call) args.self args.size args.stays { }
 ```
 
 ## connection_logs_to_client
 
-source: `12a5d443307a53f9`、Rattle: `c3ee4e107`
+source: `3a593ca6822f968c`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-note` has goals that its tactic doesn't prove
-goal write-always, line 177 : AtEveryEvent (λ now. io-write-io-always-as-written { } io.old now this-call args.self.now.descriptor split_at.result.0) (λ now. im
-goal returns, line 177 : impl-Connection-note-io-ensures-as-written { } io.old write.io (at_return this-call) args.self { }
+goal write-always, line 180 : AtEveryEvent (λ now. io-write-io-always-as-written { } io.old now this-call args.self.now.descriptor split_at.result.0) (λ now. im
+goal returns, line 180 : impl-Connection-note-io-ensures-as-written { } io.old write.io (at_return this-call) args.self { }
 ```
 
 ## connection_logs_too_little
 
-source: `7b64761e41a1a912`、Rattle: `c3ee4e107`
+source: `23103af5f489da8e`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-note` has goals that its tactic doesn't prove
-goal write-always, line 177 : AtEveryEvent (λ now. io-write-io-always-as-written { } io.old now this-call 1 split_at.result.0) (λ now. impl-Connection-note-io-a
-goal returns, line 177 : impl-Connection-note-io-ensures-as-written { } io.old write.io (at_return this-call) args.self { }
+goal write-always, line 180 : AtEveryEvent (λ now. io-write-io-always-as-written { } io.old now this-call 1 split_at.result.0) (λ now. impl-Connection-note-io-a
+goal returns, line 180 : impl-Connection-note-io-ensures-as-written { } io.old write.io (at_return this-call) args.self { }
 ```
 
 ## connection_logs_twice
 
-source: `f05f9f5835e05075`、Rattle: `c3ee4e107`
+source: `77fd9b6ab8ce993f`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `known.note-then-count-size.io` (expected), right after `known.io.old ++ known.note.ensures.io.0 ∷ []
 error: `impl-Connection-send` has goals that its tactic doesn't prove
-goal note-then-count-size-always, line 190 : AtEveryEvent (λ now. impl-Connection-note-io-always-as-written { } note.io now this-call { now = args.self.old; }) 
+goal note-then-count-size-always, line 193 : AtEveryEvent (λ now. impl-Connection-note-io-always-as-written { } note.io now this-call { now = args.self.old; }) 
 ```
 
 ## connection_never_yields
 
-source: `6a63b90fecb892db`、Rattle: `c3ee4e107`
+source: `133412f863298ed4`、Rattle: `c3ee4e107`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -351,7 +422,7 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## connection_no_time_limit
 
-source: `db6e154f24c823db`、Rattle: `c3ee4e107`
+source: `b236ce4dfcdf5035`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.args.self.old.started`, and the ot
@@ -359,7 +430,7 @@ error: as printed, the two types first differ where one has `known.seconds-now.r
 
 ## connection_reports_wait_as_over
 
-source: `41eb127654af805b`、Rattle: `c3ee4e107`
+source: `e35f13f079b45d12`、Rattle: `c3ee4e107`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -368,7 +439,7 @@ error: expected type `Driven known.args.ready known.args.self.old known.args.sel
 
 ## connection_send_gives_up
 
-source: `f290388fa5fead7f`、Rattle: `c3ee4e107`
+source: `b02d27f8b4e3df4e`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ, and at least one is too long to quote (over 4096 bytes)
@@ -376,7 +447,7 @@ error: computed as far as they go, the two types differ, and at least one is too
 
 ## connection_send_no_time_limit
 
-source: `507030f6607a83e2`、Rattle: `c3ee4e107`
+source: `691fda0b707a33fa`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.args.self.old.started`, and the ot
@@ -384,7 +455,7 @@ error: as printed, the two types first differ where one has `known.seconds-now.r
 
 ## connection_sends_from_start
 
-source: `96ff81dbebbfca70`、Rattle: `c3ee4e107`
+source: `4bb5079044d1e763`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `drop`, and the other has `known.args.self.old.count` (found)
@@ -392,16 +463,16 @@ error: as printed, the two types first differ where one has `0` (expected), righ
 
 ## connection_sends_whole_page
 
-source: `ff033e8dd5606e9f`、Rattle: `c3ee4e107`
+source: `61b05ae25707df82`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-reply` has goals that its tactic doesn't prove
-goal returns, line 130 : impl-Connection-reply-io-ensures-as-written { } io.old seconds-started.io (at_return this-call) args.self args.size args.stays { }
+goal returns, line 133 : impl-Connection-reply-io-ensures-as-written { } io.old seconds-started.io (at_return this-call) args.self args.size args.stays { }
 ```
 
 ## connection_stays_anyway
 
-source: `b40787580ecb778a`、Rattle: `c3ee4e107`
+source: `2552967f1aab0de0`、Rattle: `c3ee4e107`
 
 ```
 error: expected type `persists known.split_at-input.result.0.now ≡ ?1 this_target known way`, but this has type `true ≡ true`
@@ -410,7 +481,7 @@ error: expected type `persists known.split_at-input.result.0.now ≡ ?1 this_tar
 
 ## connection_swaps_done
 
-source: `88a6e8e24641e4fe`、Rattle: `c3ee4e107`
+source: `5bd34c27a524ca3e`、Rattle: `c3ee4e107`
 
 ```
 error: this tuple has 3 components but its type has 2 (if a component of the type is itself a product, it is written as a tuple inside the tuple: `(a , (b , c))
@@ -419,7 +490,7 @@ error: expected type `Unit {0}`, but this has type `known.args.self.old.served <
 
 ## connection_waits_after_end
 
-source: `8dfe74d18233166e`、Rattle: `c3ee4e107`
+source: `86bc59c0d66dc310`、Rattle: `c3ee4e107`
 
 ```
 error: a tuple is checked against `Pausing known.args.self.new (calls ++ known.seconds-now.ensures.io.0 ∷ known.read.ensures.io.0.call ∷ [])`, which is not a `×
@@ -428,7 +499,7 @@ error: expected type `Tried known.args.ready known.args.self.old.served known.ar
 
 ## connection_waits_after_error
 
-source: `c0f0d23567b09f69`、Rattle: `c3ee4e107`
+source: `ddba0ae05a8b454a`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ, and at least one is too long to quote (over 4096 bytes)
@@ -437,7 +508,7 @@ error: this λ is checked against `Unit {0}`, which is not a function or extensi
 
 ## connection_waits_before_writing
 
-source: `a65d6bcdf9bccd46`、Rattle: `c3ee4e107`
+source: `6a5c532bd49ff9f2`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `Pausing` (expected), at the start, and the other has `Holds` (found)
@@ -446,11 +517,11 @@ error: expected type `Tried known.args.ready known.args.self.old.served known.ar
 
 ## connection_yields_busy
 
-source: `abad9280289dbd7b`、Rattle: `c3ee4e107`
+source: `26f50d59f49f0d61`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-is_idle` has goals that its tactic doesn't prove
-goal returns, line 213 : ⟦result ≡ specs.is_idle self.now⟧ where self = args.self, result = after-if-count-eq0.value
+goal returns, line 216 : ⟦result ≡ specs.is_idle self.now⟧ where self = args.self, result = after-if-count-eq0.value
 ```
 
 ## early_reply
@@ -789,7 +860,7 @@ error: as printed, the two types first differ where one has `known.borrow-receiv
 
 ## listener_closes_twice
 
-source: `0380914050742293`、Rattle: `c3ee4e107`
+source: `d421a30638fc6f8c`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-close` has goals that its tactic doesn't prove
@@ -799,7 +870,7 @@ goal returns, line 133 : impl-Connection-close-io-ensures-as-written { } io.old 
 
 ## listener_leaks_fd
 
-source: `86f2474e5f30273a`、Rattle: `c3ee4e107`
+source: `977331b71ea8c0c7`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-close` has goals that its tactic doesn't prove
@@ -808,16 +879,16 @@ goal returns, line 131 : impl-Connection-close-io-ensures-as-written { } io.old 
 
 ## listener_mixes
 
-source: `9f1f55a3553ffac1`、Rattle: `c3ee4e107`
+source: `9979786ebeaa22b3`、Rattle: `c3ee4e107`
 
 ```
-error: record `needs.impl-Connection-talk-known-15` has no field `respond`
-error: as printed, the two types first differ where one has `known.respond.result.now` (expected), right after `Sent known.args.self.now.descriptor`, and the ot
+error: expected `&[u8]`, found `&_`
+error: nothing named `pages` is in scope
 ```
 
 ## listener_no_deadline
 
-source: `a93cd9b92c9e1c70`、Rattle: `c3ee4e107`
+source: `6cbe101157033dfd`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `5` (expected) and the other has `0` (found)
@@ -827,16 +898,16 @@ error: expected type `LimitsSending known.args.self.now.descriptor known.setsock
 
 ## listener_no_time_limit
 
-source: `3871ad07b86a59b3`、Rattle: `c3ee4e107`
+source: `46dc29bae3423d53`、Rattle: `c3ee4e107`
 
 ```
-error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the o
+error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `Rattle.clock.specs.is_late known.seconds-started
 error: as printed, the two types differ only where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the ot
 ```
 
 ## listener_reads_on
 
-source: `b350998a52b6f6f4`、Rattle: `c3ee4e107`
+source: `0af6e052015318d8`、Rattle: `c3ee4e107`
 
 ```
 error: record `needs.impl-Connection-receive-known-17` has no field `is_ready`
@@ -847,7 +918,7 @@ goal returns-then-count-len, line 64 : impl-Connection-receive-io-ensures-as-wri
 
 ## listener_restarts_clock
 
-source: `eb0a24b071c5fdcf`、Rattle: `c3ee4e107`
+source: `34ddd6e183c90cb1`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.seconds-now.result` (expected) and the other has `known.loop-started.started` 
@@ -855,7 +926,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## listener_send_gives_up
 
-source: `19e8b3c975e280a3`、Rattle: `c3ee4e107`
+source: `b7cefb2ea3219a26`、Rattle: `c3ee4e107`
 
 ```
 error: `impl-Connection-send` has goals that its tactic doesn't prove
@@ -864,7 +935,7 @@ goal returns-then-count-len, line 89 : impl-Connection-send-io-ensures-as-writte
 
 ## listener_send_no_time_limit
 
-source: `decc13dbee8245ea`、Rattle: `c3ee4e107`
+source: `573763b0b8483457`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the o
@@ -873,7 +944,7 @@ error: as printed, the two types differ only where one has `known.seconds-now.re
 
 ## listener_send_restarts_clock
 
-source: `c2bb0f791e3ee4df`、Rattle: `c3ee4e107`
+source: `85e3eef7c29b5fb8`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.seconds-started.result` (expected) and the other has `known.loop-count.started
@@ -881,7 +952,7 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## listener_send_starts_over
 
-source: `d94d785e7d79d50a`、Rattle: `c3ee4e107`
+source: `bbabd07020920df4`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `(drop known.loop-count.count known.args.response.now)` (expected) and the other has 
@@ -889,15 +960,15 @@ error: computed as far as they go, the two types differ only where one has `(dro
 
 ## listener_silent_timeout
 
-source: `508a959f86c89755`、Rattle: `c3ee4e107`
+source: `e63f6552940bc52d`、Rattle: `c3ee4e107`
 
 ```
-error: computed as far as they go, the two types are `(x : List Exchange) × (x' : Exchange) × Path (List Exchange) (x ++ x' ∷ []) (known.loop-started.…[1399 byt
+error: as printed, the two types first differ where one has `option-Option-make-None {𝓁} (TupleOf (cons ℕ (cons Bool (nil {A = Type 0}))))` (expected), right af
 ```
 
 ## listener_writes_listener
 
-source: `a4978fcfd658812e`、Rattle: `c3ee4e107`
+source: `e851c9b88311d10c`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `known.args.self.now.descriptor` (expected), right after `Writes`, and the other has `known.args.oth
@@ -960,85 +1031,121 @@ source: `ed2b1fe8062373ed`、Rattle: `c3ee4e107`
 error: as printed, the two types first differ where one has `known.split_at-2.result.0.now` (expected), at the start, and the other has `known.respond-response.
 ```
 
-## request_any_host_value
+## request_any_coding
 
-source: `057afb9d4cdbd915`、Rattle: `c3ee4e107`
+source: `f1445e6942ab3bd6`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
-goal returns, line 326 : ⟦result ≡ specs.take_header host length (header.name.now, header.value.now)⟧ where host = args.host, length = args.length, header = arg
+goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.name.now, header.value.now)⟧ where host = args.host, framing = args.framing, header = 
+```
+
+## request_any_expectation
+
+source: `478cbf8e12e16ccc`、Rattle: `c3ee4e107`
+
+```
+error: `is_expecting` has goals that its tactic doesn't prove
+goal returns, line 738 : ⟦result ≡ specs.is_expecting (header.name.now, header.value.now)⟧ where header = args.header, result = after-if-same_name.value
+```
+
+## request_any_host_value
+
+source: `9bd9ecfd58018920`、Rattle: `c3ee4e107`
+
+```
+error: `take_header` has goals that its tactic doesn't prove
+goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.name.now, header.value.now)⟧ where host = args.host, framing = args.framing, header = 
 ```
 
 ## request_any_unit
 
-source: `d80f6e2c8c73fc0b`、Rattle: `c3ee4e107`
+source: `22402115fad7e846`、Rattle: `c3ee4e107`
 
 ```
 error: `byte_range` has goals that its tactic doesn't prove
-goal returns-then-len-eq0, line 552 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = match-content_length.value
-goal returns-then-len-eq0-2, line 561 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = option-Option-make-Some (TupleOf (cons (option-
-goal returns, line 566 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = match-content_length-3.value
+goal returns-then-len-eq0, line 856 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = match-content_length.value
+goal returns-then-len-eq0-2, line 865 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = option-Option-make-Some (TupleOf (cons (option-
+goal returns, line 870 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = match-content_length-3.value
 ```
 
 ## request_chunked
 
-source: `3ec2914c0e90b996`、Rattle: `c3ee4e107`
+source: `246dec36db853052`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
-goal returns, line 323 : ⟦result ≡ specs.take_header host length (header.name.now, header.value.now)⟧ where host = args.host, length = args.length, header = arg
+goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.name.now, header.value.now)⟧ where host = args.host, framing = args.framing, header = 
 ```
 
 ## request_control_bytes
 
-source: `28ecaa1cf2fb332f`、Rattle: `c3ee4e107`
+source: `e21b0197c7126de4`、Rattle: `c3ee4e107`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
-goal loop-byte-preserved, line 90 : is_target.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterator
+goal loop-byte-preserved, line 197 : is_target.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterato
+```
+
+## request_decimal_chunk
+
+source: `b92f507cb8e3ad63`、Rattle: `c3ee4e107`
+
+```
+error: `step` has goals that its tactic doesn't prove
+goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = args.place, byte = args.byte, result = match-place.value
 ```
 
 ## request_empty_method
 
-source: `25d904b8f34e5d2a`、Rattle: `c3ee4e107`
+source: `5dee82e1d3488b16`、Rattle: `c3ee4e107`
 
 ```
 error: `is_method` has goals that its tactic doesn't prove
-goal returns, line 83 : ⟦result ≡ specs.is_method bytes.now⟧ where bytes = args.bytes, result = true
+goal returns, line 124 : ⟦result ≡ specs.is_method bytes.now⟧ where bytes = args.bytes, result = true
+```
+
+## request_empty_path
+
+source: `981405b919bf1898`、Rattle: `c3ee4e107`
+
+```
+error: `target_path` has goals that its tactic doesn't prove
+goal returns, line 190 : ⟦result.now ≡ specs.target_path target.now⟧ where target = args.target, result = before-path.result
 ```
 
 ## request_exact_case
 
-source: `39641fb7920c224c`、Rattle: `c3ee4e107`
+source: `6d014746228773bf`、Rattle: `c3ee4e107`
 
 ```
 error: `needs.same_name-returns-then-lower-lower-goal`: module `Rattle.request_exact_case.crate.needs` has no `same_name-returns-then-lower-lower-goal` that can
 error: record `needs.same_name-known-10` has no field `lower`
 error: `same_name` has goals that its tactic doesn't prove
-goal returns-then-one-other, line 194 : ⟦result ≡ specs.same_name one.now other.now⟧ where one = args.one, other = args.other, result = false
+goal returns-then-one-other, line 308 : ⟦result ≡ specs.same_name one.now other.now⟧ where one = args.one, other = args.other, result = false
 ```
 
 ## request_first_of_two
 
-source: `746ec599958398cc`、Rattle: `c3ee4e107`
+source: `ff5faf7bf78d0469`、Rattle: `c3ee4e107`
 
 ```
 error: `lone` has goals that its tactic doesn't prove
-goal rows-preserved, line 593 : lone.rows { this-call = this-call; args = args; headers = args.headers; name = args.name; rest = in-Some-next_header.field-0.1; 
+goal rows-preserved, line 897 : lone.rows { this-call = this-call; args = args; headers = args.headers; name = args.name; rest = in-Some-next_header.field-0.1; 
 ```
 
 ## request_first_row_only
 
-source: `b475e6b2ea8488a1`、Rattle: `c3ee4e107`
+source: `af3fd4eebe7dcd12`、Rattle: `c3ee4e107`
 
 ```
 error: `stays_open` has goals that its tactic doesn't prove
-goal returns-then-len-len, line 453 : ⟦result ≡ specs.stays_open input.now⟧ where input = args.input, result = true
+goal returns-then-len-len, line 729 : ⟦result ≡ specs.stays_open input.now⟧ where input = args.input, result = true
 ```
 
 ## request_first_tag_only
 
-source: `318a63cb20fc28f7`、Rattle: `c3ee4e107`
+source: `82d84749a75cc641`、Rattle: `c3ee4e107`
 
 ```
 error: expected type `◌≡◌ {?ℓ9} {A = ?5 this_target known} (?6 this_target known) (?7 this_target known)`, but this has type `known.len.result ≤ known.len-2.res
@@ -1047,228 +1154,312 @@ error: expected type `known.len.result ≢ known.len-2.result`, but this has typ
 
 ## request_forgets_body
 
-source: `76b2b6166f73e036`、Rattle: `c3ee4e107`
+source: `111d28df864f2d54`、Rattle: `c3ee4e107`
 
 ```
 error: `finish` has goals that its tactic doesn't prove
-goal returns, line 340 : ⟦result ≡ specs.add_to used (specs.conclude host length)⟧ where host = args.host, length = args.length, used = args.used, result = opti
+goal returns, line 616 : ⟦result ≡ specs.add_to used (specs.body_size (specs.conclude host framing) body.now)⟧ where host = args.host, framing = args.framing, u
 ```
 
 ## request_if_match_as_none
 
-source: `43f228ee2f5bd57f`、Rattle: `c3ee4e107`
+source: `27c06138403a0066`、Rattle: `c3ee4e107`
 
 ```
 error: `lacks_tag` has goals that its tactic doesn't prove
-goal returns, line 536 : ⟦result ≡ specs.lacks_tag input.now tag.now⟧ where input = args.input, tag = args.tag, result = match-tag_in.value
+goal returns, line 840 : ⟦result ≡ specs.lacks_tag input.now tag.now⟧ where input = args.input, tag = args.tag, result = match-tag_in.value
 ```
 
 ## request_if_match_takes_weak
 
-source: `2c58761453299592`、Rattle: `c3ee4e107`
+source: `9f83753642ce6e81`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
-goal returns, line 464 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = eq.result
+goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = eq.result
 ```
 
 ## request_ignores_close
 
-source: `8445231122f12f3d`、Rattle: `c3ee4e107`
+source: `56e6a2d6770d5bdb`、Rattle: `c3ee4e107`
 
 ```
 error: `allows_next` has goals that its tactic doesn't prove
-goal returns, line 433 : ⟦result ≡ specs.allows_next (header.name.now, header.value.now)⟧ where header = args.header, result = true
+goal returns, line 709 : ⟦result ≡ specs.allows_next (header.name.now, header.value.now)⟧ where header = args.header, result = true
 ```
 
 ## request_ignores_if_range
 
-source: `81d80446f0798764`、Rattle: `c3ee4e107`
+source: `d752259db4eddf38`、Rattle: `c3ee4e107`
 
 ```
 error: `asks_range` has goals that its tactic doesn't prove
-goal returns-then-not-is_same_file, line 610 : ⟦result ≡ specs.asks_range input.now tag.now⟧ where input = args.input, tag = args.tag, result = option-Option-ma
-goal returns, line 615 : ⟦result ≡ specs.asks_range input.now tag.now⟧ where input = args.input, tag = args.tag, result = after-match-lone.value
+goal returns-then-not-is_same_file, line 914 : ⟦result ≡ specs.asks_range input.now tag.now⟧ where input = args.input, tag = args.tag, result = option-Option-ma
+goal returns, line 919 : ⟦result ≡ specs.asks_range input.now tag.now⟧ where input = args.input, tag = args.tag, result = after-match-lone.value
+```
+
+## request_last_expectation
+
+source: `7c0f208ceff577b5`、Rattle: `c3ee4e107`
+
+```
+error: `expects` has goals that its tactic doesn't prove
+goal rows-preserved, line 758 : expects.rows { this-call = this-call; args = args; input = args.input; line = in-Some.field-0; rest = in-Some-next_header-2.fiel
 ```
 
 ## request_last_row_only
 
-source: `ab9b14391ca1b65e`、Rattle: `c3ee4e107`
+source: `de0db46eb3f7de6b`、Rattle: `c3ee4e107`
 
 ```
 error: `tag_in` has goals that its tactic doesn't prove
-goal rows-preserved, line 515 : tag_in.rows { this-call = this-call; args = args; name = args.name; weak = args.weak; input = args.input; tag = args.tag; line =
+goal rows-preserved, line 819 : tag_in.rows { this-call = this-call; args = args; name = args.name; weak = args.weak; input = args.input; tag = args.tag; line =
+```
+
+## request_length_then_chunked
+
+source: `bdd4216ee4797613`、Rattle: `c3ee4e107`
+
+```
+error: `take_header` has goals that its tactic doesn't prove
+goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.name.now, header.value.now)⟧ where host = args.host, framing = args.framing, header = 
+```
+
+## request_line_feed_in_note
+
+source: `7a3b1d230679ec90`、Rattle: `c3ee4e107`
+
+```
+error: `step` has goals that its tactic doesn't prove
+goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = args.place, byte = args.byte, result = match-place.value
 ```
 
 ## request_line_feed_only
 
-source: `24124700b3898174`、Rattle: `c3ee4e107`
+source: `3a6e648869f7c877`、Rattle: `c3ee4e107`
 
 ```
 error: `parse_header` has goals that its tactic doesn't prove
-goal returns, line 175 : ⟦elim result [ Some it ↦ specs.parse_header row.now ≡ Some (it.name.now, it.value.now) | None ↦ specs.parse_header row.now ≡ None ]⟧ wh
+goal returns, line 289 : ⟦elim result [ Some it ↦ specs.parse_header row.now ≡ Some (it.name.now, it.value.now) | None ↦ specs.parse_header row.now ≡ None ]⟧ wh
+```
+
+## request_long_chunk
+
+source: `5b75ea3fe085e993`、Rattle: `c3ee4e107`
+
+```
+error: `step` has goals that its tactic doesn't prove
+goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = args.place, byte = args.byte, result = match-place.value
+```
+
+## request_no_authority
+
+source: `79858d3178fb719a`、Rattle: `c3ee4e107`
+
+```
+error: `is_absolute` has goals that its tactic doesn't prove
+goal returns, line 161 : ⟦result ≡ specs.is_absolute target.now⟧ where target = args.target, result = same_name.result
 ```
 
 ## request_no_host
 
-source: `62b5ce9ed668ad59`、Rattle: `c3ee4e107`
+source: `998c2e26a84037ac`、Rattle: `c3ee4e107`
 
 ```
 error: `finish` has goals that its tactic doesn't prove
-goal returns, line 337 : ⟦result ≡ specs.add_to used (specs.conclude host length)⟧ where host = args.host, length = args.length, used = args.used, result = matc
+goal returns, line 613 : ⟦result ≡ specs.add_to used (specs.body_size (specs.conclude host framing) body.now)⟧ where host = args.host, framing = args.framing, u
+```
+
+## request_no_return_after_chunk
+
+source: `baf17060239c91fa`、Rattle: `c3ee4e107`
+
+```
+error: `step` has goals that its tactic doesn't prove
+goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = args.place, byte = args.byte, result = match-place.value
 ```
 
 ## request_no_version
 
-source: `f0b3512c612c13cb`、Rattle: `c3ee4e107`
+source: `f261b49c278d5c2a`、Rattle: `c3ee4e107`
 
 ```
 error: `parse_line` has goals that its tactic doesn't prove
-goal returns, line 115 : ⟦elim result [ Some it ↦ specs.parse_line input.now ≡ Some (it.method.now, it.target.now, it.rest.now) | None ↦ specs.parse_line input.
+goal returns, line 222 : ⟦elim result [ Some it ↦ specs.parse_line input.now ≡ Some (it.method.now, it.target.now, it.rest.now) | None ↦ specs.parse_line input.
 ```
 
 ## request_out_of_bounds
 
-source: `5c36bffc16a72e80`、Rattle: `c3ee4e107`
+source: `6b2bc4b257d7b3f5`、Rattle: `c3ee4e107`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
-goal in_bounds-bytes, line 95 : 0 < (length args.bytes.now)
+goal in_bounds-bytes, line 202 : 0 < (length args.bytes.now)
 ```
 
 ## request_overflow
 
-source: `970732b9442fedab`、Rattle: `c3ee4e107`
+source: `6ec40bddd1781785`、Rattle: `c3ee4e107`
 
 ```
 error: `needs.content_length-returns-then-number-gt1000000000000000-goal`: module `Rattle.request_overflow.crate.needs` has no `content_length-returns-then-numb
 error: `content_length` has goals that its tactic doesn't prove
-goal loop-digit-preserved, line 292 : content_length.loop-digit { this-call = this-call; args = args; value = args.value; digits = word-digits.result; number = 
+goal loop-digit-preserved, line 406 : content_length.loop-digit { this-call = this-call; args = args; value = args.value; digits = word-digits.result; number = 
 ```
 
 ## request_query_space
 
-source: `da302151013f30e6`、Rattle: `c3ee4e107`
+source: `04e727e56d2dbb7a`、Rattle: `c3ee4e107`
 
 ```
 error: `is_target` has goals that its tactic doesn't prove
-goal loop-byte-preserved, line 90 : is_target.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterator
+goal loop-byte-preserved, line 197 : is_target.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterato
 ```
 
 ## request_refuses_dash
 
-source: `95f4358331196c8d`、Rattle: `c3ee4e107`
+source: `762d90a26a1ec12f`、Rattle: `c3ee4e107`
 
 ```
 error: `is_method` has goals that its tactic doesn't prove
-goal returns-else-byte, line 80 : ⟦result ≡ specs.is_method bytes.now⟧ where bytes = args.bytes, result = false
+goal returns-else-byte, line 121 : ⟦result ≡ specs.is_method bytes.now⟧ where bytes = args.bytes, result = false
 ```
 
 ## request_refuses_weak
 
-source: `1210a5e6ca6d7d96`、Rattle: `c3ee4e107`
+source: `b4df5f66862146d8`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
-goal returns, line 464 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = eq.result
+goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = eq.result
 ```
 
 ## request_reversed_range
 
-source: `427bf895d0741ef5`、Rattle: `c3ee4e107`
+source: `31d737f986331a40`、Rattle: `c3ee4e107`
 
 ```
 error: `byte_range` has goals that its tactic doesn't prove
-goal returns, line 566 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = match-content_length-3.value
+goal returns, line 870 : ⟦result ≡ specs.byte_range value.now⟧ where value = args.value, result = match-content_length-3.value
 ```
 
 ## request_skips_bad_row
 
-source: `222aea7dd39b2834`、Rattle: `c3ee4e107`
+source: `81a5746c50894f27`、Rattle: `c3ee4e107`
 
 ```
-error: record `needs.read_headers-known-15` has no field `in-Some` (did you mean `in-None`?)
+error: record `needs.read_headers-known-16` has no field `in-Some` (did you mean `in-None`?)
 error: `read_headers` has goals that its tactic doesn't prove
-goal rows-preserved-2, line 371 : read_headers.rows { this-call = this-call; args = args; input = args.input; start = args.start; rest = after-rest-2.result; us
-goal rows-smaller-2, line 371 : (read_headers.rows-measure { args = { input = args.input.now; start = args.start; }; input = args.input.now; rest = after-rest-2
+goal rows-preserved-2, line 647 : read_headers.rows { this-call = this-call; args = args; input = args.input; start = args.start; rest = after-rest-2.result; us
+goal rows-smaller-2, line 647 : (read_headers.rows-measure { args = { input = args.input.now; start = args.start; }; input = args.input.now; rest = after-rest-2
 ```
 
 ## request_space_in_name
 
-source: `528c3b793832a1c9`、Rattle: `c3ee4e107`
+source: `8098c6f33a9ff5f9`、Rattle: `c3ee4e107`
 
 ```
 error: `is_name_byte` has goals that its tactic doesn't prove
-goal returns, line 134 : ⟦result ≡ specs.is_name_byte byte⟧ where byte = args.byte, result = after-if-byte.value
+goal returns, line 241 : ⟦result ≡ specs.is_name_byte byte⟧ where byte = args.byte, result = after-if-byte.value
 ```
 
 ## request_star_among_tags
 
-source: `d5693be25a3ca518`、Rattle: `c3ee4e107`
+source: `74d1b6fed6779d61`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
-goal returns, line 464 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = after-if-eq.value
+goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = after-if-eq.value
+```
+
+## request_stops_at_zero
+
+source: `b71973d53c5ccacc`、Rattle: `c3ee4e107`
+
+```
+error: `step` has goals that its tactic doesn't prove
+goal returns, line 545 : ⟦result ≡ specs.step place byte⟧ where place = args.place, byte = args.byte, result = match-place.value
 ```
 
 ## request_swapped
 
-source: `5d0d54d1b5d3e129`、Rattle: `c3ee4e107`
+source: `356bf27d6f561fff`、Rattle: `c3ee4e107`
 
 ```
 error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
 error: `parse` has goals that its tactic doesn't prove
-goal returns-clause-computed, line 399 : ⟦elim result [ Some it ↦ specs.parse input.now ≡ Some (it.method.now, it.target.now, it.size) | None ↦ specs.parse inpu
+goal returns-clause-computed, line 675 : ⟦elim result [ Some it ↦ specs.parse input.now ≡ Some (it.method.now, it.target.now, it.size) | None ↦ specs.parse inpu
 ```
 
 ## request_tag_by_prefix
 
-source: `c35ba7dc2e2fb5fe`、Rattle: `c3ee4e107`
+source: `9c293bbe526343ab`、Rattle: `c3ee4e107`
 
 ```
 error: `is_this` has goals that its tactic doesn't prove
-goal returns, line 464 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = starts_with-2.result
+goal returns, line 768 : ⟦result ≡ specs.is_this weak tag.now item.now⟧ where weak = args.weak, tag = args.tag, item = args.item, result = starts_with-2.result
+```
+
+## request_too_early
+
+source: `9ec50e3d7dd9f333`、Rattle: `c3ee4e107`
+
+```
+error: `least` has goals that its tactic doesn't prove
+goal returns, line 576 : ⟦result ≡ specs.least place⟧ where place = args.place, result = match-place.value
 ```
 
 ## request_two_hosts
 
-source: `d0c26fc675122538`、Rattle: `c3ee4e107`
+source: `42a0cd69b3a615ca`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
-goal returns, line 326 : ⟦result ≡ specs.take_header host length (header.name.now, header.value.now)⟧ where host = args.host, length = args.length, header = arg
+goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.name.now, header.value.now)⟧ where host = args.host, framing = args.framing, header = 
 ```
 
 ## request_two_lengths
 
-source: `3b204083aa445a35`、Rattle: `c3ee4e107`
+source: `022357cc0ee4af1b`、Rattle: `c3ee4e107`
 
 ```
 error: `take_header` has goals that its tactic doesn't prove
-goal returns, line 326 : ⟦result ≡ specs.take_header host length (header.name.now, header.value.now)⟧ where host = args.host, length = args.length, header = arg
+goal returns, line 449 : ⟦result ≡ specs.take_header host framing (header.name.now, header.value.now)⟧ where host = args.host, framing = args.framing, header = 
+```
+
+## request_unbounded_chunk
+
+source: `5cf7795805b054b1`、Rattle: `c3ee4e107`
+
+```
+error: `grown` has goals that its tactic doesn't prove
+goal returns, line 472 : ⟦result ≡ specs.grown size⟧ where size = args.size, result = option-Option-make-Some Place-Value (Place-make-Sizing args.size)
 ```
 
 ## request_unfinished
 
-source: `2148fc82e359f594`、Rattle: `c3ee4e107`
+source: `a9bdcfec6477f30d`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.finish.result` (expected) and the other has `none` (found)
-error: record `needs.read_headers-known-10` has no field `finish`
+error: record `needs.read_headers-known-11` has no field `finish`
+error: record `needs.read_headers-known-3` has no field `len-3` (did you mean `len-2`?) (an operator that touches a label is read as a part of it)
+error: `read_headers` has goals that its tactic doesn't prove
+goal finish-then-row-eq13-requires, line 634 : ⟦(used + length body.now < 2 ^ 63 + 2) × ((n : ℕ) → framing ≡ Some (specs.Counted n) → n ≤ specs.largest)⟧ where 
 ```
 
 ## request_zero_in_value
 
-source: `e3e9da6b23d65d8a`、Rattle: `c3ee4e107`
+source: `59cf0878d474d05e`、Rattle: `c3ee4e107`
 
 ```
-error: `is_value` has goals that its tactic doesn't prove
-goal loop-byte-preserved, line 151 : is_value.loop-byte { this-call = this-call; args = args; bytes = args.bytes; byte-iterator = borrow-next.new; byte-iterator
+error: `is_value_byte` has goals that its tactic doesn't prove
+goal returns, line 258 : ⟦result ≡ specs.is_value_byte byte⟧ where byte = args.byte, result = after-if-byte-eq9.value
 ```
 
 ## web_file_always_unmodified
 
-source: `43ac4bda132470e0`、Rattle: `c3ee4e107`
+source: `0c111ec333e95982`、Rattle: `c3ee4e107`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -1277,7 +1468,7 @@ goal returns-then-names_tag-clause-right, line 238 : ⟦specs.IsRight request.no
 
 ## web_file_follows_symlinks
 
-source: `743ec7f780c2870b`、Rattle: `c3ee4e107`
+source: `0b4ce9fd97c1f739`、Rattle: `c3ee4e107`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
@@ -1287,7 +1478,7 @@ error: as printed, the two types first differ where one has `657664` (expected),
 
 ## web_file_forgets_listener
 
-source: `90d5d78d3d6d5796`、Rattle: `c3ee4e107`
+source: `2475559c472cac06`、Rattle: `c3ee4e107`
 
 ```
 error: `needs.main-epoll_ctl_mod-requires-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-requires-goal` that can be nam
@@ -1298,7 +1489,7 @@ goal epoll_ctl_del-always, line 490 : AtEveryEvent (λ now. os-linux-epoll_ctl_d
 
 ## web_file_opens_unasked
 
-source: `4a32a7651c289457`、Rattle: `c3ee4e107`
+source: `836018e47886f1fa`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
@@ -1307,7 +1498,7 @@ error: as printed, the two types first differ where one has `way.in-Some-wanted.
 
 ## web_file_outside_as_whole
 
-source: `7bc7c792d272476f`、Rattle: `c3ee4e107`
+source: `1f49cdb755af8d58`、Rattle: `c3ee4e107`
 
 ```
 error: `answer_file` has goals that its tactic doesn't prove
@@ -1316,7 +1507,7 @@ goal returns, line 291 : ⟦result.now ≡ specs.file_answer stays request.now n
 
 ## web_file_sends_from_start
 
-source: `2d79f30e80440ca4`、Rattle: `c3ee4e107`
+source: `c2eb1215a33ae38f`、Rattle: `c3ee4e107`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1326,7 +1517,7 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_stays_after_cut
 
-source: `5b101291fe398956`、Rattle: `c3ee4e107`
+source: `b9f9894c9b5a70f0`、Rattle: `c3ee4e107`
 
 ```
 error: `send` has goals that its tactic doesn't prove

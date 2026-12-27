@@ -19,6 +19,7 @@ from Rattle.listener.specs use
     Talk, Transfers, file_response, fixed, from_file, looking, no_files, timeout, wanted, accepting, after_one, blank_line, closed, 
     is_late, is_ready, no_connection, not_sent, not_yet, ready, respond, seconds
 from Rattle.files.specs use done
+from Rattle.answers.specs use late_answer
 from Rattle.std.specs.Lemmas.Claims use only_own
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.System.Io use Exchange, bytes_read, count_of
@@ -101,7 +102,12 @@ impl-Connection-receive-returns-then-is_late known =
     let (reached, it) = only_clock so_far (omega only (take_shortens known.loop-started.count known.loop-started.buffer, full)) call next asks in
     let late : is_late (seconds so_far.first) (seconds call) ≡ true =
             sym (λ i. is_late (so_far.is_started i) (is i)) ∙ sym known.is_late.ensures.value ∙ known.if-is_late.is in
-    record { plain = record { fits = λ _ same. absurd (cc only same) }; io = (_, _, reached, it, late) }
+    record {
+      plain = record { fits = λ count is_late same. let is_total : known.loop-started.count ≡ count = cc only same in
+          omega only (is_total, few, ap length known.end-buffer, full) };
+      io = subst (λ buffer. Received (some (known.loop-started.count, true)) known.args.self.now.descriptor buffer known.io.old known.seconds-now.io)
+          (sym known.end-buffer) (_, reached, it, late, λ never. absurd (cc only never));
+    }
 
 pub impl-Connection-receive-read-always {𝓁} : needs.impl-Connection-receive-read-always-goal {𝓁}
 impl-Connection-receive-read-always known = own_steps λ _ it.
@@ -119,7 +125,7 @@ impl-Connection-receive-returns-in_0 known =
     let (it, _, is) = known.read.ensures.io in
     let (read, few) = read_more so_far asked on_time it (room known.loop-started.count _ _ known.split_at_mut-free.ensures.rest full) in
     let stuck = moved 0 _ it.call refl (ap Ok (sym known.in_0.is) ∙ sym known.in-Ok.is ∙ is) in
-    record { plain = record { fits = λ _ same. absurd (cc only same) }; io = (_, _, reaches_then so_far asked on_time it, has_read so_far asked on_time it read few,
+    record { plain = record { fits = λ _ _ same. absurd (cc only same) }; io = (_, _, reaches_then so_far asked on_time it, has_read so_far asked on_time it read few,
       (so_far.first ∷ (so_far.pairs ++ [ asked.0 ]), it.call, append_assoc (so_far.first ∷ so_far.pairs) [ asked.0 ] [ it.call ], a_read it, stuck)) }
 
 pub impl-Connection-receive-returns-in-Err {𝓁} : needs.impl-Connection-receive-returns-in-Err-goal {𝓁}
@@ -130,7 +136,7 @@ impl-Connection-receive-returns-in-Err known =
     let (it, _, is) = known.read.ensures.io in
     let (read, few) = read_more so_far asked on_time it (room known.loop-started.count _ _ known.split_at_mut-free.ensures.rest full) in
     let stuck = did_not_move known.in-Err.field-0 _ it.call refl (sym known.in-Err.is ∙ is) in
-    record { plain = record { fits = λ _ same. absurd (cc only same) }; io = (_, _, reaches_then so_far asked on_time it, has_read so_far asked on_time it read few,
+    record { plain = record { fits = λ _ _ same. absurd (cc only same) }; io = (_, _, reaches_then so_far asked on_time it, has_read so_far asked on_time it read few,
       (so_far.first ∷ (so_far.pairs ++ [ asked.0 ]), it.call, append_assoc (so_far.first ∷ so_far.pairs) [ asked.0 ] [ it.call ], a_read it, stuck)) }
 
 pub impl-Connection-receive-loop-started-preserved {𝓁} : needs.impl-Connection-receive-loop-started-preserved-goal {𝓁}
@@ -171,12 +177,12 @@ impl-Connection-receive-returns-then-is_ready known =
       | inr way ↦ inl (ap is_ready (sym known.split_at-input.ensures.front) ∙ sym way.is_ready.ensures.value ∙ way.if-is_ready.is)
     ] in
     record {
-      plain = record { fits = λ count same. let is_total : total ≡ count = cc only same in
+      plain = record { fits = λ count _ same. let is_total : total ≡ count = cc only same in
           omega only (is_total, fits, ap length known.end-buffer, kept, full) };
-      io = subst (λ buffer. Received (some (some total)) known.args.self.now.descriptor buffer known.io.old known.read.io)
+      io = subst (λ buffer. Received (some (total, false)) known.args.self.now.descriptor buffer known.io.old known.read.io)
           (sym known.end-buffer)
           (_, reaches_then so_far asked on_time it,
-            has_read so_far asked on_time it whole (omega only (take_shortens total new, kept, full)), refl, all_here);
+            has_read so_far asked on_time it whole (omega only (take_shortens total new, kept, full)), refl, λ _. all_here);
     }
 
 -- ---- 会話
@@ -294,53 +300,65 @@ impl-Connection-send_file-returns known =
           known.file_response-response.ensures.value known.send.ensures.io);
     }
 
-pub impl-Connection-talk-receive-ready-always {𝓁} : needs.impl-Connection-talk-receive-ready-always-goal {𝓁}
-impl-Connection-talk-receive-ready-always _ =
+pub impl-Connection-talk-receive-count-always {𝓁} : needs.impl-Connection-talk-receive-count-always-goal {𝓁}
+impl-Connection-talk-receive-count-always _ =
     own_steps λ _ (calls, input, next, it). (calls, input, [], next, only_read it)
 
 pub impl-Connection-talk-returns-else-receive {𝓁} : needs.impl-Connection-talk-returns-else-receive-goal {𝓁}
 impl-Connection-talk-returns-else-receive known =
-    let (calls, input, next, it, stopped) = rw known.in-None.is at known.receive-ready.ensures.io in
+    let (calls, input, next, it, stopped) = rw known.in-None.is at known.receive-count.ensures.io in
     record { plain = tt; io = (calls, input, [], next, only_read it, inr (inl (stopped, refl, refl))) }
 
 -- 時間切れ
 pub impl-Connection-talk-send-always {𝓁} : needs.impl-Connection-talk-send-always-goal {𝓁}
 impl-Connection-talk-send-always known =
-    let (_, _, next, it, late) = rw (known.in-Some.is ∙ ap some known.in-None-ready.is) at known.receive-ready.ensures.io in
-    own_steps λ _ sending. talking it no_files (timeout refl late) next (append-nil _) sending
+    let (_, next, it, late, _) = rw known.in-Some.is at known.receive-count.ensures.io in
+    let is_input = known.split_at-input.ensures.front in
+    let is_response = known.late_answer.ensures.value ∙ ap late_answer is_input in
+    own_steps λ _ sending. talking it no_files (timeout refl (late ∙ known.if-late.is)) next (append-nil _)
+      (subst (λ bytes. Sending known.args.self.now.descriptor bytes known.receive-count.io _) is_response sending)
 
-pub impl-Connection-talk-returns-else-ready {𝓁} : needs.impl-Connection-talk-returns-else-ready-goal {𝓁}
-impl-Connection-talk-returns-else-ready known =
-    let (_, _, next, it, late) = rw (known.in-Some.is ∙ ap some known.in-None-ready.is) at known.receive-ready.ensures.io in
-    record { plain = tt; io = finished it no_files (timeout refl late) next (append-nil _) known.send.ensures.io }
+pub impl-Connection-talk-returns-then-late {𝓁} : needs.impl-Connection-talk-returns-then-late-goal {𝓁}
+impl-Connection-talk-returns-then-late known =
+    let (_, next, it, late, _) = rw known.in-Some.is at known.receive-count.ensures.io in
+    let is_input = known.split_at-input.ensures.front in
+    let is_response = known.late_answer.ensures.value ∙ ap late_answer is_input in
+    record { plain = tt; io = finished it no_files (timeout refl (late ∙ known.if-late.is)) next (append-nil _)
+      (subst (λ bytes. Sent known.args.self.now.descriptor bytes known.receive-count.io known.send.io) is_response known.send.ensures.io) }
 
 -- file に関係のない応答
 pub impl-Connection-talk-send-else-wanted-always {𝓁} : needs.impl-Connection-talk-send-else-wanted-always-goal {𝓁}
 impl-Connection-talk-send-else-wanted-always known =
-    let (_, next, it, in_time, whole) = rw (known.in-Some.is ∙ ap some known.in-Some-ready.is) at known.receive-ready.ensures.io in
+    let (_, next, it, judged, waited) = rw known.in-Some.is at known.receive-count.ensures.io in
+    let in_time = judged ∙ known.if-late.is in
+    let whole = waited known.if-late.is in
     let is_input = known.split_at-input.ensures.front in
     let none_wanted = ap wanted (sym is_input) ∙ sym (rw known.in-None-wanted.is at known.wanted-name.ensures.value) in
     let is_response = known.respond.ensures.value ∙ ap (respond false) is_input in
     own_steps λ _ sending. talking it no_files (fixed closing in_time whole none_wanted) next (append-nil _)
-      (subst (λ bytes. Sending known.args.self.now.descriptor bytes known.receive-ready.io _) is_response sending)
+      (subst (λ bytes. Sending known.args.self.now.descriptor bytes known.receive-count.io _) is_response sending)
 
 pub impl-Connection-talk-returns-else-wanted {𝓁} : needs.impl-Connection-talk-returns-else-wanted-goal {𝓁}
 impl-Connection-talk-returns-else-wanted known =
-    let (_, next, it, in_time, whole) = rw (known.in-Some.is ∙ ap some known.in-Some-ready.is) at known.receive-ready.ensures.io in
+    let (_, next, it, judged, waited) = rw known.in-Some.is at known.receive-count.ensures.io in
+    let in_time = judged ∙ known.if-late.is in
+    let whole = waited known.if-late.is in
     let is_input = known.split_at-input.ensures.front in
     let none_wanted = ap wanted (sym is_input) ∙ sym (rw known.in-None-wanted.is at known.wanted-name.ensures.value) in
     let is_response = known.respond.ensures.value ∙ ap (respond false) is_input in
     record {
       plain = tt;
       io = finished it no_files (fixed closing in_time whole none_wanted) next (append-nil _)
-        (subst (λ bytes. Sent known.args.self.now.descriptor bytes known.receive-ready.io known.send-else-wanted.io)
+        (subst (λ bytes. Sent known.args.self.now.descriptor bytes known.receive-count.io known.send-else-wanted.io)
           is_response known.send-else-wanted.ensures.io);
     }
 
 -- file を読んで返す
 pub impl-Connection-talk-send_file-always {𝓁} : needs.impl-Connection-talk-send_file-always-goal {𝓁}
 impl-Connection-talk-send_file-always known =
-    let (calls, next, it, in_time, whole) = rw (known.in-Some.is ∙ ap some known.in-Some-ready.is) at known.receive-ready.ensures.io in
+    let (calls, next, it, judged, waited) = rw known.in-Some.is at known.receive-count.ensures.io in
+    let in_time = judged ∙ known.if-late.is in
+    let whole = waited known.if-late.is in
     let is_input = known.split_at-input.ensures.front in
     let is_wanted = ap wanted (sym is_input) ∙ sym (rw known.in-Some-wanted.is at known.wanted-name.ensures.value) in
     let name = known.in-Some-wanted.field-0.0.now in
@@ -357,7 +375,9 @@ impl-Connection-talk-send_file-always known =
 
 pub impl-Connection-talk-returns {𝓁} : needs.impl-Connection-talk-returns-goal {𝓁}
 impl-Connection-talk-returns known =
-    let (calls, next, it, in_time, whole) = rw (known.in-Some.is ∙ ap some known.in-Some-ready.is) at known.receive-ready.ensures.io in
+    let (calls, next, it, judged, waited) = rw known.in-Some.is at known.receive-count.ensures.io in
+    let in_time = judged ∙ known.if-late.is in
+    let whole = waited known.if-late.is in
     let is_input = known.split_at-input.ensures.front in
     let is_wanted = ap wanted (sym is_input) ∙ sym (rw known.in-Some-wanted.is at known.wanted-name.ensures.value) in
     let name = known.in-Some-wanted.field-0.0.now in

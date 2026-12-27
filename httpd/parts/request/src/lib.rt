@@ -15,6 +15,44 @@ pub struct Request<'a> {
     pub size: usize,
 }
 
+/// 本文の終わりの決め方。
+#[derive(Drop, Clone, Copy)]
+enum Framing {
+    /// `Content-Length` のとおり
+    Counted(usize),
+    /// 区切りを読む（`Transfer-Encoding: chunked`）
+    InChunks,
+}
+
+/// chunked の本文の、どこを読んでいるか。数は、`Reading` では残り（1 少ない）、ほかはその区切りの長さ。
+#[derive(Drop, Clone, Copy)]
+enum Place {
+    /// 区切りの先頭
+    Start,
+    /// 長さの途中
+    Sizing(usize),
+    /// 長さのあとの空白
+    Spacing(usize),
+    /// `;` より後ろ
+    Noting(usize),
+    /// 長さの行の CR のあと
+    Turning(usize),
+    /// 中身
+    Reading(usize),
+    /// 中身を読み終えた
+    ReadAll,
+    /// 中身のあとの CR のあと
+    Closing,
+    /// trailer の行の先頭
+    Row,
+    Naming,
+    Valuing,
+    RowEnding,
+    /// 最後の空行の CR のあと
+    LastEnding,
+    Finished,
+}
+
 /// 1 行目を分けたもの。
 #[derive(Drop)]
 struct Line<'a> {
@@ -39,6 +77,9 @@ const IF_MATCH: [u8; 8] = *b"If-Match";
 const IF_NONE_MATCH: [u8; 13] = *b"If-None-Match";
 const IF_RANGE: [u8; 8] = *b"If-Range";
 const RANGE: [u8; 5] = *b"Range";
+const CHUNKED: [u8; 7] = *b"chunked";
+const EXPECT: [u8; 6] = *b"Expect";
+const CONTINUE: [u8; 12] = *b"100-continue";
 const KEEP_ALIVE: [u8; 10] = *b"keep-alive";
 const LARGEST: usize = 1000000000000000;
 
@@ -80,7 +121,73 @@ fn is_method(bytes: &[u8]) -> bool
     bytes.len() > 0
 }
 
-/// `/` で始まり、目に見える ASCII 文字だけか。
+/// host が終わる文字か。
+fn ends_host(byte: u8) -> bool
+    ensures { result ≡ specs.ends_host byte }
+{
+    byte == 47 || byte == 63
+}
+
+/// 1 文字以上の host で始まるか。
+fn names_host(input: &[u8]) -> bool
+    ensures { result ≡ specs.names_host false input.now }
+{
+    let mut rest = input;
+    let mut seen = false;
+    while rest.len() > 0 {
+        if ends_host(rest[0]) {
+            return seen;
+        }
+        if !is_host_byte(rest[0]) {
+            return false;
+        }
+        seen = true;
+        rest = rest.split_at(1).1;
+    }
+    seen
+}
+
+/// `http://` と host で始まるか。
+fn is_absolute(target: &[u8]) -> bool
+    ensures { result ≡ specs.is_absolute target.now }
+{
+    if target.len() < 7 {
+        return false;
+    }
+    let parts = target.split_at(7);
+    same_name(parts.0, b"http://") && names_host(parts.1)
+}
+
+/// host より後ろの部分。
+fn after_host<'a>(input: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.after_host input.now }
+{
+    let mut rest = input;
+    while rest.len() > 0 {
+        if ends_host(rest[0]) {
+            return rest;
+        }
+        rest = rest.split_at(1).1;
+    }
+    rest
+}
+
+/// request target が指す path。`http://host` と、`?` から後ろを除く。
+pub fn target_path<'a>(target: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.target_path target.now }
+{
+    let from = if target.starts_with(b"/") {
+        target
+    } else if target.len() < 7 {
+        return b"/";
+    } else {
+        after_host(target.split_at(7).1)
+    };
+    let path = before(63, from);
+    if path.len() == 0 { b"/" } else { path }
+}
+
+/// `/` か `http://host` で始まり、目に見える ASCII 文字だけか。
 fn is_target(bytes: &[u8]) -> bool
     ensures { result ≡ specs.is_target bytes.now }
 {
@@ -89,7 +196,7 @@ fn is_target(bytes: &[u8]) -> bool
             return false;
         }
     }
-    bytes.len() > 0 && bytes[0] == 47
+    bytes.len() > 0 && (bytes[0] == 47 || is_absolute(bytes))
 }
 
 /// 1 行目を読み取る。正しい形でなければ `None`。
@@ -141,12 +248,19 @@ fn is_name(bytes: &[u8]) -> bool
     bytes.len() > 0
 }
 
-/// 改行や NUL などの制御文字がないか。
+/// ヘッダーの値に使ってよい文字か。改行や NUL などの制御文字は使えない。
+fn is_value_byte(byte: u8) -> bool
+    ensures { result ≡ specs.is_value_byte byte }
+{
+    byte == 9 || (32 <= byte && byte <= 126) || 128 <= byte
+}
+
+/// 値に使ってよい文字だけか。
 fn is_value(bytes: &[u8]) -> bool
     ensures { result ≡ specs.every specs.is_value_byte bytes.now }
 {
     for &byte in bytes {
-        if !(byte == 9 || (32 <= byte && byte <= 126) || 128 <= byte) {
+        if !is_value_byte(byte) {
             return false;
         }
     }
@@ -298,41 +412,203 @@ fn content_length(value: &[u8]) -> Option<usize>
     Some(number)
 }
 
-/// ヘッダーを 1 つ見て、「`Host` を見たか」と「本文の長さ」を更新する。断るときは `None`。
-fn take_header(host: bool, length: Option<usize>, header: Header<'_>) -> Option<(bool, Option<usize>)>
-    ensures { result ≡ specs.take_header host length (header.name.now, header.value.now) }
+/// `Transfer-Encoding` の値が `chunked` だけか。
+fn is_chunked(value: &[u8]) -> bool
+    ensures { result ≡ specs.is_chunked value.now }
+{
+    same_name(word(value), &CHUNKED)
+}
+
+/// ヘッダーを 1 つ見て、「`Host` を見たか」と「本文の終わりの決め方」を更新する。断るときは `None`。
+fn take_header(host: bool, framing: Option<Framing>, header: Header<'_>) -> Option<(bool, Option<Framing>)>
+    ensures { result ≡ specs.take_header host framing (header.name.now, header.value.now) }
 {
     let is_host_line = same_name(header.name, &HOST);
     if is_host_line && (host || !is_host(header.value)) {
         return None;
     }
-    if same_name(header.name, &TRANSFER_ENCODING) {
-        return None;
-    }
     let host = is_host_line || host;
-    if same_name(header.name, &CONTENT_LENGTH) {
-        match length {
+    if same_name(header.name, &TRANSFER_ENCODING) {
+        match framing {
+            Some(_) => None,
+            None => if is_chunked(header.value) { Some((host, Some(Framing::InChunks))) } else { None },
+        }
+    } else if same_name(header.name, &CONTENT_LENGTH) {
+        match framing {
             Some(_) => None,
             None => match content_length(header.value) {
-                Some(new) => Some((host, Some(new))),
+                Some(new) => Some((host, Some(Framing::Counted(new)))),
                 None => None,
             },
         }
     } else {
-        Some((host, length))
+        Some((host, framing))
     }
 }
 
-/// ヘッダーを全部見終えたところ。`Host` がなければ断る。
-fn finish(host: bool, length: Option<usize>, used: usize) -> Option<usize>
-    requires { (used < 2 ^ 63 + 2) × ((n : ℕ) → length ≡ Some n → n ≤ specs.largest) }
-    ensures { result ≡ specs.add_to used (specs.conclude host length) }
+/// 16 進の数字 1 つ。
+fn digit(byte: u8) -> Option<usize>
+    ensures { result ≡ specs.digit byte }
+    ensures small { (n : ℕ) → result ≡ Some n → n < 16 }
+{
+    if 48 <= byte && byte <= 57 {
+        Some((byte - 48) as usize)
+    } else if 65 <= byte && byte <= 70 {
+        Some((byte - 55) as usize)
+    } else if 97 <= byte && byte <= 102 {
+        Some((byte - 87) as usize)
+    } else {
+        None
+    }
+}
+
+/// 長さの桁が 1 つ増えたところ。大きすぎれば `None`。
+fn grown(size: usize) -> Option<Place>
+    ensures { result ≡ specs.grown size }
+{
+    if size <= LARGEST { Some(Place::Sizing(size)) } else { None }
+}
+
+/// 長さのあとの空白か `;`。
+fn spaced(size: usize, byte: u8) -> Option<Place>
+    ensures { result ≡ specs.spaced size byte }
+{
+    if is_blank(byte) {
+        Some(Place::Spacing(size))
+    } else if byte == 59 {
+        Some(Place::Noting(size))
+    } else {
+        None
+    }
+}
+
+/// 決まった 1 文字だけが来るところ。
+fn only(expected: u8, byte: u8, next: Place) -> Option<Place>
+    ensures { result ≡ cond (eqb byte expected) (Some next) None }
+{
+    if byte == expected { Some(next) } else { None }
+}
+
+/// chunked の本文を 1 byte 進める。形が違えば `None`。
+fn step(place: Place, byte: u8) -> Option<Place>
+    requires { specs.Fits place }
+    ensures { result ≡ specs.step place byte }
+{
+    match place {
+        Place::Start => match digit(byte) {
+            Some(it) => grown(it),
+            None => None,
+        },
+        Place::Sizing(size) => match digit(byte) {
+            Some(it) => grown(size * 16 + it),
+            None => if byte == 13 { Some(Place::Turning(size)) } else { spaced(size, byte) },
+        },
+        Place::Spacing(size) => spaced(size, byte),
+        Place::Noting(size) => if byte == 13 {
+            Some(Place::Turning(size))
+        } else if is_value_byte(byte) {
+            Some(Place::Noting(size))
+        } else {
+            None
+        },
+        Place::Turning(size) => only(10, byte, if size == 0 { Place::Row } else { Place::Reading(size - 1) }),
+        Place::Reading(left) => Some(if left == 0 { Place::ReadAll } else { Place::Reading(left - 1) }),
+        Place::ReadAll => only(13, byte, Place::Closing),
+        Place::Closing => only(10, byte, Place::Start),
+        Place::Row => if byte == 13 {
+            Some(Place::LastEnding)
+        } else if is_name_byte(byte) {
+            Some(Place::Naming)
+        } else {
+            None
+        },
+        Place::Naming => if byte == 58 {
+            Some(Place::Valuing)
+        } else if is_name_byte(byte) {
+            Some(Place::Naming)
+        } else {
+            None
+        },
+        Place::Valuing => if byte == 13 {
+            Some(Place::RowEnding)
+        } else if is_value_byte(byte) {
+            Some(Place::Valuing)
+        } else {
+            None
+        },
+        Place::RowEnding => only(10, byte, Place::Row),
+        Place::LastEnding => only(10, byte, Place::Finished),
+        Place::Finished => None,
+    }
+}
+
+/// 長さの行の途中から、いちばん短く終わるまでの長さ。
+fn least_after(size: usize) -> usize
+    requires { size ≤ specs.largest }
+    ensures { result ≡ specs.least_after size }
+{
+    if size == 0 { 2 } else { size + 7 }
+}
+
+/// ここから、いちばん短く終わるまでの長さ。
+fn least(place: Place) -> usize
+    requires { specs.Fits place }
+    ensures { result ≡ specs.least place }
+{
+    match place {
+        Place::Start => 5,
+        Place::Sizing(size) => 2 + least_after(size),
+        Place::Spacing(size) => 3 + least_after(size),
+        Place::Noting(size) => 2 + least_after(size),
+        Place::Turning(size) => 1 + least_after(size),
+        Place::Reading(left) => left + 8,
+        Place::ReadAll => 7,
+        Place::Closing => 6,
+        Place::Row => 2,
+        Place::Naming => 5,
+        Place::Valuing => 4,
+        Place::RowEnding => 3,
+        Place::LastEnding => 1,
+        Place::Finished => 0,
+    }
+}
+
+/// chunked の本文の長さ。まだ途中なら、いちばん短く終わったときの長さ。形が違えば `None`。
+fn chunked_size(body: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.walk specs.Start body.now }
+    ensures small { (n : ℕ) → result ≡ Some n → n ≤ length body.now + specs.largest + 10 }
+{
+    let mut rest = body;
+    let mut place = Place::Start;
+    let mut used = 0;
+    while rest.len() > 0 {
+        if let Place::Finished = place {
+            return Some(used);
+        }
+        let Some(next) = step(place, rest[0]) else {
+            return None;
+        };
+        place = next;
+        used += 1;
+        rest = rest.split_at(1).1;
+    }
+    Some(used + least(place))
+}
+
+/// ヘッダーを全部見終えたところ。`Host` がなければ断る。`body` は、空行より後ろに今あるもの全部。
+fn finish(host: bool, framing: Option<Framing>, used: usize, body: &[u8]) -> Option<usize>
+    requires { (used + length body.now < 2 ^ 63 + 2) × ((n : ℕ) → framing ≡ Some (specs.Counted n) → n ≤ specs.largest) }
+    ensures { result ≡ specs.add_to used (specs.body_size (specs.conclude host framing) body.now) }
 {
     if !host {
         return None;
     }
-    match length {
-        Some(length) => Some(used + length),
+    match framing {
+        Some(Framing::Counted(size)) => Some(used + size),
+        Some(Framing::InChunks) => match chunked_size(body) {
+            Some(size) => Some(used + size),
+            None => None,
+        },
         None => Some(used),
     }
 }
@@ -340,28 +616,28 @@ fn finish(host: bool, length: Option<usize>, used: usize) -> Option<usize>
 /// 空行までのヘッダーを全部調べ、リクエスト全体の長さを返す。`start` は、ヘッダーより前の長さ。
 fn read_headers(input: &[u8], start: usize) -> Option<usize>
     requires { start + length input.now < 2 ^ 63 }
-    ensures { result ≡ specs.size_from false None start (specs.parse_headers input.now) }
+    ensures { result ≡ specs.size_from false None start input.now }
 {
     let mut rest = input;
     let mut used = start;
     let mut host = false;
-    let mut length = None;
+    let mut framing = None;
     'rows: loop {
         let row = before(10, rest);
         if row.len() == rest.len() {
             return None;
         }
         if row.len() == 1 && row[0] == 13 {
-            return finish(host, length, used + 2);
+            return finish(host, framing, used + 2, after(10, rest));
         }
         let Some(header) = parse_header(row) else {
             return None;
         };
-        let Some(next) = take_header(host, length, header) else {
+        let Some(next) = take_header(host, framing, header) else {
             return None;
         };
         host = next.0;
-        length = next.1;
+        framing = next.1;
         used += row.len() + 1;
         rest = after(10, rest);
     }
@@ -446,6 +722,34 @@ pub fn stays_open(input: &[u8]) -> bool
                 if !allows_next(header) {
                     return false;
                 }
+                rest = more;
+            }
+        }
+    }
+}
+
+/// 本文を送る前に、返事を待つと言っているヘッダーか。
+fn is_expecting(header: Header<'_>) -> bool
+    ensures { result ≡ specs.is_expecting (header.name.now, header.value.now) }
+{
+    same_name(header.name, &EXPECT) && same_name(word(header.value), &CONTINUE)
+}
+
+/// client が、本文を送る前に返事を待つと言っているか。正しいリクエストでなければ `false`。
+pub fn expects(input: &[u8]) -> bool
+    ensures { result ≡ specs.expects input.now }
+{
+    let Some(line) = parse_line(input) else {
+        return false;
+    };
+    let mut rest = line.rest;
+    let mut found = false;
+    'rows: loop {
+        match next_header(rest) {
+            None => return false,
+            Some(None) => return found,
+            Some(Some((header, more))) => {
+                found = is_expecting(header) || found;
                 rest = more;
             }
         }

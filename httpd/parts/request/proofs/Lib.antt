@@ -20,13 +20,15 @@ from Rattle.request.crate.proofs.Rows use at_end, blank, continues, cut_off, end
 from Rattle.request.crate.proofs.Tags use hit, missed, onward
 from Rattle.request.specs.Tags use any_is, is_this, items
 from Rattle.request.crate.proofs.Words use at_blank, at_letter, front_word, no_longer_word, too_large
-from Rattle.request.specs.Fields use content_length, filled, is_blank, is_digit, is_host, largest, number, until_blank, word
+from Rattle.request.specs.Fields use content_length, filled, is_blank, is_digit, is_host, is_chunked, largest, number, until_blank, word
 from Rattle.request.specs.Grammar use Request
 from Rattle.request.specs.Headers use Header, every, same_name
 from Rattle.request.specs.Lemmas.Line use line_sound
 from Rattle.request.specs.Lemmas.Meaning use refused, rest_fits, sound
-from Rattle.request.specs.Parse use after, before, add, parse, set_length, parse_line, parse_header, parse_headers, size_from, take_header
+from Rattle.request.specs.Walk use add_to
+from Rattle.request.specs.Parse use after, before, add, body_size, conclude, counted, parse, set_framing, parse_line, parse_header, parse_headers, size_from, size_with, take_header
 from Rattle.request.specs.Text use text
+from Rattle.request.types use Counted, Framing, InChunks
 from Rattle.request.types use Request as Found
 from native.Bool use leb
 from native.List use drop, length, length-append, take
@@ -166,30 +168,40 @@ content_length-returns-then-number-gt1000000000000000 known =
 
 -- ---- ヘッダーを順に見る
 
-still_bounded : (host host' : Bool) (length length' : Option ℕ) (name value : List ℕ)
-    → take_header host length (name, value) ≡ some (host', length')
-    → ((n : ℕ) → length ≡ some n → n ≤ largest) → (n : ℕ) → length' ≡ some n → n ≤ largest
-still_bounded host host' length length' name value taken before_it n is =
+abbrev Bounded : Option Framing → Type 0
+Bounded framing = (n : ℕ) → framing ≡ some (Counted n) → n ≤ largest
+
+still_bounded : (host host' : Bool) (framing framing' : Option Framing) (name value : List ℕ)
+    → take_header host framing (name, value) ≡ some (host', framing') → Bounded framing → Bounded framing'
+still_bounded host host' framing framing' name value taken before_it n is =
     go (same_name name (text "Host") && (host || not (is_host value))) (same_name name (text "Transfer-Encoding"))
-      (same_name name (text "Content-Length")) length before_it (content_length value) refl taken
+      (same_name name (text "Content-Length")) framing before_it (is_chunked value) (content_length value) refl taken
   where
     small : (n : ℕ) → content_length value ≡ some n → n ≤ largest
     small n is =
         let (passed, same) = picked (filled is_digit (word value) && leb (number 0 (word value)) largest) (number 0 (word value)) n is in
         let little = (both (filled is_digit (word value)) (leb (number 0 (word value)) largest) passed).1 in
         grind only (little, same)
-    go : (refused coding is_length : Bool) (old : Option ℕ) → ((n : ℕ) → old ≡ some n → n ≤ largest)
+    size_is : (n m : ℕ) → some (Counted n) ≡ some (Counted m) → n ≡ m
+    size_is n m is = cc only is
+    other_way : (n : ℕ) → some InChunks ≡ some (Counted n) → ⊥
+    other_way n is = cc only is
+    go : (refused coding is_length : Bool) (old : Option Framing) → Bounded old → (good : Bool)
         → (read : Option ℕ) → content_length value ≡ read
-        → cond refused none (cond coding none (cond is_length (set_length (same_name name (text "Host") || host) old read)
-            (some (same_name name (text "Host") || host, old)))) ≡ some (host', length')
+        → cond refused none (cond coding (set_framing (same_name name (text "Host") || host) old (cond good (some InChunks) none))
+            (cond is_length (set_framing (same_name name (text "Host") || host) old (counted read))
+              (some (same_name name (text "Host") || host, old)))) ≡ some (host', framing')
         → n ≤ largest
-    go true _ _ _ _ _ _ taken = absurd (clash taken)
-    go false true _ _ _ _ _ taken = absurd (clash taken)
-    go false false false old before_it _ _ taken = before_it n (ap (λ it. it.1) (inside taken) ∙ is)
-    go false false true none _ (some new) read taken = small n (read ∙ ap (λ it. it.1) (inside taken) ∙ is)
-    go false false true none _ none _ taken = absurd (clash taken)
-    go false false true (some _) _ (some _) _ taken = absurd (clash taken)
-    go false false true (some _) _ none _ taken = absurd (clash taken)
+    go true _ _ _ _ _ _ _ taken = absurd (clash taken)
+    go false true _ none _ true _ _ taken = absurd (other_way n (ap (λ it. it.1) (inside taken) ∙ is))
+    go false true _ none _ false _ _ taken = absurd (clash taken)
+    go false true _ (some _) _ true _ _ taken = absurd (clash taken)
+    go false true _ (some _) _ false _ _ taken = absurd (clash taken)
+    go false false false old before_it _ _ _ taken = before_it n (ap (λ it. it.1) (inside taken) ∙ is)
+    go false false true none _ _ (some new) read taken = small n (read ∙ ap some (size_is new n (ap (λ it. it.1) (inside taken) ∙ is)))
+    go false false true none _ _ none _ taken = absurd (clash taken)
+    go false false true (some _) _ _ (some _) _ taken = absurd (clash taken)
+    go false false true (some _) _ _ none _ taken = absurd (clash taken)
 
 cut_size : (byte : ℕ) (l : List ℕ) → length (before byte l) < length l → length (before byte l) + 1 + length (after byte l) ≡ length l
 cut_size byte l short =
@@ -204,7 +216,7 @@ mod _ (l row rest : List ℕ) (row_is : row ≡ before 10 l) (rest_is : rest ≡
 pub read_headers-returns-then-len-len {𝓁} : needs.read_headers-returns-then-len-len-goal {𝓁}
 read_headers-returns-then-len-len known =
     sym (known.rows.invariant.2
-      ∙ ap (size_from known.rows.host known.rows.length known.rows.used)
+      ∙ ap (size_with known.rows.host known.rows.framing known.rows.used known.rows.rest.now)
           (cut_off known.rows.rest.now known.before-row.result.now known.before-row.ensures.value
             (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value)))
 
@@ -214,12 +226,20 @@ read_headers-returns-then-row-eq13 known =
     let l = known.rows.rest.now in
     let row_is = known.before-row.ensures.value in
     known.finish.ensures.value
+    ∙ ap (λ body. add_to (known.rows.used + 2) (body_size (conclude known.rows.host known.rows.framing) body)) known.after.ensures.value
     ∙ sym (known.rows.invariant.2
         ∙ at_end l row row_is
             (omega (ap length row_is, no_longer 10 l))
             (λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value))
             (blank row _ (sym known.len-3.ensures.value ∙ known.if-len-eq1.is) known.element-row.is known.if-row-eq13.is)
-            known.rows.host known.rows.length known.rows.used)
+            known.rows.host known.rows.framing known.rows.used)
+
+pub read_headers-finish-requires {𝓁} : needs.read_headers-finish-requires-goal {𝓁}
+read_headers-finish-requires known =
+    (omega only (known.rows.invariant.0, known.len-3.ensures.value, known.if-len-eq1.is,
+        shared known.rows.rest.now known.before-row.result.now _ known.before-row.ensures.value known.after.ensures.value
+          λ same. known.if-len-len.is (known.len.ensures.value ∙ same ∙ sym known.len-2.ensures.value)),
+      known.rows.invariant.1)
 
 pub read_headers-rows-smaller {𝓁} : needs.read_headers-rows-smaller-goal {𝓁}
 read_headers-rows-smaller known =
@@ -246,11 +266,11 @@ read_headers-rows-preserved known =
     let sum : known.used.result ≡ known.rows.used + (length row + 1) =
             omega only (known.used.is, known.len-4.ensures.value) in
     (omega only (sum, known.rows.invariant.0, shared l row _ row_is rest_is differs),
-      still_bounded known.rows.host next.0 known.rows.length next.1 header.name.now header.value.now taken known.rows.invariant.1,
+      still_bounded known.rows.host next.0 known.rows.framing next.1 header.name.now header.value.now taken known.rows.invariant.1,
       known.rows.invariant.2
       ∙ good_row l row row_is (omega only (ap length row_is, no_longer 10 l)) differs other
-          header.name.now header.value.now good known.rows.host next.0 known.rows.length next.1 known.rows.used known.used.result taken sum
-      ∙ ap (λ it. size_from next.0 next.1 known.used.result (parse_headers it)) (sym rest_is))
+          header.name.now header.value.now good known.rows.host next.0 known.rows.framing next.1 known.rows.used known.used.result taken sum
+      ∙ ap (λ it. size_from next.0 next.1 known.used.result it) (sym rest_is))
 
 -- ---- 全体。計算どおりだと分かれば、文法どおりだとも分かる
 

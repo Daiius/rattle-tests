@@ -6,7 +6,7 @@
 
 #![targets("x86_64-linux")]
 
-use answers::{file_too_large, is_ready, pages, persists, respond, wanted};
+use answers::{file_too_large, is_ready, persists, respond, late_answer, wanted};
 use files::{LARGEST, PAGE, TAG, append, build_not_the_same, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
 use request::{asks_range, lacks_tag, names_tag};
 use std::cell::Cell;
@@ -372,7 +372,7 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
         let stays = !late && served < REQUESTS && !crowded.get() && persists(request);
         let mut place = [0; 101];
         let response = if late {
-            &pages::REQUEST_TIMEOUT
+            late_answer(request)
         } else {
             match wanted(request, &mut place) {
                 Some((name, with_body)) => {

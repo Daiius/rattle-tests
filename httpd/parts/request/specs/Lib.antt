@@ -1,14 +1,17 @@
 -- リクエストの読み取りの約束。
 --   Grammar.antt  **正しいリクエストとは何か。まずここを読む**
 --   Headers.antt  ヘッダー 1 行ずつの形
---   Fields.antt   `Host` と `Content-Length` の値の読み方
+--   Fields.antt   `Host`・`Content-Length`・`Transfer-Encoding` の値の読み方
+--   Chunked.antt  本文を区切って送る形（chunked）
 --   Tags.antt     `If-None-Match` の読み方
 --   Ranges.antt   `Range` と `If-Range` の読み方
---   Parse.antt    読み取りの計算方法。文法と食い違わないことは `lemmas/Meaning.antt` が証明するので、読まなくてよい
+--   Parse.antt・Walk.antt  読み取りの計算方法。文法と食い違わないことは `lemmas/` が証明するので、読まなくてよい
 
 pub mod Text
 pub mod Headers
 pub mod Fields
+pub mod Chunked
+pub mod Walk
 pub mod Grammar
 pub mod Parse
 pub mod Tags
@@ -18,9 +21,12 @@ pub mod Lemmas
 pub from Rattle.request.specs.Text use line, new_line, text
 pub from Rattle.request.specs.Headers use Header, every, is_name, is_name_byte, is_value_byte, lower, same_name
 pub from Rattle.request.specs.Fields use
-    all_allow, allows_next, content_length, is_blank, is_host, is_host_byte, largest, skip_blanks, until_blank, word
-pub from Rattle.request.specs.Grammar use Request, RequestLine, is_method, is_target
+    all_allow, allows_next, content_length, is_blank, is_chunked, is_host, is_host_byte, largest, skip_blanks, until_blank, word
+pub from Rattle.request.specs.Grammar use Request, RequestLine, ends_host, is_absolute, is_method, is_target, names_host
 pub from Rattle.request.specs.Parse use
-    add, add_to, after, before, conclude, parse, parse_header, parse_headers, parse_line, size_from, stays_open, take_header
+    add, after, after_host, before, body_size, conclude, expects, is_expecting, parse, parse_header, parse_headers, parse_line, size_from, stays_open, take_header, target_path
+pub from Rattle.request.specs.Chunked use Chunks, Framed, digit
+pub from Rattle.request.specs.Walk use Fits, add_to, after_byte, after_size, grown, is_over, least, least_after, spaced, step, walk
+pub from Rattle.request.types use Counted, Start
 pub from Rattle.request.specs.Tags use is_this, items, lacks_tag, lists_tag, names_tag, noted, tag_in
 pub from Rattle.request.specs.Ranges use Asked, asks_range, byte_range, is_same_file, lone_in, range_of

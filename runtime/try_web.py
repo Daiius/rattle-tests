@@ -61,6 +61,9 @@ def basics():
     check(ask(it, b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n").endswith(b"\r\n\r\nok\n"), "同じ接続で /health")
     check(ask(it, b"GET /none HTTP/1.1\r\nHost: x\r\n\r\n").startswith(b"HTTP/1.1 404"), "ない path は 404")
     check(ask(it, b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc").startswith(b"HTTP/1.1 405"), "POST は 405")
+    post = b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+    check(ask(it, post + b"3;a\r\nabc\r\n0\r\nX: y\r\n\r\n").startswith(b"HTTP/1.1 405"), "chunked の POST も 405")
+    check(ask(it, b"GET http://x/health HTTP/1.1\r\nHost: x\r\n\r\n").endswith(b"\r\n\r\nok\n"), "その次の、host も書いた request target にも正しく応答する")
     for byte in GET[:-1]:
         it.sendall(bytes([byte]))
     check(ask(it, GET[-1:]) == same[0], "1 byte ずつ届いても同じ応答")
@@ -69,6 +72,9 @@ def basics():
         (b"hello\r\n\r\n", b"HTTP/1.1 400"),
         (b"GET / HTTP/1.1\r\nHost: x\r\nA: " + b"a" * 4200, b"HTTP/1.1 431"),
         (b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 99999\r\n\r\n", b"HTTP/1.1 413"),
+        (b"GET /" + b"a" * 4091, b"HTTP/1.1 414"),
+        (b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\nExpect: 100-continue\r\n\r\n", b"HTTP/1.1 405"),
+        (post.replace(b"\r\n\r\n", b"\r\nContent-Length: 5\r\n\r\n") + b"0\r\n\r\n", b"HTTP/1.1 400"),
         (GET + GET, b"HTTP/1.1 200"),
     ]:
         it = connect()
@@ -196,7 +202,7 @@ def late():
     slow = [threading.Thread(target=drip, args=(it, GET[:20], dripped, name, wait)) for name, it, wait in [("最初から", connect(), 0), ("1 回応答したあと", again, 0), ("8 秒黙ってから", connect(), 8)]]
     [t.start() for t in slow]
     start = time.time()
-    kinds = {"何も送らない": b"", "途中まで送る": GET[:20], "1 回応答したあと黙る": GET}
+    kinds = {"何も送らない": b"", "途中まで送る": GET[:20], "HEAD の途中": b"HEAD /he", "1 回応答したあと黙る": GET}
     open_ = {name: connect() for name in kinds}
     for name, text in kinds.items():
         open_[name].sendall(text)
@@ -206,6 +212,7 @@ def late():
     check(9.5 < spent < 12.5, f"時間切れで閉じるまで {spent:.1f} 秒")
     check(got["何も送らない"] == b"" and got["1 回応答したあと黙る"] == b"", "待っているだけの接続は、黙って閉じる")
     check(got["途中まで送る"].startswith(b"HTTP/1.1 408"), "途中まで送って止まった接続には 408")
+    check(got["HEAD の途中"].startswith(b"HTTP/1.1 408") and got["HEAD の途中"].endswith(b"\r\n\r\n"), "HEAD の途中なら、408 に本文を付けない")
     [t.join() for t in slow]
     for name, (spent, got) in dripped.items():
         check(9.5 < spent < 13.5 and got.startswith(b"HTTP/1.1 408"), f"{name}、1 秒に 1 byte ずつ送り続けても、送り始めてから {spent:.1f} 秒で切る: {got[:20]!r}")

@@ -8,12 +8,14 @@
 --     method  target
 
 from Prim.Native.Nat use ℕ, ◌+◌
-from Rattle.request.specs.Fields use declared, one_host, values
-from Rattle.request.specs.Headers use Header, all_good, every, header_lines
+from Rattle.request.specs.Fields use framed, is_host_byte, one_host, values
+from Rattle.request.specs.Chunked use Framed
+from Rattle.request.specs.Headers use Header, all_good, every, header_lines, same_name
 from Rattle.request.specs.Text use line, new_line, text
+from Rattle.request.types use Counted, Framing, InChunks
 from native.Bool use eqb, leb
-from native.List use length
-from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ◌≡◌
@@ -31,10 +33,25 @@ abbrev pub is_method : List ℕ → Bool
 is_method [] = false
 is_method (x ∷ rest) = every is_method_byte (x ∷ rest)
 
--- `/`（47）で始まる
+-- request target の形は 2 つ（RFC 9112 3.2 節）
+--     /path?query                     ふつうの形（origin-form）。`/`（47）で始まる
+--     http://example.com/path?query   host も書いた形（absolute-form）。受け付ける義務がある。`https` は、暗号化した接続でしか使えないので断る
+
+-- host が終わるところ。`/` か `?`（63）
+abbrev pub ends_host : ℕ → Bool
+ends_host byte = eqb byte 47 || eqb byte 63
+
+-- 1 文字以上の host があるか。`seen` は、もう 1 文字以上見たか。`@` は使えないので、名前や password は書けない
+abbrev pub names_host : (seen : Bool) → List ℕ → Bool
+names_host seen [] = seen
+names_host seen (x ∷ rest) = cond (ends_host x) seen (is_host_byte x && names_host true rest)
+
+abbrev pub is_absolute : (target : List ℕ) → Bool
+is_absolute target = same_name (take 7 target) (text "http://") && names_host false (drop 7 target)
+
 abbrev pub is_target : List ℕ → Bool
 is_target [] = false
-is_target (x ∷ rest) = eqb x 47 && every is_visible (x ∷ rest)
+is_target (x ∷ rest) = (eqb x 47 || is_absolute (x ∷ rest)) && every is_visible (x ∷ rest)
 
 -- ---- 全体
 
@@ -44,9 +61,15 @@ pub record RequestLine (input method target rest : List ℕ) : Type 0 where
   pub method_is_good : is_method method ≡ true
   pub target_is_good : is_target target ≡ true
 
+-- 空行より後ろに今あるものが `body` のとき、本文の長さは `size`
+abbrev pub Ends : Framing → (body : List ℕ) → (size : ℕ) → Type 0
+Ends (Counted declared) _ size = size ≡ declared
+Ends InChunks body size = Framed body size
+
 -- `input` の先頭は、正しいリクエストである。1 行目、ヘッダー、空行、本文の順に並ぶ。
 -- `size` は、本文まで含めたリクエスト全体の長さ。
--- `body` は、空行より後ろに今あるもの全部。宣言より短ければ本文はまだ途中で、長ければ余分がある。
+--   chunked の本文がまだ途中なら、この続きがいちばん短く終わったときの長さで、`input` より必ず長い（`Framed`）。
+-- `body` は、空行より後ろに今あるもの全部。本文より短ければ本文はまだ途中で、長ければ余分がある。
 pub record Request (input method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ) : Type 0 where
   pub rest : List ℕ
   pub first_line : RequestLine input method target rest
@@ -54,9 +77,9 @@ pub record Request (input method target : List ℕ) (size : ℕ) (headers : List
   pub headers_are_good : all_good headers ≡ true
   -- `Host` はちょうど 1 つで、値も正しい
   pub has_host : one_host (values (text "Host") headers) ≡ true
-  -- 長さを数えずに送る形式は扱わない。`Content-Length` と併用されると、終わりの位置が人によって変わる
-  pub no_coding : values (text "Transfer-Encoding") headers ≡ []
-  -- 本文の長さは、宣言されたとおり
+  -- 本文の終わりは、`Content-Length` で数えるか、chunked の区切りを読むかのどちらか一方で決まる
+  pub framing : Framing
+  pub declares : framed (values (text "Transfer-Encoding") headers) (values (text "Content-Length") headers) ≡ some framing
   pub body_length : ℕ
-  pub declares : declared (values (text "Content-Length") headers) ≡ some body_length
+  pub ends : Ends framing body body_length
   pub size_is : size + length body ≡ length input + body_length

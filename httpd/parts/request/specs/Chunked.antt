@@ -1,0 +1,66 @@
+-- 本文を区切って送る形（`Transfer-Encoding: chunked`、RFC 9112 7.1 節）。結論は `Chunks` と `Framed` である。
+--
+--     5;note=x        区切り 1 つの長さ（16 進）。`;` から後ろは読み飛ばす
+--     hello           ちょうどその長さの中身と、改行
+--     0               長さが 0 なら、これで終わり
+--     X-Sum: abc      そのあとに、ヘッダーと同じ形の行があってもよい（trailer）。読み飛ばす
+--                     空行
+--
+-- 改行は、どこでも CR LF だけ。長さのあとの空白は、`;` の前にだけ許す（7.1.1 節の BWS）。
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.request.specs.Fields use is_blank, largest
+from Rattle.request.specs.Headers use Header, all_good, every, header_lines, is_value_byte
+from Rattle.request.specs.Text use new_line
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- 16 進の数字 1 つ。大文字でも小文字でもよい
+abbrev pub digit : ℕ → Option ℕ
+digit byte =
+    cond (leb 48 byte && leb byte 57) (some (byte - 48))
+      (cond (leb 65 byte && leb byte 70) (some (byte - 55))
+        (cond (leb 97 byte && leb byte 102) (some (byte - 87)) none))
+
+-- 16 進数として読む。`so_far` は、それより前の桁の値。数字でないものがあるか、`Content-Length` と同じ上限を超えたら none
+abbrev pub hex : (so_far : ℕ) (digits : List ℕ) → Option ℕ
+hex so_far [] = some so_far
+hex so_far (x ∷ rest) = elim (digit x) [ some it ↦ cond (leb (so_far * 16 + it) largest) (hex (so_far * 16 + it) rest) none | none ↦ none ]
+
+-- 1 桁以上
+abbrev pub chunk_size : (digits : List ℕ) → Option ℕ
+chunk_size [] = none
+chunk_size (x ∷ rest) = hex 0 (x ∷ rest)
+
+-- 空白のあとに `;`（59）が来る
+abbrev pub noted_later : List ℕ → Bool
+noted_later [] = false
+noted_later (x ∷ rest) = cond (is_blank x) (noted_later rest) (eqb x 59 && every is_value_byte rest)
+
+abbrev pub is_note : List ℕ → Bool
+is_note [] = true
+is_note (x ∷ rest) = noted_later (x ∷ rest)
+
+-- **`wire` は、`content` を区切って送ったもの。** 1 つの `wire` の、最初から最後まで
+pub data Chunks : (content wire : List ℕ) → Type 0 where
+  last : (size note : List ℕ) (trailers : List Header) → chunk_size size ≡ some 0 → is_note note ≡ true → all_good trailers ≡ true
+      → Chunks [] (size ++ (note ++ (new_line ++ (header_lines trailers ++ new_line))))
+  chunk : (size note piece content wire : List ℕ) (count : ℕ) → chunk_size size ≡ some (suc count) → is_note note ≡ true
+      → length piece ≡ suc count → Chunks content wire
+      → Chunks (piece ++ content) (size ++ (note ++ (new_line ++ (piece ++ (new_line ++ wire)))))
+
+-- **ヘッダーより後ろに `body` が届いているとき、本文の長さは `size`。**
+-- 終わりまで届いていれば、その長さ。まだ途中なら、この続きがいちばん短く終わったときの長さで、`body` より必ず長い
+pub record Framed (body : List ℕ) (size : ℕ) : Type 0 where
+  pub content : List ℕ
+  pub wire : List ℕ
+  pub is_chunked : Chunks content wire
+  pub size_is : size ≡ length wire
+  pub reaches : ((rest : List ℕ) × (body ≡ wire ++ rest))
+      ⊎ ((more : List ℕ) × (0 < length more) × (body ++ more ≡ wire)
+        × ((content : List ℕ) (more : List ℕ) → Chunks content (body ++ more) → size ≤ length (body ++ more)))

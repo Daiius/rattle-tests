@@ -7,9 +7,10 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.core.specs.Traits.Cmp use list_eq
 pub from Rattle.request.specs use line, new_line, text
 from Rattle.files.specs use file_page, is_file_name, largest, unless_staying
-from Rattle.request.specs use before, parse, stays_open
+from Rattle.request.specs use before, expects, lacks_tag, names_tag, parse, stays_open
 from native.Bool use eqb, leb, ltb
 from native.List use length
+from Rattle.request.specs.Headers use contains
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -70,7 +71,25 @@ file_too_large stays = page stays "500 Internal Server Error" "text/plain" "file
 abbrev pub too_large : List ℕ
 too_large = page false "431 Request Header Fields Too Large" "text/plain" "request too large"
 
--- 400・408・413・431 のあとは、次のリクエストがどこから始まるかを決められないので、必ず閉じる。
+-- 1 行目が長すぎて、終わりまで読めなかった（RFC 9112 3 節）
+abbrev pub uri_too_long : List ℕ
+uri_too_long = page false "414 URI Too Long" "text/plain" "uri too long"
+
+-- client の言う条件（`If-Match`）が満たされなかった
+abbrev pub precondition_failed : (stays : Bool) → List ℕ
+precondition_failed stays = page stays "412 Precondition Failed" "text/plain" "precondition failed"
+
+-- client がもう持っているものと同じ（`If-None-Match`）。本文はなく、`Content-Length` も書かない
+abbrev pub not_modified : (stays : Bool) → List ℕ
+not_modified stays =
+    line "HTTP/1.1 304 Not Modified"
+    ++ unless_staying stays
+    ++ line "Cache-Control: no-store"
+    ++ line "X-Content-Type-Options: nosniff"
+    ++ line "Content-Security-Policy: default-src 'none'"
+    ++ new_line
+
+-- 400・408・413・414・431 のあとは、次のリクエストがどこから始まるかを決められないので、必ず閉じる。
 
 -- ---- どの応答を返すか
 
@@ -89,39 +108,70 @@ abbrev pub head_of : (page : List ℕ) → List ℕ
 head_of [] = []
 head_of (byte ∷ rest) = cond (starts_with eqb (byte ∷ rest) blank_line) blank_line (byte ∷ head_of rest)
 
+-- メソッドが分かる前に断る応答。HEAD だと分かるところまで届いていれば、本文を付けない（RFC 9110 9.3.2 節）。
+abbrev pub for_head : (input page : List ℕ) → List ℕ
+for_head input it = cond (starts_with eqb input (text "HEAD ")) (head_of it) it
+
+-- ---- 条件付きのリクエスト（RFC 9110 13 節）
+
+-- 組み込みのページと、ここで扱う file には印（`ETag`）がない。NUL はヘッダーの値に書けないので、client の言うどの印とも同じにならない。
+-- だから `If-Match: "a"` は必ず 412 になり、`If-None-Match` で 304 になるのは `*` のときだけ
+abbrev pub no_tag : List ℕ
+no_tag = [ 0 ]
+
+abbrev pub sized : (with_body : Bool) (page : List ℕ) → List ℕ
+sized with_body it = cond with_body it (head_of it)
+
+-- 200 を返すはずのところで、代わりに返すもの。none なら、条件はないか、満たされている
+abbrev pub checked : (stays : Bool) (input : List ℕ) (with_body : Bool) → Option (List ℕ)
+checked stays input with_body =
+    cond (lacks_tag input no_tag) (some (sized with_body (precondition_failed stays)))
+      (cond (names_tag input no_tag) (some (sized with_body (not_modified stays))) none)
+
+abbrev pub unless : Option (List ℕ) → (page : List ℕ) → List ℕ
+unless (some other) _ = other
+unless none it = it
+
 -- そのページを GET にだけ見せる。
-abbrev pub for_get : (stays : Bool) (method page : List ℕ) → List ℕ
-for_get stays method it = cond (same method (text "GET")) it (not_allowed stays)
+abbrev pub for_get : (stays : Bool) (input method page : List ℕ) → List ℕ
+for_get stays input method it = cond (same method (text "GET")) (unless (checked stays input true) it) (not_allowed stays)
 
 -- 組み込みのページの一覧。ここにない path は、method によらず 404。file を探すかどうかは、下の `wanted` が決める。
-abbrev pub route : (stays : Bool) (method path : List ℕ) → List ℕ
-route stays method path =
-    cond (same path (text "/")) (for_get stays method (home stays))
-      (cond (same path (text "/health")) (for_get stays method (health stays)) (not_found stays))
+abbrev pub route : (stays : Bool) (input method path : List ℕ) → List ℕ
+route stays input method path =
+    cond (same path (text "/")) (for_get stays input method (home stays))
+      (cond (same path (text "/health")) (for_get stays input method (health stays)) (not_found stays))
 
 -- 受け取れるリクエストの大きさ（本文まで含む）。
 abbrev pub limit : ℕ
 limit = 4096
 
 -- 大きすぎるものは、どのページかによらず 413。本文は待たずに断る。
-abbrev pub full_reply : (stays : Bool) (size : ℕ) (method path : List ℕ) → List ℕ
-full_reply stays size method path = cond (ltb limit size) content_too_large (route stays method path)
+abbrev pub full_reply : (stays : Bool) (input : List ℕ) (size : ℕ) (method path : List ℕ) → List ℕ
+full_reply stays input size method path = cond (ltb limit size) content_too_large (route stays input method path)
 
 -- HEAD には、GET への応答から本文だけを除いたものを返す。`Content-Length` は GET のときと同じ値になる。
-abbrev pub reply : (stays : Bool) (size : ℕ) (method path : List ℕ) → List ℕ
-reply stays size method path =
-    cond (same method (text "HEAD")) (head_of (full_reply stays size (text "GET") path)) (full_reply stays size method path)
+abbrev pub reply : (stays : Bool) (input : List ℕ) (size : ℕ) (method path : List ℕ) → List ℕ
+reply stays input size method path =
+    cond (same method (text "HEAD")) (head_of (full_reply stays input size (text "GET") path)) (full_reply stays input size method path)
 
--- path は、request target の `?` より前を、`%` の復号までしたもの（`Paths.antt`）。
-abbrev pub answer : (stays : Bool) → Option (List ℕ × List ℕ × ℕ) → List ℕ
-answer stays (some (method, target, size)) = reply stays size method (path_in target)
-answer _ none = bad_request
+-- path は、request target が指すものを、`%` の復号までしたもの（`Paths.antt`）。
+abbrev pub answer : (stays : Bool) (input : List ℕ) → Option (List ℕ × List ℕ × ℕ) → List ℕ
+answer stays input (some (method, target, size)) = reply stays input size method (path_in target)
+answer _ input none = for_head input bad_request
+
+-- 上限まで読んでも、空行がなかった。1 行目の改行（10）もまだなら、長すぎるのは request target である
+abbrev pub unfinished : (input : List ℕ) → List ℕ
+unfinished input = for_head input (cond (contains input 10) too_large uri_too_long)
+
+-- 時間内にそろわなかった。`input` は、それまでに届いたもの
+abbrev pub late_answer : (input : List ℕ) → List ℕ
+late_answer input = for_head input request_timeout
 
 -- 応答は、読んだバイト列と、続けるかどうかだけで決まる。
 -- 正しいリクエストとは何かは `parts/request/specs/Grammar.antt` にある。違うものはすべて 400 になる。
--- 400 と 431 は、メソッドが分かる前に断るので、HEAD に対しても本文が付く。
 abbrev pub respond : (stays : Bool) (input : List ℕ) → List ℕ
-respond stays input = cond (has_end input) (answer stays (parse input)) too_large
+respond stays input = cond (has_end input) (answer stays input (parse input)) (unfinished input)
 
 -- ---- file
 
@@ -141,12 +191,12 @@ wanted_by (some (method, target, size)) =
 abbrev pub wanted : (input : List ℕ) → Option (List ℕ × Bool)
 wanted input = cond (has_end input) (wanted_by (parse input)) none
 
--- `found` は実際に読んだ中身。file がなければ none で、応答は `respond` の 404 になる。
+-- `found` は実際に読んだ中身。file がなければ none で、応答は `respond` の 404 になる。条件は、200 を返すはずのときにだけ見る。
 abbrev pub file_response : (stays : Bool) (input name : List ℕ) (with_body : Bool) (found : Option (List ℕ)) → List ℕ
 file_response stays input _ _ none = respond stays input
-file_response stays _ name with_body (some contents) =
-    cond (ltb (length contents) largest) (file_page name contents with_body stays)
-      (cond with_body (file_too_large stays) (head_of (file_too_large stays)))
+file_response stays input name with_body (some contents) =
+    cond (ltb (length contents) largest) (unless (checked stays input with_body) (file_page name contents with_body stays))
+      (sized with_body (file_too_large stays))
 
 -- ---- どこまで読めば応答できるか
 
@@ -154,9 +204,11 @@ abbrev pub is_enough : (got : ℕ) → Option (List ℕ × List ℕ × ℕ) → 
 is_enough got (some (_, _, size)) = ltb limit size || leb size got
 is_enough _ none = true
 
--- ヘッダーまで届いていて、しかも、断ると決まっているか、本文が宣言された長さだけ届いている。
+-- ヘッダーまで届いていて、しかも、断ると決まっているか、本文が全部届いているか、client が返事を待っている（`Expect: 100-continue`）。
+-- 待っている client には、100 を挟まずに、最終の応答をすぐ返す（RFC 9110 10.1.1 節はどちらでもよいとする）。
+-- どの応答も本文の中身を使わないので、本文を待つ理由がない。そのあとは `persists` が偽なので、必ず閉じる
 abbrev pub is_ready : (input : List ℕ) → Bool
-is_ready input = cond (has_end input) (is_enough (length input) (parse input)) false
+is_ready input = cond (has_end input) (is_enough (length input) (parse input) || expects input) false
 
 -- ---- 応答のあとも、同じ接続で次のリクエストを待ってよいか
 

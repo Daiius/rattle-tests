@@ -2,7 +2,7 @@
 -- 判断のあとに復号すると、`%2e%2e%2f` が検査をすり抜けてから `../` に変わってしまう。
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.request.specs use before
+from Rattle.request.specs use target_path
 from native.Bool use eqb, leb
 from native.List use drop, length
 from std.Bool use Bool, cond, ◌&&◌
@@ -43,9 +43,9 @@ fitting none = []
 abbrev pub decoded : List ℕ → List ℕ
 decoded path = fitting (decode path)
 
--- `?`（63）より前を、復号したもの
+-- request target が指す path（`request` の `target_path`）を、復号したもの
 abbrev pub path_in : (target : List ℕ) → List ℕ
-path_in target = decoded (before 63 target)
+path_in target = decoded (target_path target)
 
 -- 先頭の `%xx` を読んだ結果
 abbrev pub Unescapes : List ℕ → Option ℕ → Type 0

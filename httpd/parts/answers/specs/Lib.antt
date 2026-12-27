@@ -6,8 +6,10 @@ pub mod Paths
 pub mod Lemmas
 
 pub from Rattle.answers.specs.Pages use
-    answer, bad_request, blank_line, content_too_large, decimal, file_response, file_too_large, for_get, full_reply, has_end, head_of,
-    health, home, is_enough, is_exact, is_ready, limit, line, named, new_line, not_allowed, not_found, page, page_with, persists,
-    reply, request_timeout, respond, route, same, text, too_large, wanted, wanted_by
+    answer, bad_request, blank_line, checked, content_too_large, decimal, file_response, file_too_large, for_get, for_head, full_reply,
+    has_end, head_of, health, home, is_enough, is_exact, is_ready, limit, line, named, new_line, no_tag, not_allowed, not_found, not_modified,
+    page, page_with, persists, precondition_failed, reply, request_timeout, respond, route, same, sized, text, late_answer, too_large,
+    unfinished, unless, uri_too_long, wanted, wanted_by
 pub from Rattle.answers.specs.Paths use Unescapes, decode, decoded, digit, escaped, fitting, path_in, put
+pub from Rattle.request.specs.Headers use contains
 pub from Rattle.files.specs use found_in, is_file_name

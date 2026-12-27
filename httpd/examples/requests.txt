@@ -1,8 +1,8 @@
 # HTTP リクエストの例と、正しい答え。答えはコードの動きからではなく、RFC 9110・9112 と、あえて断ると決めたことから書く。
-#   yes METHOD TARGET N   正しい。N は宣言された本文の長さ
+#   yes METHOD TARGET N   正しい。N は本文の長さ（空行より後ろの bytes の数）。まだ途中なら、いちばん短く終わったときの長さ
 #   no                    RFC に合わない
 #   strict                RFC では許されるか、「断るか、直して読むか」が受け取る側に任されているが、ここではあえて断る
-#   unmet                 RFC では受け付ける義務があるが、まだ対応していないので断る（docs/rfc-requirements.md）
+#   unmet                 RFC では受け付ける義務があるが、まだ対応していないので断る（docs/rfc-requirements.md）。今はない
 # 形は `名前 | 答え | 入力`。入力では \r \n \t \0 \\ \xHH を使える。この一覧から `make.py` が証明を作り、`try.py` が parser を動かす。
 
 # ---- 1 行目
@@ -24,7 +24,15 @@ space_in_target | no | GET /a b HTTP/1.1\r\nHost: a\r\n\r\n
 zero_in_target | no | GET /a\0b HTTP/1.1\r\nHost: a\r\n\r\n
 delete_in_target | no | GET /a\x7fb HTTP/1.1\r\nHost: a\r\n\r\n
 high_in_target | no | GET /\xe6\x9c\xac HTTP/1.1\r\nHost: a\r\n\r\n
-absolute_target | unmet | GET http://a/ HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_target | yes GET http://a/ 0 | GET http://a/ HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_path | yes GET http://a:80/b?c 0 | GET http://a:80/b?c HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_no_path | yes GET http://a 0 | GET http://a HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_only_query | yes GET http://a?b 0 | GET http://a?b HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_upper | yes GET HTTP://a/ 0 | GET HTTP://a/ HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_no_host | no | GET http:///b HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_user | no | GET http://u@a/ HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_https | strict | GET https://a/ HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_no_host_line | no | GET http://a/ HTTP/1.1\r\n\r\n
 star_target | strict | OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n
 authority_target | strict | CONNECT a:443 HTTP/1.1\r\nHost: a:443\r\n\r\n
 version_10 | strict | GET / HTTP/1.0\r\nHost: a\r\n\r\n
@@ -92,14 +100,40 @@ length_list | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5, 5\r\n\r\
 length_twice_same | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello
 length_twice | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello!
 
+# ---- chunked の本文
+chunked | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
+chunk_one | yes POST / 15 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n
+chunk_two | yes POST / 21 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n1\r\n!\r\n0\r\n\r\n
+chunk_hex | yes POST / 22 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nC\r\nhello, world\r\n0\r\n\r\n
+chunk_two_digits | yes POST / 27 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n0123456789abcdef\r\n0\r\n\r\n
+chunk_zeros | yes POST / 17 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n005\r\nhello\r\n0\r\n\r\n
+chunk_note | yes POST / 19 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5;a=b\r\nhello\r\n0\r\n\r\n
+chunk_trailer | yes POST / 11 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX: y\r\n\r\n
+chunk_break_inside | yes POST / 15 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n0\r\n\r\n\r\n0\r\n\r\n
+chunk_then_more | yes POST / 15 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\nGET / HTTP/1.1\r\n
+chunk_none_yet | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n
+chunk_partial | yes POST / 15 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhe
+chunk_no_size | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n\r\n0\r\n\r\n
+chunk_not_hex | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\ng\r\n0\r\n\r\n
+chunk_prefix | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0x5\r\nhello\r\n0\r\n\r\n
+chunk_minus | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\n0\r\n\r\n
+chunk_space_first | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n 5\r\nhello\r\n0\r\n\r\n
+chunk_too_long | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello!\r\n0\r\n\r\n
+chunk_line_feed | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\nhello\r\n0\r\n\r\n
+chunk_note_line_feed | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5;a\nhello\r\n0\r\n\r\n
+chunk_huge | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nfffffffffffffffff\r\nhello\r\n0\r\n\r\n
+chunk_bad_trailer | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX y: z\r\n\r\n
+chunked_upper | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: Chunked\r\n\r\n0\r\n\r\n
+chunked_twice | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
+chunked_after_other | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n
+
 # ---- request smuggling で知られる形
-chunked | unmet | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
 length_and_chunked | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nG
 chunked_and_length | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\nG
 chunked_unknown | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: xchunked\r\n\r\n0\r\n\r\n
 chunked_identity | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked, identity\r\n\r\n0\r\n\r\n
 chunked_space_colon | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding : chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n
-chunked_tab_value | unmet | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:\tchunked\r\n\r\n0\r\n\r\n
+chunked_tab_value | yes POST / 5 | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:\tchunked\r\n\r\n0\r\n\r\n
 chunked_hidden_in_value | strict | POST / HTTP/1.1\r\nHost: a\r\nX: b\rTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
 chunked_after_line_feed | strict | POST / HTTP/1.1\r\nHost: a\r\nX: b\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
 length_space_colon | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length : 5\r\n\r\nhello

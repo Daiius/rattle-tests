@@ -84,13 +84,15 @@ servers/web_file ─→ answers ─→ files ─→ request
 
 1 行目（`GET /path?query HTTP/1.1`）とヘッダーを読み、メソッドと request target、リクエスト全体の長さ（本文を含む）を返す。
 `servers/listener/` が使う。**約束を知るには `parts/request/specs/Grammar.antt` を読む。** 結論は一番下の `Request` にある。
-言葉の定義は、ヘッダーの形が `Headers.antt`、`Host` と `Content-Length` の値が `Fields.antt`。
+言葉の定義は、ヘッダーの形が `Headers.antt`、`Host`・`Content-Length`・`Transfer-Encoding` の値が `Fields.antt`、chunked の本文が `Chunked.antt`。
 
 保証すること:
 
 - 読み取れたなら、入力は文法どおりの形をしている。読み取れないなら、どう区切ってもその形ではない。
 - 区切り方は、ヘッダー、本文の始まり、全体の長さも含めて 1 通りしかない（`parts/request/lemmas/Meaning.antt` の `only_one`）。
-- 後ろに何が続いても読み方は変わらない（同じファイルの `longer`）。本文が少しずつ届いても、答えは同じ。
+- 全体が届いていれば、後ろに何が続いても読み方は変わらない（同じファイルの `longer`）。
+  chunked の途中では全体の長さが決まらないので、「いちばん短く終わったときの長さ」を返す。必ず今あるものより長い。
+- `expects` は、client が本文を送る前に返事を待っているか（`Expect: 100-continue`）を答える。
 - どんな入力でもパニックせずに終わる。システムコールは呼ばない。
 - `names_tag` は、`If-None-Match` にその印（`ETag`）があるかを答える（`specs/Tags.antt`）。いくつかの行に分かれていても、`W/` が付いていても読む。`*` は、値の全体が `*` のときだけ「何でもよい」と読む。
 - `lacks_tag` は、`If-Match` があるのにその印がないかを答える。こちらは `W/` の付いた印を、どれとも同じとみなさない。
@@ -99,12 +101,13 @@ servers/web_file ─→ answers ─→ files ─→ request
 
 文法の決まり:
 
-- 1 行目: メソッドは英大文字と `-`、request target は `/` で始まる目に見える ASCII 文字、version は `HTTP/1.1` だけ。
+- 1 行目: メソッドは英大文字と `-`、request target は `/` か `http://host` で始まる目に見える ASCII 文字、version は `HTTP/1.1` だけ。
 - ヘッダー: `名前:値` と CRLF。名前は RFC 9110 の token、値はタブ以外の制御文字を含まない。
 - `Host` はちょうど 1 つ。名前の大文字と小文字は区別しない。最後に空行が要る。
 - `Host` の値は空でなく、ホスト名・IP アドレス・ポートに使う文字だけでできている。
 - `Content-Length` は 0 個か 1 個。値は数字だけで、10^15 以下。なければ本文の長さは 0。
-- `Transfer-Encoding` があれば断る。本文の終わりの決め方が 2 通りになるのを避けるため。
+- `Transfer-Encoding` は 0 個か 1 個で、値は `chunked` だけ。`Content-Length` と両方あれば断る。本文の終わりの決め方が 2 通りになるのを避けるため。
+- chunked の本文: 長さは 16 進で 10^15 程度まで。行の終わりは CRLF だけ。`;` から後ろの拡張は、形を確かめずに読み飛ばす（改行などの制御文字は通さない）。trailer はヘッダーと同じ形で、捨てる。
 
 保証しないこと・しないと決めたこと:
 
@@ -112,9 +115,9 @@ servers/web_file ─→ answers ─→ files ─→ request
 - **本文が届いているかは見ない。** 返すのは宣言された長さで、届いたかどうかは使う側（`servers/listener/`）が確かめる。
 - 同じ値の `Content-Length` が 2 つある場合も断る。RFC では 1 つにまとめてもよいとされている。
 - `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
-- `HTTP/1.0`、`http://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
+- `HTTP/1.0`、`https://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
-`broken/request_*` は、読み取りをわざと壊した 33 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
+`broken/request_*` は、読み取りをわざと壊した 46 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
@@ -122,26 +125,27 @@ servers/web_file ─→ answers ─→ files ─→ request
 
 「parser は文法のとおり」は証明してあるが、**文法を書き間違えていても、その証明は通る**。そこで、証明の外から確かめる。
 
-`examples/requests.txt` に、リクエストの例 90 件と正しい答えを書いた。答えは、コードの動きからではなく RFC から書く。
-RFC では許されるか、受け取る側に任されているが、ここでは断るものは `strict`、受け付ける義務があるのに対応していないものは `unmet` として区別する。この一覧を 3 通りに使う。
+`examples/requests.txt` に、リクエストの例 122 件と正しい答えを書いた。答えは、コードの動きからではなく RFC から書く。
+RFC では許されるか、受け取る側に任されているが、ここでは断るものは `strict`、受け付ける義務があるのに対応していないものは `unmet`（今はない）として区別する。この一覧を 3 通りに使う。
 
 | 確かめること | 方法 |
 |---|---|
 | 文法（`Request`）が、一覧の答えのとおりに読む・断る | `examples/make.py` が一覧から `proofs/Requests.antt` を作り、AnTT が計算する。`../check.sh httpd` で検査される |
 | 動かした parser が、一覧の答えのとおりに答える | `examples/try.py` |
-| 別の HTTP parser（Node.js の `llhttp`）と、同じ読み方をする | `examples/try.py`。一覧の例を 1 byte ずつ変えたものと、部品から組み立てたもの、合わせて約 26 万件 |
+| 別の HTTP parser（Node.js の `llhttp`）と、同じ読み方をする | `examples/try.py`。一覧の例を 1 byte ずつ変えたものと、部品から組み立てたもの、合わせて約 43 万件。chunked なら、本文の終わりの位置まで比べる |
 
 ```sh
 tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が要る。数秒で終わる
 ```
 
-結果（2026-12-24、llhttp 9.5.0、3 通りの seed）:
+結果（2026-12-27、3 通りの seed）:
 
-- 一覧は 90 件とも答えのとおりだった。文法の誤りは見つかっていない。
+- 一覧は 122 件とも答えのとおりだった。
+- 一覧の答えそのものを間違えていたことはある。absolute-form と chunked を「断ってよい」としていた（[`docs/rfc-requirements.md`](../docs/rfc-requirements.md)）。
 - **両方が受け付けて、method・request target・全体の長さのどれかが違ったものは 0 件**だった。
-- 片方だけが受け付けたものは、すべて理由が分かっている（`Host` を調べる、`Transfer-Encoding` を断る、llhttp が知らないメソッドを通す、など）。
+- 片方だけが受け付けたものは、すべて理由が分かっている（`Host` を調べる、chunk の拡張の形を確かめない、llhttp が知らないメソッドを通す、など）。
   種類は `try.py` の `why_stricter`・`why_looser` にあり、当てはまらない違いが 1 つでもあれば失敗する。
-- parser をわざと壊した 8 種類は、どれも見つかった。`Host` が 2 つあるものを通す誤りは、llhttp も通すので、一覧だけが見つけた。
+- 以前、parser をわざと壊した 8 種類は、どれも見つかった。`Host` が 2 つあるものを通す誤りは、llhttp も通すので、一覧だけが見つけた。
 
 分からないこと:
 
@@ -184,7 +188,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 | 関数 | 答えること |
 |---|---|
 | `is_ready` | 応答できるところまで届いたか |
-| `respond` | file 以外の応答（`/`、`/health`、400、404、405、413、431 など） |
+| `respond` | file 以外の応答（`/`、`/health`、400、404、405、413、414、431 など） |
 | `wanted` | file を探すべきか。探すなら、その名前 |
 | `file_response` | file を読んだ結果から作る応答 |
 | `persists` | 応答のあとも、同じ接続で次のリクエストを待ってよいか |
@@ -238,7 +242,8 @@ systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.
 - それまでに読んだもので足りていれば、もう読まない（`InTime`）。
 - 閉じるのは、応答を全部書いたか、読み書きが進まなくなったか、送信が時間切れになったか、timeout を付けられなかったときだけ。
 - 1 行目かヘッダーが正しくなければ 400、組み込みのページも file もなければ 404、組み込みのページへの GET と HEAD 以外なら 405。`?` 以降は無視する。
-  本文まで含めて 4096 バイトを超えるなら、本文を待たずに 413。4096 バイト読んでも空行がなければ 431。
+  本文まで含めて 4096 バイトを超えるなら、本文を待たずに 413。4096 バイト読んでも空行がなければ 431、1 行目も終わっていなければ 414。
+  `Expect: 100-continue` なら、本文を待たずに応答して閉じる。
 - HEAD への応答は、同じ request target への GET の応答から本文だけを除いたもの（組み込みのページは `parts/answers/proofs/Meaning.antt` の
   `head_like_get`、file は `parts/files/proofs/Meaning.antt` の `head_then_contents`）。
   GET 以外にページの中身を返すことはない。
@@ -246,7 +251,6 @@ systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.
 
 保証しないこと:
 
-- HEAD に 400 か 431 を返すときに本文を省くこと。メソッドが分かる前に断るので、本文が付く。
 - いつか応答すること。待っているだけ、という状態も約束に反しない。
 - 実際の経過時間。証明できるのは「時計の値が 10 秒に達していたら、次の read をしない」ことまでで、時計が正しく進むことと、
   read が 5 秒で戻ることは Linux に任せている。その前提のもとで、受信は長くても約 15 秒（10 秒の直前に始めた read が 5 秒待つとき）。
@@ -259,13 +263,12 @@ systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.
 - 本文を使うこと。長さどおりに読むだけで、中身は捨てる（今のページはどれも本文を使わない）。
 - 読みすぎないこと。最後の 1 回の読み取りで、宣言された長さより後ろ（次のリクエストなど）まで届くことはある。
   その分は捨てる（keep-alive のある `servers/epoll/` では、このとき必ず `Connection: close` を付けて閉じる）。
-- `Expect: 100-continue` への対応。待つ client は、自分の時間切れまで本文を送ってこないことがある。
 - 読み残しがあるまま閉じたときに、応答が相手に届くこと（上限を超えるリクエストなど。相手には RST が見えることがある）。
 - Linux やランタイムの正しさ、TLS など。公開環境では使わない。
 
 `SIGPIPE` はランタイムが起動時に無視するので、切断済みの相手へ書いても落ちない（`write` がエラーを返すだけ）。
 
-`broken/listener_*`（13 件）、`broken/answers_*`（22 件）、`broken/clock_*`（3 件）は、わざと壊した版で、どれも拒否される。
+`broken/listener_*`（13 件）、`broken/answers_*`（28 件）、`broken/clock_*`（3 件）は、わざと壊した版で、どれも拒否される。
 接続の扱い（閉じない、2 回閉じる、別の file descriptor へ書く、前の接続への応答を返す、timeout が無効）、
 読み方（早すぎる、本文を待たない、断るのに待つ、足りているのに読む）、
 timeout（読んだ時計を使わない、100 秒待つ、読み書きのたびに計り直す、時計の失敗を見逃す、後戻りする時計で計る、408 を返さない）、
@@ -389,7 +392,7 @@ signal を block するのだけを任せて、読むための signalfd は自�
 そこで、分岐や変数の形を残したまま意味だけを壊している。`../check.sh` は、名前が消えただけの拒否と、壊した関数とは別の所での拒否を、失敗として知らせる
 （`../tools/refusal_place.py`）。壊した関数の中で、狙った誤りが理由になっているかまでは機械では分からないので、足したときに `broken/results.md` で見る。
 
-`broken/connection_*`（25 件）、`broken/journal_*`（5 件）、`broken/epoll_*`（9 件）は、わざと壊した版で、どれも拒否される。
+`broken/connection_*`（27 件）、`broken/journal_*`（5 件）、`broken/epoll_*`（9 件）は、わざと壊した版で、どれも拒否される。
 `epoll` は、約束の側を `servers/epoll/proofs/Meaning.antt` の補題が試すので、関数ごとの代表だけを残した。
 
 - 途中経過: 前の接続の長さを引き継ぐ、page 全体を送る、先頭から送り直す

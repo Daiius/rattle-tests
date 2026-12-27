@@ -1,8 +1,9 @@
--- ヘッダーの値の読み方。`Host` と `Content-Length` だけを扱う。
+-- ヘッダーの値の読み方。`Host` と、本文の長さを決める `Content-Length`・`Transfer-Encoding` を扱う。
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌
 from Rattle.request.specs.Headers use Header, contains, every, same_name
 from Rattle.request.specs.Text use text
+from Rattle.request.types use Counted, Framing, InChunks
 from native.Bool use eqb, leb
 from native.List use drop, length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -63,6 +64,12 @@ content_length value =
     let digits = word value in
     cond (filled is_digit digits && leb (number 0 digits) largest) (some (number 0 digits)) none
 
+-- ---- Transfer-Encoding
+
+-- 扱うのは `chunked` だけ。`gzip, chunked` のように、ほかの変換を重ねたものは断る
+abbrev pub is_chunked : (value : List ℕ) → Bool
+is_chunked value = same_name (word value) (text "chunked")
+
 -- ---- Connection
 
 -- 同じ接続で次のリクエストを待ってよいヘッダーか。`Connection` があるなら、値が `keep-alive` だけのときに限る。
@@ -92,3 +99,10 @@ abbrev pub declared : List (List ℕ) → Option ℕ
 declared [] = some 0
 declared [ value ] = content_length value
 declared _ = none
+
+-- **本文の終わりの決め方。** 数えるか、区切りを読むか。両方が書いてあれば断る。
+-- どちらを信じるかで終わりの位置が変わり、request smuggling に使われるため（RFC 9112 6.1 節・6.3 節）
+abbrev pub framed : (codings lengths : List (List ℕ)) → Option Framing
+framed [] lengths = elim (declared lengths) [ some size ↦ some (Counted size) | none ↦ none ]
+framed [ value ] [] = cond (is_chunked value) (some InChunks) none
+framed _ _ = none

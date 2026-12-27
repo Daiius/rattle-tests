@@ -9,9 +9,12 @@ from Rattle.request.specs.Headers use Header, header_lines
 from Rattle.request.specs.Lemmas.Headers use row_size
 from Rattle.request.specs.Lemmas.Rows use next_row, no_row
 from Rattle.request.specs.Parse use
-    add, add_to, after, before, body_length, conclude, parse_header, parse_headers, size_from, take_header
+    add, after, before, body_size, conclude, framing_of, parse_header, parse_headers, size_from, size_with, take_header
+from Rattle.request.specs.Walk use add_to
+from Rattle.request.types use Framing
+from Rattle.request.crate.proofs.Cutting use behind
 from native.Bool use eqb
-from native.List use get_elem?, length
+from native.List use drop, drop-drop, get_elem?, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
@@ -75,14 +78,16 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
     ends is = opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is
 
     -- 空行。ヘッダーの終わり
-    pub at_end : is_blank row ≡ true → (host : Bool) (length : Option ℕ) (used : ℕ)
-        → size_from host length used (parse_headers l) ≡ add_to (used + 2) (conclude host length)
-    at_end is host length used =
-        ap (size_from host length used) (ends is)
-        ∙ ap (λ n. add_to n (conclude host length)) (plus_zero used)
+    pub at_end : is_blank row ≡ true → (host : Bool) (framing : Option Framing) (used : ℕ)
+        → size_from host framing used l ≡ add_to (used + 2) (body_size (conclude host framing) (after 10 l))
+    at_end is host framing used =
+        ap (size_with host framing used l) (ends is)
+        ∙ (λ i. add_to (plus_zero used i) (body_size (conclude host framing) (body_there i)))
       where
         plus_zero : (n : ℕ) → n + 0 + 2 ≡ n + 2
         plus_zero n = omega
+        body_there : drop (0 + 2) l ≡ after 10 l
+        body_there = ap (λ n. drop (n + 1) l) (sym (ap length (blank_means row is)) ∙ ap length row_is) ∙ behind 10 l short
 
     going : is_blank row ≡ false → parse_headers l ≡ add (parse_header row) (parse_headers (after 10 l))
     going is = opened ∙ ap (λ it. cond it (some []) (add (parse_header row) (parse_headers (after 10 l)))) is
@@ -97,20 +102,25 @@ mod _ (l row : List ℕ) (row_is : row ≡ before 10 l) where
 
     -- 正しい行。状態を更新し、この行の長さ（改行を含む）だけ進む
     pub good_row : is_blank row ≡ false → (name value : List ℕ) → parse_header row ≡ some (name, value)
-        → (host host' : Bool) (length_now length' : Option ℕ) (used used' : ℕ)
-        → take_header host length_now (name, value) ≡ some (host', length')
+        → (host host' : Bool) (framing framing' : Option Framing) (used used' : ℕ)
+        → take_header host framing (name, value) ≡ some (host', framing')
         → used' ≡ used + (length row + 1)
-        → size_from host length_now used (parse_headers l) ≡ size_from host' length' used' (parse_headers (after 10 l))
-    good_row is name value good host host' length_now length' used used' taken sum =
-        ap (size_from host length_now used) (continues is _ good)
+        → size_from host framing used l ≡ size_from host' framing' used' (after 10 l)
+    good_row is name value good host host' framing framing' used used' taken sum =
+        ap (size_with host framing used l) (continues is _ good)
         ∙ go (parse_headers (after 10 l))
       where
-        go : (others : Option (List Header)) → size_from host length_now used (add (some (name, value)) others)
-            ≡ size_from host' length' used' others
+        go : (others : Option (List Header)) → size_with host framing used l (add (some (name, value)) others)
+            ≡ size_with host' framing' used' (after 10 l) others
         go none = refl
-        go (some others) = λ i. add_to (moved i) (then_rest (taken i))
+        go (some others) = λ i. add_to (moved i) (body_size (then_rest (taken i)) (body_there i))
           where
-            then_rest : Option (Bool × Option ℕ) → Option ℕ
-            then_rest it = elim it [ some (h, n) ↦ body_length h n others | none ↦ none ]
+            then_rest : Option (Bool × Option Framing) → Option Framing
+            then_rest it = elim it [ some (h, n) ↦ framing_of h n others | none ↦ none ]
+            body_there : drop (length (header_lines ((name, value) ∷ others)) + 2) l ≡ drop (length (header_lines others) + 2) (after 10 l)
+            body_there =
+                ap (λ n. drop n l) (omega (row_size row name value others good, ap length row_is))
+                ∙ sym (drop-drop (length (header_lines others) + 2) (length (before 10 l) + 1) l)
+                ∙ ap (drop (length (header_lines others) + 2)) (behind 10 l short)
             moved : used + length (header_lines ((name, value) ∷ others)) + 2 ≡ used' + length (header_lines others) + 2
             moved = omega (sum, row_size row name value others good)

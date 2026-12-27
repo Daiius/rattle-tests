@@ -1,0 +1,36 @@
+-- 探す file の名前についての補題。`wanted` を開く側（connection・web など）が使う。
+
+from Prim.Native.Nat use ℕ
+from Rattle.answers.specs use has_end, is_file_name, limit, named, path_in, same, text, wanted, wanted_by
+from Rattle.request.specs use parse
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, sym, refl, ◌∙◌, ◌≡◌
+
+-- **`wanted` が言う名前は、どれも配信してよい名前である。**
+pub is_allowed : (input name : List ℕ) (with_body : Bool) → wanted input ≡ some (name, with_body) → is_file_name name ≡ true
+is_allowed input name with_body = ended (has_end input)
+  where
+    in_path : (path : List ℕ) (body : Bool) → named path body ≡ some (name, with_body) → is_file_name name ≡ true
+    in_path [] _ never = absurd (cc only never)
+    in_path (first ∷ rest) body same = go (eqb first 47) (is_file_name rest) refl same
+      where
+        go : (slash good : Bool) → is_file_name rest ≡ good → cond {A = Option (List ℕ × Bool)} (slash && good) (some (rest, body)) none ≡ some (name, with_body) → is_file_name name ≡ true
+        go false _ _ never = absurd (cc only never)
+        go true false _ never = absurd (cc only never)
+        go true true is same = let names : rest ≡ name = cc only same in ap is_file_name (sym names) ∙ is
+    by_method : (skip get head : Bool) (path : List ℕ) → cond skip none (cond get (named path true) (cond head (named path false) none)) ≡ some (name, with_body)
+        → is_file_name name ≡ true
+    by_method true _ _ _ = λ never. absurd (cc only never)
+    by_method false true _ path = in_path path true
+    by_method false false true path = in_path path false
+    by_method false false false _ = λ never. absurd (cc only never)
+    asked : (it : Option (List ℕ × List ℕ × ℕ)) → wanted_by it ≡ some (name, with_body) → is_file_name name ≡ true
+    asked none = λ never. absurd (cc only never)
+    asked (some (method, target, size)) =
+        by_method (ltb limit size || same (path_in target) (text "/health")) (same method (text "GET")) (same method (text "HEAD")) (path_in target)
+    ended : (it : Bool) → cond it (wanted_by (parse input)) none ≡ some (name, with_body) → is_file_name name ≡ true
+    ended false = λ never. absurd (cc only never)
+    ended true = asked (parse input)

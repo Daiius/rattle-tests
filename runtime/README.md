@@ -225,7 +225,7 @@ file の配信でも、同じことがあった。証明が全部通り、返す
 `python3 runtime/try_timeout.py bazel-bin/runtime/servers/echo/echo`（timeout。約 20〜30 秒）。port が同じなので、この 2 つは順に動かす。
 `web` は `python3 runtime/try_web.py bazel-bin/runtime/servers/web/web`（約 40 秒）。
 1 時間の上限だけは、仕様とコードの両方を 3 秒にした版を一時的に作って確かめた（証明は、秒数を変えてもそのまま通った）。
-壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 24 件、`server` 12 件、`echo` 6 件、`web` 28 件。すべて拒否される）。
+壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 24 件、`server` 12 件、`echo` 6 件、`web` 29 件。すべて拒否される）。
 
 ### 速さ（2026-12-20、loopback、32 bytes の往復、1 本）
 

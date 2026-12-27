@@ -20,7 +20,7 @@ method_bytes (_ ∷ _) is = is
 
 target_bytes : (target : List ℕ) → is_target target ≡ true → every is_visible target ≡ true
 target_bytes [] is = absurd (false≢true is)
-target_bytes (x ∷ rest) is = (both (eqb x 47) _ is).1
+target_bytes (x ∷ rest) is = (both _ _ is).1
 
 not_empty : (l : List ℕ) → is_target (before 32 l) ≡ true → 0 < length l
 not_empty [] is = absurd (false≢true is)

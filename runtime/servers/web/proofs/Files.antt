@@ -9,7 +9,7 @@ from Rattle.driver.specs use
     outcome_of, reading, shelved, waits, writing
 from Rattle.files.specs use is_file_name, path_of
 from Rattle.std.specs.System.Io use Exchange, bytes_read
-from Rattle.web.crate.proofs.Naming use is_allowed
+from Rattle.answers.specs.Lemmas.Names use is_allowed
 from Rattle.web.specs.Talking use WebEnds, WebRule
 from RattleGuarantees.Calls use is_named
 from RattleIntegers.Integer use negsuc, pos, ℤ

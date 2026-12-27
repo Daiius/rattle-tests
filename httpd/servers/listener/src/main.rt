@@ -8,7 +8,7 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
-use answers::{file_response, is_ready, pages, respond, wanted};
+use answers::{file_response, is_ready, late_answer, respond, wanted};
 use clock::{is_late, seconds};
 use files::{LARGEST, PAGE, fetch};
 use std::io;
@@ -35,10 +35,10 @@ impl Connection {
     }
 
     /// リクエストがそろうか、バッファーがいっぱいになるか、時間切れになるまで読む。
-    /// `Some(Some(読んだ長さ))` はそろったとき、`Some(None)` は時間切れ、`None` は client が切断したときなど。
-    fn receive(&self, buffer: &mut [u8]) -> Option<Option<usize>>
+    /// `Some` は、読んだ長さと、時間切れになったか。`None` は client が切断したときなど。
+    fn receive(&self, buffer: &mut [u8]) -> Option<(usize, bool)>
         requires { length buffer.old ≡ 4096 }
-        ensures fits { (count : ℕ) → result ≡ Some (Some count) → count ≤ length buffer.new }
+        ensures fits { (count : ℕ) (late : Bool) → result ≡ Some (count, late) → count ≤ length buffer.new }
         always io { specs.Own (specs.Reading self.now.descriptor io.old) io.log }
         ensures io { specs.Received result self.now.descriptor buffer.new io.old io.new }
     {
@@ -47,7 +47,7 @@ impl Connection {
         loop {
             let now = seconds();
             if is_late(started, now) {
-                return Some(None);
+                return Some((count, true));
             }
             let free = buffer.split_at_mut(count).1;
             let added = match io::read(self.descriptor, free) {
@@ -58,7 +58,7 @@ impl Connection {
             count += added;
             let input = buffer.split_at(count).0;
             if count == buffer.len() || is_ready(input) {
-                return Some(Some(count));
+                return Some((count, false));
             }
         }
     }
@@ -104,14 +104,14 @@ impl Connection {
         ensures io { specs.Talked self.now.descriptor io.old io.new }
     {
         let mut buffer = [0; 4096];
-        let Some(ready) = self.receive(&mut buffer) else {
-            return;
-        };
-        let Some(count) = ready else {
-            self.send(&pages::REQUEST_TIMEOUT);
+        let Some((count, late)) = self.receive(&mut buffer) else {
             return;
         };
         let input = buffer.split_at(count).0;
+        if late {
+            self.send(late_answer(input));
+            return;
+        }
         let mut place = [0; 101];
         let Some((name, with_body)) = wanted(input, &mut place) else {
             self.send(respond(false, input));

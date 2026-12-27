@@ -1,0 +1,648 @@
+-- chunked の計算方法（`walk`）が、文法（`Chunks`）とちょうど一致すること。
+--   framed_sound     長さが出たなら、その長さの `Chunks` がある
+--   framed_complete  文法どおりなら、必ずその長さが出る
+--   whole_stays      終わりまで届いていれば、後ろに何が続いても長さは変わらない
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.request.specs.Chunked use Chunks, Framed, chunk, chunk_size, digit, hex, is_note, last, noted_later
+from Rattle.request.specs.Fields use is_blank, largest
+from Rattle.request.specs.Headers use Header, all_good, every, header_lines, is_name, is_name_byte, is_value_byte
+from Rattle.request.specs.Lemmas.Tools use both, clash, equal, inside, picked
+from Rattle.request.specs.Text use new_line
+from Rattle.request.specs.Walk use add_to, after_byte, after_size, grown, is_over, least, least_after, spaced, step, walk
+from Rattle.request.types use
+    Closing, Finished, LastEnding, Naming, Noting, Place, ReadAll, Reading, Row, RowEnding, Sizing, Spacing, Start, Turning, Valuing
+from native.Bool use eqb, leb
+from native.List use drop_left, length, length-append
+from std.Bool use Bool, cond, false, false≢true, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- それぞれの場所から後ろに、何が続けばよいか
+
+abbrev Wire : List ℕ → Type 0
+Wire w = (content : List ℕ) × Chunks content w
+
+abbrev Trail : List ℕ → Type 0
+Trail w = (trailers : List Header) × (all_good trailers ≡ true) × (w ≡ header_lines trailers ++ new_line)
+
+abbrev Body : (left : ℕ) → List ℕ → Type 0
+Body left w = (piece rest : List ℕ) × (length piece ≡ suc left) × (w ≡ piece ++ (new_line ++ rest)) × Wire rest
+
+abbrev After : (size : ℕ) → List ℕ → Type 0
+After zero w = Trail w
+After (suc left) w = Body left w
+
+abbrev From : Place → List ℕ → Type 0
+From Start w = Wire w
+From (Sizing size) w =
+    (digits note rest : List ℕ) × (total : ℕ) × (hex size digits ≡ some total) × (is_note note ≡ true)
+    × (w ≡ digits ++ (note ++ (new_line ++ rest))) × After total rest
+From (Spacing size) w = (note rest : List ℕ) × (noted_later note ≡ true) × (w ≡ note ++ (new_line ++ rest)) × After size rest
+From (Noting size) w = (note rest : List ℕ) × (every is_value_byte note ≡ true) × (w ≡ note ++ (new_line ++ rest)) × After size rest
+From (Turning size) w = (rest : List ℕ) × (w ≡ 10 ∷ rest) × After size rest
+From (Reading left) w = Body left w
+From ReadAll w = (rest : List ℕ) × (w ≡ new_line ++ rest) × Wire rest
+From Closing w = (rest : List ℕ) × (w ≡ 10 ∷ rest) × Wire rest
+From Row w = Trail w
+From Naming w =
+    (name value : List ℕ) × (trailers : List Header) × (every is_name_byte name ≡ true) × (every is_value_byte value ≡ true)
+    × (all_good trailers ≡ true) × (w ≡ name ++ 58 ∷ (value ++ (new_line ++ (header_lines trailers ++ new_line))))
+From Valuing w =
+    (value : List ℕ) × (trailers : List Header) × (every is_value_byte value ≡ true) × (all_good trailers ≡ true)
+    × (w ≡ value ++ (new_line ++ (header_lines trailers ++ new_line)))
+From RowEnding w = (trailers : List Header) × (all_good trailers ≡ true) × (w ≡ 10 ∷ (header_lines trailers ++ new_line))
+From LastEnding w = w ≡ [ 10 ]
+From Finished w = w ≡ []
+
+-- 大きさの行と、その後ろ
+abbrev Opened : List ℕ → Type 0
+Opened w = (digits note rest : List ℕ) × (total : ℕ) × (chunk_size digits ≡ some total) × (is_note note ≡ true)
+    × (w ≡ digits ++ (note ++ (new_line ++ rest))) × After total rest
+
+opened : (content w : List ℕ) → Chunks content w → Opened w
+opened _ _ (last digits note trailers size_is noted good) =
+    (digits, note, header_lines trailers ++ new_line, 0, size_is, noted, refl, (trailers, good, refl))
+opened _ _ (chunk digits note piece content rest count size_is noted long more) =
+    (digits, note, piece ++ (new_line ++ rest), suc count, size_is, noted, refl, (piece, rest, long, refl, (content, more)))
+
+closed : (w : List ℕ) → Opened w → Wire w
+closed w (digits, note, rest, zero, size_is, noted, splits, (trailers, good, is)) =
+    subst Wire (sym (splits ∙ ap (λ it. digits ++ (note ++ (new_line ++ it))) is)) ([], last digits note trailers size_is noted good)
+closed w (digits, note, rest, suc left, size_is, noted, splits, (piece, later, long, is, (content, more))) =
+    subst Wire (sym (splits ∙ ap (λ it. digits ++ (note ++ (new_line ++ it))) is))
+      (piece ++ content, chunk digits note piece content later left size_is noted long more)
+
+-- ---- 小さな道具
+
+-- 2 段の `cond` の、どちらだったか
+either : {A : Type 0} (a b : Bool) (p q r : A) → cond a (some p) (cond b (some q) none) ≡ some r
+    → ((a ≡ true) × (p ≡ r)) ⊎ ((a ≡ false) × (b ≡ true) × (q ≡ r))
+either true _ _ _ _ is = inl (refl, inside is)
+either false true _ _ _ is = inr (refl, refl, inside is)
+either false false _ _ _ is = absurd (clash is)
+
+same_test : (x : ℕ) → eqb x x ≡ true
+same_test x = grind
+
+head_is : {x y : ℕ} {xs ys : List ℕ} → x ∷ xs ≡ y ∷ ys → x ≡ y
+head_is is = cc only is
+
+tail_is : {x y : ℕ} {xs ys : List ℕ} → x ∷ xs ≡ y ∷ ys → xs ≡ ys
+tail_is is = cc only is
+
+join : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
+join _ _ one two = ap (λ it. it && _) one ∙ two
+
+-- 16 進の 1 桁
+hex_step : (size x it : ℕ) (rest : List ℕ) → digit x ≡ some it → leb (size * 16 + it) largest ≡ true
+    → hex size (x ∷ rest) ≡ hex (size * 16 + it) rest
+hex_step size x it rest read small =
+    ap (λ (found : Option ℕ). elim found [ some it ↦ cond (leb (size * 16 + it) largest) (hex (size * 16 + it) rest) none | none ↦ none ]) read
+    ∙ ap (λ test. cond test (hex (size * 16 + it) rest) none) small
+
+hex_first : (size x total : ℕ) (rest : List ℕ) → hex size (x ∷ rest) ≡ some total
+    → (it : ℕ) × (digit x ≡ some it) × (leb (size * 16 + it) largest ≡ true) × (hex (size * 16 + it) rest ≡ some total)
+hex_first size x total rest = go (digit x) refl
+  where
+    go : (found : Option ℕ) → digit x ≡ found
+        → elim found [ some it ↦ cond (leb (size * 16 + it) largest) (hex (size * 16 + it) rest) none | none ↦ none ] ≡ some total
+        → (it : ℕ) × (digit x ≡ some it) × (leb (size * 16 + it) largest ≡ true) × (hex (size * 16 + it) rest ≡ some total)
+    go none _ is = absurd (clash is)
+    go (some it) read is = small (leb (size * 16 + it) largest) refl is
+      where
+        small : (test : Bool) → leb (size * 16 + it) largest ≡ test → cond test (hex (size * 16 + it) rest) none ≡ some total
+            → (it : ℕ) × (digit x ≡ some it) × (leb (size * 16 + it) largest ≡ true) × (hex (size * 16 + it) rest ≡ some total)
+        small true little is = (it, read, little, is)
+        small false _ is = absurd (clash is)
+
+-- 最初の桁
+hex_start : (x it : ℕ) (rest : List ℕ) → digit x ≡ some it → leb it largest ≡ true → hex 0 (x ∷ rest) ≡ hex it rest
+hex_start x it rest read small =
+    let same : 0 * 16 + it ≡ it = omega in
+    hex_step 0 x it rest read (ap (λ n. leb n largest) same ∙ small) ∙ ap (λ n. hex n rest) same
+
+is_noted : (note : List ℕ) → noted_later note ≡ true → is_note note ≡ true
+is_noted [] is = absurd (false≢true is)
+is_noted (_ ∷ _) is = is
+
+regroup : (name value more : List ℕ)
+    → name ++ 58 ∷ (value ++ (new_line ++ (more ++ new_line))) ≡ name ++ [ 58 ] ++ value ++ new_line ++ more ++ new_line
+regroup name value more = simp append_assoc
+
+-- ---- 1 byte 進んだ先が正しければ、手前も正しい
+
+spaced_back : (size x : ℕ) (q : Place) (w : List ℕ) → spaced size x ≡ some q → From q w → From (Spacing size) (x ∷ w)
+spaced_back size x q w is it = elim (either (is_blank x) (eqb x 59) (Spacing size) (Noting size) q is) [
+    | inl (blank, same) ↦
+        let (note, rest, noted, splits, more) = subst (λ q. From q w) (sym same) it in
+        (x ∷ note, rest, ap (λ test. cond test (noted_later note) (eqb x 59 && every is_value_byte note)) blank ∙ noted, ap (x ∷◌) splits, more)
+    | inr (other, sign, same) ↦
+        let (note, rest, good, splits, more) = subst (λ q. From q w) (sym same) it in
+        (x ∷ note, rest, ap (λ test. cond test (noted_later note) (eqb x 59 && every is_value_byte note)) other
+            ∙ join (eqb x 59) (every is_value_byte note) sign good, ap (x ∷◌) splits, more)
+  ]
+
+row_back : (x : ℕ) (w name value : List ℕ) (trailers : List Header) → is_name_byte x ≡ true → every is_name_byte name ≡ true
+    → every is_value_byte value ≡ true → all_good trailers ≡ true
+    → w ≡ name ++ 58 ∷ (value ++ (new_line ++ (header_lines trailers ++ new_line))) → Trail (x ∷ w)
+row_back x w name value trailers good names values goods splits =
+    ((x ∷ name, value) ∷ trailers,
+      join (is_name (x ∷ name) && every is_value_byte value) (all_good trailers)
+        (join (is_name (x ∷ name)) (every is_value_byte value) (join (is_name_byte x) (every is_name_byte name) good names) values) goods,
+      ap (x ∷◌) (splits ∙ regroup name value (header_lines trailers)))
+
+back : (p q : Place) (x : ℕ) (w : List ℕ) → step p x ≡ some q → From q w → From p (x ∷ w)
+back Start q x w is it = go (digit x) refl is
+  where
+    go : (found : Option ℕ) → digit x ≡ found → elim found [ some it ↦ grown it | none ↦ none ] ≡ some q → Wire (x ∷ w)
+    go none _ is = absurd (clash is)
+    go (some value) read is =
+        let (small, same) = picked (leb value largest) (Sizing value) q is in
+        let (digits, note, rest, total, size_is, noted, splits, more) = subst (λ q. From q w) (sym same) it in
+        closed (x ∷ w) (x ∷ digits, note, rest, total, hex_start x value digits read small ∙ size_is, noted, ap (x ∷◌) splits, more)
+back (Sizing size) q x w is it = go (digit x) refl is
+  where
+    go : (found : Option ℕ) → digit x ≡ found
+        → elim found [ some it ↦ grown (size * 16 + it) | none ↦ cond (eqb x 13) (some (Turning size)) (spaced size x) ] ≡ some q
+        → From (Sizing size) (x ∷ w)
+    go (some value) read is =
+        let (small, same) = picked (leb (size * 16 + value) largest) (Sizing (size * 16 + value)) q is in
+        let (digits, note, rest, total, size_is, noted, splits, more) = subst (λ q. From q w) (sym same) it in
+        (x ∷ digits, note, rest, total, hex_step size x value digits read small ∙ size_is, noted, ap (x ∷◌) splits, more)
+    go none _ is = turn (eqb x 13) refl is
+      where
+        turn : (test : Bool) → eqb x 13 ≡ test → cond test (some (Turning size)) (spaced size x) ≡ some q → From (Sizing size) (x ∷ w)
+        turn true here is =
+            let (rest, splits, more) = subst (λ q. From q w) (sym (inside is)) it in
+            ([], [], rest, size, refl, refl, (λ i. equal x 13 here i ∷ splits i), more)
+        turn false _ is =
+            let (note, rest, noted, splits, more) = spaced_back size x q w is it in
+            ([], note, rest, size, refl, is_noted note noted, splits, more)
+back (Spacing size) q x w is it = spaced_back size x q w is it
+back (Noting size) q x w is it = elim (either (eqb x 13) (is_value_byte x) (Turning size) (Noting size) q is) [
+    | inl (here, same) ↦
+        let (rest, splits, more) = subst (λ q. From q w) (sym same) it in
+        ([], rest, refl, (λ i. equal x 13 here i ∷ splits i), more)
+    | inr (_, good, same) ↦
+        let (note, rest, goods, splits, more) = subst (λ q. From q w) (sym same) it in
+        (x ∷ note, rest, join (is_value_byte x) (every is_value_byte note) good goods, ap (x ∷◌) splits, more)
+  ]
+back (Turning zero) q x w is it =
+    let (here, same) = picked (eqb x 10) (after_size zero) q is in
+    (w, ap (◌∷ w) (equal x 10 here), subst (λ q. From q w) (sym same) it)
+back (Turning (suc left)) q x w is it =
+    let (here, same) = picked (eqb x 10) (after_size (suc left)) q is in
+    (w, ap (◌∷ w) (equal x 10 here), subst (λ q. From q w) (sym same) it)
+back (Reading zero) q x w is it =
+    let (rest, splits, more) = subst (λ q. From q w) (sym (inside is)) it in
+    ([ x ], rest, refl, ap (x ∷◌) splits, more)
+back (Reading (suc left)) q x w is it =
+    let (piece, rest, long, splits, more) = subst (λ q. From q w) (sym (inside is)) it in
+    (x ∷ piece, rest, ap suc long, ap (x ∷◌) splits, more)
+back ReadAll q x w is it =
+    let (here, same) = picked (eqb x 13) Closing q is in
+    let (rest, splits, more) = subst (λ q. From q w) (sym same) it in
+    (rest, (λ i. equal x 13 here i ∷ splits i), more)
+back Closing q x w is it =
+    let (here, same) = picked (eqb x 10) Start q is in
+    (w, ap (◌∷ w) (equal x 10 here), subst (λ q. From q w) (sym same) it)
+back Row q x w is it = elim (either (eqb x 13) (is_name_byte x) LastEnding Naming q is) [
+    | inl (here, same) ↦ ([], refl, λ i. equal x 13 here i ∷ subst (λ q. From q w) (sym same) it i)
+    | inr (_, good, same) ↦
+        let (name, value, trailers, names, values, goods, splits) = subst (λ q. From q w) (sym same) it in
+        row_back x w name value trailers good names values goods splits
+  ]
+back Naming q x w is it = elim (either (eqb x 58) (is_name_byte x) Valuing Naming q is) [
+    | inl (here, same) ↦
+        let (value, trailers, values, goods, splits) = subst (λ q. From q w) (sym same) it in
+        ([], value, trailers, refl, values, goods, λ i. equal x 58 here i ∷ splits i)
+    | inr (_, good, same) ↦
+        let (name, value, trailers, names, values, goods, splits) = subst (λ q. From q w) (sym same) it in
+        (x ∷ name, value, trailers, join (is_name_byte x) (every is_name_byte name) good names, values, goods, ap (x ∷◌) splits)
+  ]
+back Valuing q x w is it = elim (either (eqb x 13) (is_value_byte x) RowEnding Valuing q is) [
+    | inl (here, same) ↦
+        let (trailers, goods, splits) = subst (λ q. From q w) (sym same) it in
+        ([], trailers, refl, goods, λ i. equal x 13 here i ∷ splits i)
+    | inr (_, good, same) ↦
+        let (value, trailers, values, goods, splits) = subst (λ q. From q w) (sym same) it in
+        (x ∷ value, trailers, join (is_value_byte x) (every is_value_byte value) good values, goods, ap (x ∷◌) splits)
+  ]
+back RowEnding q x w is it =
+    let (here, same) = picked (eqb x 10) Row q is in
+    let (trailers, goods, splits) = subst (λ q. From q w) (sym same) it in
+    (trailers, goods, λ i. equal x 10 here i ∷ splits i)
+back LastEnding q x w is it =
+    let (here, same) = picked (eqb x 10) Finished q is in
+    λ i. equal x 10 here i ∷ subst (λ q. From q w) (sym same) it i
+back Finished q x w is it = absurd (clash is)
+
+-- ---- 終わっていないなら、次の 1 byte で必ず進める
+
+abbrev Next : Place → List ℕ → Type 0
+Next p w = (x : ℕ) × (rest : List ℕ) × (q : Place) × (w ≡ x ∷ rest) × (step p x ≡ some q) × From q rest
+
+blank_is : (x : ℕ) → is_blank x ≡ true → (x ≡ 32) ⊎ (x ≡ 9)
+blank_is x is = grind
+
+differs : (x y : ℕ) → (x ≡ y → ⊥) → eqb x y ≡ false
+differs x y other = grind
+
+-- `test` に合う文字は、`test` に合わない文字ではない
+apart : (test : ℕ → Bool) (x y : ℕ) → test x ≡ true → test y ≡ false → eqb x y ≡ false
+apart test x y good bad = differs x y λ same. false≢true (sym bad ∙ ap test (sym same) ∙ good)
+
+after_from : (size : ℕ) (w : List ℕ) → After size w → From (after_size size) w
+after_from zero _ it = it
+after_from (suc _) _ it = it
+
+spaced_on : (size : ℕ) (w note rest : List ℕ) → noted_later note ≡ true → w ≡ note ++ (new_line ++ rest) → After size rest
+    → (x : ℕ) × (later : List ℕ) × (q : Place) × (w ≡ x ∷ later) × (spaced size x ≡ some q) × From q later
+      × (digit x ≡ none) × (eqb x 13 ≡ false)
+spaced_on _ _ [] _ is _ _ = absurd (false≢true is)
+spaced_on size w (x ∷ note) rest is splits more = go (is_blank x) refl is
+  where
+    go : (test : Bool) → is_blank x ≡ test → cond test (noted_later note) (eqb x 59 && every is_value_byte note) ≡ true
+        → (x : ℕ) × (later : List ℕ) × (q : Place) × (w ≡ x ∷ later) × (spaced size x ≡ some q) × From q later
+          × (digit x ≡ none) × (eqb x 13 ≡ false)
+    go true blank noted =
+        (x, note ++ (new_line ++ rest), Spacing size, splits,
+          ap (λ test. cond test (some (Spacing size)) (cond (eqb x 59) (some (Noting size)) none)) blank,
+          (note, rest, noted, refl, more),
+          elim (blank_is x blank) [ inl at ↦ ap digit at | inr at ↦ ap digit at ],
+          apart is_blank x 13 blank refl)
+    go false other sign =
+        let (semicolon, good) = both (eqb x 59) (every is_value_byte note) sign in
+        let at = equal x 59 semicolon in
+        (x, note ++ (new_line ++ rest), Noting size, splits, ap (spaced size) at, (note, rest, good, refl, more), ap digit at, ap (λ x. eqb x 13) at)
+
+forth : (p : Place) (w : List ℕ) → From p w → is_over p ≡ false → Next p w
+forth Start w (content, it) _ = go (opened content w it)
+  where
+    go : Opened w → Next Start w
+    go ([], _, _, _, is, _, _, _) = absurd (clash is)
+    go (x ∷ digits, note, rest, total, is, noted, splits, more) =
+        let (it, read, small, further) = hex_first 0 x total digits is in
+        let same : 0 * 16 + it ≡ it = omega in
+        (x, digits ++ (note ++ (new_line ++ rest)), Sizing it, splits,
+          ap (λ (found : Option ℕ). elim found [ some it ↦ grown it | none ↦ none ]) read
+            ∙ ap (λ test. cond test (some (Sizing it)) none) (ap (λ n. leb n largest) (sym same) ∙ small),
+          (digits, note, rest, total, ap (λ n. hex n digits) (sym same) ∙ further, noted, refl, more))
+forth (Sizing size) w (x ∷ digits, note, rest, total, is, noted, splits, more) _ =
+    let (it, read, small, further) = hex_first size x total digits is in
+    (x, digits ++ (note ++ (new_line ++ rest)), Sizing (size * 16 + it), splits,
+      ap (λ (found : Option ℕ). elim found [ some it ↦ grown (size * 16 + it) | none ↦ cond (eqb x 13) (some (Turning size)) (spaced size x) ]) read
+        ∙ ap (λ test. cond test (some (Sizing (size * 16 + it))) none) small,
+      (digits, note, rest, total, further, noted, refl, more))
+forth (Sizing size) w ([], [], rest, total, is, _, splits, more) _ =
+    (13, 10 ∷ rest, Turning size, splits, refl, (rest, refl, subst (λ n. After n rest) (sym (inside is)) more))
+forth (Sizing size) w ([], y ∷ note, rest, total, is, noted, splits, more) _ =
+    let (x, later, q, at, moves, it, no_digit, no_end) =
+            spaced_on size w (y ∷ note) rest noted splits (subst (λ n. After n rest) (sym (inside is)) more) in
+    (x, later, q, at,
+      ap (λ (found : Option ℕ). elim found [ some it ↦ grown (size * 16 + it) | none ↦ cond (eqb x 13) (some (Turning size)) (spaced size x) ]) no_digit
+        ∙ ap (λ test. cond test (some (Turning size)) (spaced size x)) no_end ∙ moves,
+      it)
+forth (Spacing size) w (note, rest, noted, splits, more) _ =
+    let (x, later, q, at, moves, it, _, _) = spaced_on size w note rest noted splits more in
+    (x, later, q, at, moves, it)
+forth (Noting size) w ([], rest, _, splits, more) _ = (13, 10 ∷ rest, Turning size, splits, refl, (rest, refl, more))
+forth (Noting size) w (x ∷ note, rest, goods, splits, more) _ =
+    let (good, further) = both (is_value_byte x) (every is_value_byte note) goods in
+    (x, note ++ (new_line ++ rest), Noting size, splits,
+      ap (λ test. cond test (some (Turning size)) (cond (is_value_byte x) (some (Noting size)) none)) (apart is_value_byte x 13 good refl)
+        ∙ ap (λ test. cond test (some (Noting size)) none) good,
+      (note, rest, further, refl, more))
+forth (Turning size) w (rest, splits, more) _ = (10, rest, after_size size, splits, refl, after_from size rest more)
+forth (Reading _) w ([], _, long, _, _) _ = absurd (omega only long)
+forth (Reading zero) w (x ∷ [], rest, _, splits, more) _ = (x, new_line ++ rest, ReadAll, splits, refl, (rest, refl, more))
+forth (Reading zero) w (x ∷ _ ∷ _, _, long, _, _) _ = absurd (omega only long)
+forth (Reading (suc left)) w (x ∷ piece, rest, long, splits, more) _ =
+    (x, piece ++ (new_line ++ rest), Reading left, splits, refl, (piece, rest, omega only long, refl, more))
+forth ReadAll w (rest, splits, more) _ = (13, 10 ∷ rest, Closing, splits, refl, (rest, refl, more))
+forth Closing w (rest, splits, more) _ = (10, rest, Start, splits, refl, more)
+forth Row w ([], _, splits) _ = (13, [ 10 ], LastEnding, splits, refl, refl)
+forth Row w (([], _) ∷ _, goods, _) _ = absurd (false≢true goods)
+forth Row w ((x ∷ name, value) ∷ trailers, goods, splits) _ =
+    let (one, more) = both (is_name (x ∷ name) && every is_value_byte value) (all_good trailers) goods in
+    let (names, values) = both (is_name (x ∷ name)) (every is_value_byte value) one in
+    let (good, further) = both (is_name_byte x) (every is_name_byte name) names in
+    (x, name ++ 58 ∷ (value ++ (new_line ++ (header_lines trailers ++ new_line))), Naming,
+      splits ∙ ap (x ∷◌) (sym (regroup name value (header_lines trailers))),
+      ap (λ test. cond test (some LastEnding) (cond (is_name_byte x) (some Naming) none)) (apart is_name_byte x 13 good refl)
+        ∙ ap (λ test. cond test (some Naming) none) good,
+      (name, value, trailers, further, values, more, refl))
+forth Naming w ([], value, trailers, _, values, goods, splits) _ =
+    (58, value ++ (new_line ++ (header_lines trailers ++ new_line)), Valuing, splits, refl, (value, trailers, values, goods, refl))
+forth Naming w (x ∷ name, value, trailers, names, values, goods, splits) _ =
+    let (good, further) = both (is_name_byte x) (every is_name_byte name) names in
+    (x, name ++ 58 ∷ (value ++ (new_line ++ (header_lines trailers ++ new_line))), Naming, splits,
+      ap (λ test. cond test (some Valuing) (cond (is_name_byte x) (some Naming) none)) (apart is_name_byte x 58 good refl)
+        ∙ ap (λ test. cond test (some Naming) none) good,
+      (name, value, trailers, further, values, goods, refl))
+forth Valuing w ([], trailers, _, goods, splits) _ =
+    (13, 10 ∷ (header_lines trailers ++ new_line), RowEnding, splits, refl, (trailers, goods, refl))
+forth Valuing w (x ∷ value, trailers, values, goods, splits) _ =
+    let (good, further) = both (is_value_byte x) (every is_value_byte value) values in
+    (x, value ++ (new_line ++ (header_lines trailers ++ new_line)), Valuing, splits,
+      ap (λ test. cond test (some RowEnding) (cond (is_value_byte x) (some Valuing) none)) (apart is_value_byte x 13 good refl)
+        ∙ ap (λ test. cond test (some Valuing) none) good,
+      (value, trailers, further, goods, refl))
+forth RowEnding w (trailers, goods, splits) _ = (10, header_lines trailers ++ new_line, Row, splits, refl, (trailers, goods, refl))
+forth LastEnding w splits _ = (10, [], Finished, splits, refl, refl)
+forth Finished _ _ is = absurd (false≢true (sym is))
+
+-- ---- 計算の結果
+
+add_some : (n k : ℕ) (it : Option ℕ) → add_to n it ≡ some k → (m : ℕ) × (it ≡ some m) × (k ≡ n + m)
+add_some n k none is = absurd (clash is)
+add_some n k (some m) is = (m, refl, sym (inside is))
+
+one_more : (n : ℕ) → 1 + n ≡ suc n
+one_more n = omega
+
+walk_on : (p q : Place) (x : ℕ) (rest : List ℕ) → is_over p ≡ false → step p x ≡ some q → walk p (x ∷ rest) ≡ add_to 1 (walk q rest)
+walk_on p q x rest going moves =
+    ap (λ test. cond test (some 0) (elim (step p x) [ some next ↦ add_to 1 (walk next rest) | none ↦ none ])) going
+    ∙ ap (λ (found : Option Place). elim found [ some next ↦ add_to 1 (walk next rest) | none ↦ none ]) moves
+
+-- 文法どおりなら、後ろに何が続いていても、ちょうどその長さになる
+walk_exact : (p : Place) (w rest : List ℕ) → From p w → walk p (w ++ rest) ≡ some (length w)
+walk_exact p w rest it = go p w it (is_over p) refl
+  where
+    over : (p : Place) (w : List ℕ) → From p w → is_over p ≡ true → (rest : List ℕ) → walk p (w ++ rest) ≡ some (length w)
+    over Finished w it _ [] = ap (λ w. walk Finished (w ++ [])) it ∙ ap (λ w. some (length w)) (sym it)
+    over Finished w it _ (y ∷ rest) = ap (λ w. walk Finished (w ++ y ∷ rest)) it ∙ ap (λ w. some (length w)) (sym it)
+    over Start _ _ is _ = absurd (false≢true is)
+    over (Sizing _) _ _ is _ = absurd (false≢true is)
+    over (Spacing _) _ _ is _ = absurd (false≢true is)
+    over (Noting _) _ _ is _ = absurd (false≢true is)
+    over (Turning _) _ _ is _ = absurd (false≢true is)
+    over (Reading _) _ _ is _ = absurd (false≢true is)
+    over ReadAll _ _ is _ = absurd (false≢true is)
+    over Closing _ _ is _ = absurd (false≢true is)
+    over Row _ _ is _ = absurd (false≢true is)
+    over Naming _ _ is _ = absurd (false≢true is)
+    over Valuing _ _ is _ = absurd (false≢true is)
+    over RowEnding _ _ is _ = absurd (false≢true is)
+    over LastEnding _ _ is _ = absurd (false≢true is)
+    go : (p : Place) (w : List ℕ) → From p w → (test : Bool) → is_over p ≡ test → walk p (w ++ rest) ≡ some (length w)
+    go p w it true is = over p w it is rest
+    go p [] it false is = let (_, _, _, at, _, _) = forth p [] it is in absurd (cc only at)
+    go p (x ∷ w) it false is =
+        let (y, later, q, at, moves, more) = forth p (x ∷ w) it is in
+        walk_on p q x (w ++ rest) is (ap (step p) (head_is at) ∙ moves)
+        ∙ ap (add_to 1) (go q w (subst (From q) (sym (tail_is at)) more) (is_over q) refl)
+        ∙ ap some (one_more (length w))
+
+-- いちばん短い終わり方
+abbrev zeros : ℕ → List ℕ
+zeros zero = []
+zeros (suc n) = 48 ∷ zeros n
+
+zeros_size : (n : ℕ) → length (zeros n) ≡ n
+zeros_size zero = refl
+zeros_size (suc n) = ap suc (zeros_size n)
+
+abbrev ending : List ℕ
+ending = 48 ∷ (new_line ++ new_line)
+
+is_ending : Wire ending
+is_ending = ([], last [ 48 ] [] [] refl refl refl)
+
+abbrev Shortest : Place → Type 0
+Shortest p = (w : List ℕ) × From p w × (length w ≡ least p)
+
+short_after : (size : ℕ) → (w : List ℕ) × After size w × (length w ≡ least_after size)
+short_after zero = (new_line, ([], refl, refl), refl)
+short_after (suc left) =
+    (zeros (suc left) ++ (new_line ++ ending), (zeros (suc left), ending, zeros_size (suc left), refl, is_ending),
+      length-append (zeros (suc left)) (new_line ++ ending) ∙ ap (λ n. n + 7) (zeros_size (suc left)) ∙ omega)
+
+shortest : (p : Place) → Shortest p
+shortest Start = (ending, is_ending, refl)
+shortest (Sizing size) = let (w, it, long) = short_after size in (new_line ++ w, ([], [], w, size, refl, refl, refl, it), omega only long)
+shortest (Spacing size) = let (w, it, long) = short_after size in (59 ∷ (new_line ++ w), ([ 59 ], w, refl, refl, it), omega only long)
+shortest (Noting size) = let (w, it, long) = short_after size in (new_line ++ w, ([], w, refl, refl, it), omega only long)
+shortest (Turning size) = let (w, it, long) = short_after size in (10 ∷ w, (w, refl, it), omega only long)
+shortest (Reading left) = short_after (suc left)
+shortest ReadAll = (new_line ++ ending, (ending, refl, is_ending), refl)
+shortest Closing = (10 ∷ ending, (ending, refl, is_ending), refl)
+shortest Row = (new_line, ([], refl, refl), refl)
+shortest Naming = (58 ∷ (new_line ++ new_line), ([], [], [], refl, refl, refl, refl), refl)
+shortest Valuing = (new_line ++ new_line, ([], [], refl, refl, refl), refl)
+shortest RowEnding = (10 ∷ new_line, ([], refl, refl), refl)
+shortest LastEnding = ([ 10 ], refl, refl)
+shortest Finished = ([], refl, refl)
+
+-- 1 byte で縮むのは、多くても 1
+least_grows : (size more : ℕ) → least_after size ≤ suc (least_after (size * 16 + more))
+least_grows zero zero = omega
+least_grows zero (suc more) = go (0 * 16 + suc more)
+  where
+    go : (n : ℕ) → 2 ≤ suc (least_after n)
+    go zero = omega
+    go (suc n) = omega
+least_grows (suc size) more = go (suc size * 16 + more) (omega)
+  where
+    go : (n : ℕ) → suc size ≤ n → least_after (suc size) ≤ suc (least_after n)
+    go zero big = absurd omega
+    go (suc n) big = omega
+
+spaced_least : (size x : ℕ) (q : Place) → spaced size x ≡ some q → 2 + least_after size ≤ least q
+spaced_least size x q is = elim (either (is_blank x) (eqb x 59) (Spacing size) (Noting size) q is) [
+    | inl (_, same) ↦ subst (λ q. 2 + least_after size ≤ least q) same omega
+    | inr (_, _, same) ↦ subst (λ q. 2 + least_after size ≤ least q) same omega
+  ]
+
+one_of : (a b : Bool) (p q r : Place) (n : ℕ) → cond a (some p) (cond b (some q) none) ≡ some r
+    → n ≤ suc (least p) → n ≤ suc (least q) → n ≤ suc (least r)
+one_of a b p q r n is one two = elim (either a b p q r is) [
+    | inl (_, same) ↦ subst (λ r. n ≤ suc (least r)) same one
+    | inr (_, _, same) ↦ subst (λ r. n ≤ suc (least r)) same two
+  ]
+
+only : (test : Bool) (p r : Place) (n : ℕ) → cond test (some p) none ≡ some r → n ≤ suc (least p) → n ≤ suc (least r)
+only test p r n is one = subst (λ r. n ≤ suc (least r)) (picked test p r is).1 one
+
+least_step : (p q : Place) (x : ℕ) → step p x ≡ some q → least p ≤ suc (least q)
+least_step Start q x is = go (digit x) is
+  where
+    small : (n : ℕ) → 5 ≤ suc (least (Sizing n))
+    small zero = omega
+    small (suc n) = omega
+    go : (found : Option ℕ) → elim found [ some it ↦ grown it | none ↦ none ] ≡ some q → 5 ≤ suc (least q)
+    go none is = absurd (clash is)
+    go (some it) is = only (leb it largest) (Sizing it) q 5 is (small it)
+least_step (Sizing size) q x is = go (digit x) is
+  where
+    go : (found : Option ℕ)
+        → elim found [ some it ↦ grown (size * 16 + it) | none ↦ cond (eqb x 13) (some (Turning size)) (spaced size x) ] ≡ some q
+        → least (Sizing size) ≤ suc (least q)
+    go (some it) is = only (leb (size * 16 + it) largest) (Sizing (size * 16 + it)) q (least (Sizing size)) is (omega (least_grows size it))
+    go none is = turn (eqb x 13) is
+      where
+        turn : (test : Bool) → cond test (some (Turning size)) (spaced size x) ≡ some q → least (Sizing size) ≤ suc (least q)
+        turn true is = subst (λ q. least (Sizing size) ≤ suc (least q)) (inside is) omega
+        turn false is = omega (spaced_least size x q is)
+least_step (Spacing size) q x is = omega (spaced_least size x q is)
+least_step (Noting size) q x is = one_of (eqb x 13) (is_value_byte x) (Turning size) (Noting size) q (least (Noting size)) is omega omega
+least_step (Turning zero) q x is = only (eqb x 10) Row q 3 is omega
+least_step (Turning (suc left)) q x is = only (eqb x 10) (Reading left) q (least (Turning (suc left))) is omega
+least_step (Reading zero) q x is = subst (λ q. 8 ≤ suc (least q)) (inside is) omega
+least_step (Reading (suc left)) q x is = subst (λ q. least (Reading (suc left)) ≤ suc (least q)) (inside is) omega
+least_step ReadAll q x is = only (eqb x 13) Closing q 7 is omega
+least_step Closing q x is = only (eqb x 10) Start q 6 is omega
+least_step Row q x is = one_of (eqb x 13) (is_name_byte x) LastEnding Naming q 2 is omega omega
+least_step Naming q x is = one_of (eqb x 58) (is_name_byte x) Valuing Naming q 5 is omega omega
+least_step Valuing q x is = one_of (eqb x 13) (is_value_byte x) RowEnding Valuing q 4 is omega omega
+least_step RowEnding q x is = only (eqb x 10) Row q 3 is omega
+least_step LastEnding q x is = only (eqb x 10) Finished q 1 is omega
+least_step Finished q x is = absurd (clash is)
+
+at_least : (p : Place) (w : List ℕ) → From p w → least p ≤ length w
+at_least p w it = go p w it (is_over p) refl
+  where
+    over : (p : Place) → is_over p ≡ true → least p ≡ 0
+    over Finished _ = refl
+    over Start is = absurd (false≢true is)
+    over (Sizing _) is = absurd (false≢true is)
+    over (Spacing _) is = absurd (false≢true is)
+    over (Noting _) is = absurd (false≢true is)
+    over (Turning _) is = absurd (false≢true is)
+    over (Reading _) is = absurd (false≢true is)
+    over ReadAll is = absurd (false≢true is)
+    over Closing is = absurd (false≢true is)
+    over Row is = absurd (false≢true is)
+    over Naming is = absurd (false≢true is)
+    over Valuing is = absurd (false≢true is)
+    over RowEnding is = absurd (false≢true is)
+    over LastEnding is = absurd (false≢true is)
+    go : (p : Place) (w : List ℕ) → From p w → (test : Bool) → is_over p ≡ test → least p ≤ length w
+    go p w _ true is = omega (over p is)
+    go p [] it false is = let (_, _, _, at, _, _) = forth p [] it is in absurd (cc only at)
+    go p (x ∷ w) it false is =
+        let (y, later, q, at, moves, more) = forth p (x ∷ w) it is in
+        omega (least_step p q y moves, go q w (subst (From q) (sym (tail_is at)) more) (is_over q) refl)
+
+-- 長さが出たときに分かること。終わりまで届いているか、まだ途中か
+abbrev Whole : Place → List ℕ → ℕ → Type 0
+Whole p body n = (w rest : List ℕ) × (body ≡ w ++ rest) × (n ≡ length w) × From p w
+
+abbrev Partly : Place → List ℕ → ℕ → Type 0
+Partly p body n =
+    (more : List ℕ) × (0 < length more) × (n ≡ length (body ++ more)) × From p (body ++ more)
+    × ((more : List ℕ) → From p (body ++ more) → n ≤ length (body ++ more))
+
+walk_sound : (p : Place) (body : List ℕ) (n : ℕ) → walk p body ≡ some n → Whole p body n ⊎ Partly p body n
+walk_sound Finished [] n is = inl ([], [], refl, sym (inside is), refl)
+walk_sound Finished (x ∷ body) n is = inl ([], x ∷ body, refl, sym (inside is), refl)
+walk_sound p body n is = go p body n is (is_over p) refl
+  where
+    over : (p : Place) → is_over p ≡ true → From p []
+    over Finished _ = refl
+    over Start is = absurd (false≢true is)
+    over (Sizing _) is = absurd (false≢true is)
+    over (Spacing _) is = absurd (false≢true is)
+    over (Noting _) is = absurd (false≢true is)
+    over (Turning _) is = absurd (false≢true is)
+    over (Reading _) is = absurd (false≢true is)
+    over ReadAll is = absurd (false≢true is)
+    over Closing is = absurd (false≢true is)
+    over Row is = absurd (false≢true is)
+    over Naming is = absurd (false≢true is)
+    over Valuing is = absurd (false≢true is)
+    over RowEnding is = absurd (false≢true is)
+    over LastEnding is = absurd (false≢true is)
+    go : (p : Place) (body : List ℕ) (n : ℕ) → walk p body ≡ some n → (test : Bool) → is_over p ≡ test → Whole p body n ⊎ Partly p body n
+    go p [] n is true ended = inl ([], [], refl, sym (inside is) ∙ sized p ended, over p ended)
+      where
+        sized : (p : Place) → is_over p ≡ true → least p ≡ 0
+        sized p is = omega (at_least p [] (over p is))
+    go p (x ∷ body) n is true ended =
+        inl ([], x ∷ body, refl,
+          sym (inside (ap (λ test. cond test (some 0) (elim (step p x) [ some next ↦ add_to 1 (walk next body) | none ↦ none ])) (sym ended) ∙ is)), over p ended)
+    go p [] n is false going =
+        let (w, it, long) = shortest p in
+        inr (w, some_left p w it going, sym (inside is) ∙ sym long, it, λ more it. omega (inside is, at_least p more it))
+      where
+        some_left : (p : Place) (w : List ℕ) → From p w → is_over p ≡ false → 0 < length w
+        some_left p w it going = let (_, _, _, at, _, _) = forth p w it going in omega (ap length at)
+    go p (x ∷ body) n is false going = stepped (step p x) refl (λ q m more_is. go q body m more_is (is_over q) refl)
+      where
+        stepped : (next : Option Place) → step p x ≡ next
+            → ((q : Place) (m : ℕ) → walk q body ≡ some m → Whole q body m ⊎ Partly q body m) → Whole p (x ∷ body) n ⊎ Partly p (x ∷ body) n
+        stepped none stops _ =
+            absurd (clash (sym (ap (λ test. cond test (some 0) (elim (step p x) [ some next ↦ add_to 1 (walk next body) | none ↦ none ])) going
+              ∙ ap (λ (found : Option Place). elim found [ some next ↦ add_to 1 (walk next body) | none ↦ none ]) stops) ∙ is))
+        stepped (some q) moves further =
+            let (m, more_is, sum) = add_some 1 n (walk q body) (sym (walk_on p q x body going moves) ∙ is) in
+            elim (further q m more_is) [
+              | inl (w, rest, splits, long, it) ↦ inl (x ∷ w, rest, ap (x ∷◌) splits, sum ∙ one_more m ∙ ap suc long, back p q x w moves it)
+              | inr (more, left, long, it, least_is) ↦
+                  inr (more, left, sum ∙ one_more m ∙ ap suc long, back p q x (body ++ more) moves it,
+                    λ more it. let (y, later, q2, at, moves2, from) = forth p (x ∷ (body ++ more)) it going in
+                      let same : q2 ≡ q = inside (sym moves2 ∙ ap (step p) (sym (head_is at)) ∙ moves) in
+                      omega (sum, least_is more (subst (λ q. From q (body ++ more)) same (subst (From q2) (sym (tail_is at)) from))))
+            ]
+
+-- 途中までが読めないなら、続きがあっても読めない
+walk_part : (p : Place) (body more : List ℕ) (n : ℕ) → walk p (body ++ more) ≡ some n → (m : ℕ) × (walk p body ≡ some m)
+walk_part p [] _ _ _ = (least p, refl)
+walk_part p (x ∷ body) more n is = go (is_over p) refl λ q k more_is. walk_part q body more k more_is
+  where
+    go : (test : Bool) → is_over p ≡ test
+        → ((q : Place) (k : ℕ) → walk q (body ++ more) ≡ some k → (m : ℕ) × (walk q body ≡ some m)) → (m : ℕ) × (walk p (x ∷ body) ≡ some m)
+    go true ended _ = (0, ap (λ test. cond test (some 0) (elim (step p x) [ some next ↦ add_to 1 (walk next body) | none ↦ none ])) ended)
+    go false going further = stepped (step p x) refl
+      where
+        stepped : (next : Option Place) → step p x ≡ next → (m : ℕ) × (walk p (x ∷ body) ≡ some m)
+        stepped none stops =
+            absurd (clash (sym (ap (λ test. cond test (some 0) (elim (step p x) [ some next ↦ add_to 1 (walk next (body ++ more)) | none ↦ none ])) going
+              ∙ ap (λ (found : Option Place). elim found [ some next ↦ add_to 1 (walk next (body ++ more)) | none ↦ none ]) stops) ∙ is))
+        stepped (some q) moves =
+            let (k, more_is, _) = add_some 1 n (walk q (body ++ more)) (sym (walk_on p q x (body ++ more) going moves) ∙ is) in
+            let (m, found) = further q k more_is in
+            (1 + m, walk_on p q x body going moves ∙ ap (add_to 1) found)
+
+-- ---- 結論
+
+pub framed_sound : (body : List ℕ) (size : ℕ) → walk Start body ≡ some size → Framed body size
+framed_sound body size is = elim (walk_sound Start body size is) [
+    | inl (wire, rest, splits, long, (content, it)) ↦
+        record { content = content; wire = wire; is_chunked = it; size_is = long; reaches = inl (rest, splits) }
+    | inr (more, left, long, (content, it), least_is) ↦
+        record { content = content; wire = body ++ more; is_chunked = it; size_is = long;
+          reaches = inr (more, left, refl, λ content more it. least_is more (content, it)) }
+  ]
+
+pub framed_complete : (body : List ℕ) (size : ℕ) → Framed body size → walk Start body ≡ some size
+framed_complete body size it = elim it.reaches [
+    | inl (rest, splits) ↦
+        ap (walk Start) splits ∙ walk_exact Start it.wire rest (it.content, it.is_chunked) ∙ ap some (sym it.size_is)
+    | inr (more, left, splits, least_is) ↦
+        let whole : From Start (body ++ more) = subst Wire (sym splits) (it.content, it.is_chunked) in
+        let all : walk Start (body ++ more) ≡ some (length (body ++ more)) =
+                ap (walk Start) (sym (append-nil (body ++ more))) ∙ walk_exact Start (body ++ more) [] whole in
+        let (m, found) = walk_part Start body more (length (body ++ more)) all in
+        found ∙ ap some (elim (walk_sound Start body m found) [
+          | inl (w, rest, at, long, from) ↦
+              let again = walk_exact Start w (rest ++ more) from in
+              let sizes = inside (sym all ∙ ap (λ b. walk Start (b ++ more)) at ∙ ap (walk Start) (append_assoc w rest more) ∙ again) in
+              absurd (omega (sizes, left, length-append body more, ap length at, length-append w rest))
+          | inr (more2, _, long, (content2, it2), least2) ↦
+              omega (long, least_is content2 more2 it2, least2 more whole, it.size_is, ap length splits)
+        ])
+  ]
+
+-- **終わりまで届いていれば、後ろに何が続いても長さは変わらない**
+pub whole_stays : (body more : List ℕ) (size : ℕ) → walk Start body ≡ some size → size ≤ length body → walk Start (body ++ more) ≡ some size
+whole_stays body more size is fits = elim (walk_sound Start body size is) [
+    | inl (w, rest, splits, long, from) ↦
+        ap (λ b. walk Start (b ++ more)) splits ∙ ap (walk Start) (append_assoc w rest more)
+        ∙ walk_exact Start w (rest ++ more) from ∙ ap some (sym long)
+    | inr (more2, left, long, _, _) ↦ absurd (omega (fits, left, long, length-append body more2))
+  ]

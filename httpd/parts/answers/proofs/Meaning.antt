@@ -2,13 +2,15 @@
 
 use Rattle.answers.specs as specs
 from Rattle.answers.specs.Lemmas.Fixed use always_fixed, head_then_body
+from Rattle.answers.specs.Lemmas.Names use is_allowed
 from Rattle.answers.specs use
     answer, bad_request, blank_line, content_too_large, full_reply, has_end, head_of, health, home, is_enough, is_exact, persists,
     is_ready, limit, line, not_allowed, not_found, reply, request_timeout, respond, route, same, text, too_large,
+    checked, for_head, no_tag, not_modified, precondition_failed, late_answer, uri_too_long,
     Unescapes, digit, file_response, file_too_large, fitting, is_file_name, decode, escaped, named, put, path_in, wanted, wanted_by
 from Rattle.files.specs use file_page, largest
-from Rattle.request.specs use Header, Request, asks_range, before, lacks_tag, names_tag, parse, stays_open
-from Rattle.request.specs.Headers use contains
+from Rattle.request.specs use Header, Request, asks_range, expects, lacks_tag, names_tag, parse, stays_open
+from Rattle.request.specs.Headers use contains, every, is_value_byte
 from Rattle.request.specs.Lemmas.Meaning use complete, sound
 from Rattle.request.specs.Lemmas.Tools use front_is
 from Rattle.core.specs.Sequences.Search use starts_with
@@ -129,11 +131,11 @@ still_untouched :
 still_untouched = (refl, refl, refl, refl, refl, refl, refl)
 
 -- 書き方が違っても、復号して同じなら同じ path である。`/%68ealth` は file の `health` ではなく `/health`
-same_path_same_answer : (stays : Bool) (method one other : List ℕ) (size : ℕ) → path_in one ≡ path_in other
-    → (answer stays (some (method, one, size)) ≡ answer stays (some (method, other, size)))
+same_path_same_answer : (stays : Bool) (input method one other : List ℕ) (size : ℕ) → path_in one ≡ path_in other
+    → (answer stays input (some (method, one, size)) ≡ answer stays input (some (method, other, size)))
       × (wanted_by (some (method, one, size)) ≡ wanted_by (some (method, other, size)))
-same_path_same_answer stays method _ _ size agree =
-    (ap (reply stays size method) agree,
+same_path_same_answer stays input method _ _ size agree =
+    (ap (reply stays input size method) agree,
       ap (λ path. cond (ltb limit size || same path (text "/health")) none
         (cond (same method (text "GET")) (named path true) (cond (same method (text "HEAD")) (named path false) none))) agree)
 
@@ -192,65 +194,61 @@ wanted_by_is method target size name with_body is =
 -- **どんな入力でも、探す名前は必ず `is_file_name` を満たす。** `/` を含まず `.` で始まらないことは
 -- `parts/files/proofs/Meaning.antt` の `stays_inside` が示す。
 only_good_names : (input name : List ℕ) (with_body : Bool) → wanted input ≡ some (name, with_body) → is_file_name name ≡ true
-only_good_names input name with_body is = go (has_end input) (parse input) is
-  where
-    go : (ended : Bool) (read : Option (List ℕ × List ℕ × ℕ)) → cond ended (wanted_by read) none ≡ some (name, with_body)
-        → is_file_name name ≡ true
-    go true none never = absurd (cc only never)
-    go true (some (method, target, size)) is =
-        let (_, _, _, good, _) = wanted_by_is method target size name with_body is in good
-    go false _ never = absurd (cc only never)
+only_good_names = is_allowed
 
 -- ---- HEAD
 
 -- どのrequest target ・大きさでも、HEAD の応答は GET の応答から本文を除いたものと同じ。
-head_like_get : (stays : Bool) (target : List ℕ) (size : ℕ)
-    → answer stays (some (text "HEAD", target, size)) ≡ head_of (answer stays (some (text "GET", target, size)))
-head_like_get stays target size = refl
+head_like_get : (stays : Bool) (input target : List ℕ) (size : ℕ)
+    → answer stays input (some (text "HEAD", target, size)) ≡ head_of (answer stays input (some (text "GET", target, size)))
+head_like_get stays input target size = refl
 
 -- ---- 正しいリクエストと、そうでないもの
 
--- どう区切っても正しいリクエストにならないなら、必ず 400。
+-- どう区切っても正しいリクエストにならないなら、必ず 400（HEAD なら、その本文を除いたもの）。
 malformed_is_refused : (stays : Bool) (input : List ℕ) → has_end input ≡ true
     → ((method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ) → Request input method target size headers body → ⊥)
-    → respond stays input ≡ bad_request
+    → respond stays input ≡ for_head input bad_request
 malformed_is_refused stays input ended never =
-    ap (λ it. cond it (answer stays (parse input)) too_large) ended ∙ go (parse input) (sound input)
+    ap (λ it. cond it (answer stays input (parse input)) (specs.unfinished input)) ended ∙ go (parse input) (sound input)
   where
     go : (read : Option (List ℕ × List ℕ × ℕ))
         → ((method target : List ℕ) (size : ℕ) → read ≡ some (method, target, size)
           → (headers : List Header) × (body : List ℕ) × Request input method target size headers body)
-        → answer stays read ≡ bad_request
+        → answer stays input read ≡ for_head input bad_request
     go (some (method, target, size)) is =
         let (headers, body, it) = is method target size refl in absurd (never method target size headers body it)
     go none _ = refl
 
--- 正しいリクエストなら、メソッド・パス・大きさだけで決まる。ほかのヘッダーや本文の中身は影響しない。
+-- 正しいリクエストなら、メソッド・パス・大きさと、条件（`If-Match`・`If-None-Match`）だけで決まる。ほかのヘッダーや本文の中身は影響しない。
 well_formed_is_answered : (stays : Bool) (input method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ)
     → has_end input ≡ true
     → Request input method target size headers body
-    → respond stays input ≡ reply stays size method (path_in target)
+    → respond stays input ≡ reply stays input size method (path_in target)
 well_formed_is_answered stays input method target size headers body ended it =
-    ap (λ it. cond it (answer stays (parse input)) too_large) ended ∙ ap (answer stays) (complete input method target size headers body it)
+    ap (λ it. cond it (answer stays input (parse input)) (specs.unfinished input)) ended ∙ ap (answer stays input) (complete input method target size headers body it)
 
--- 応答を始めてよいなら、本文まで全部届いている。
+-- 応答を始めてよいなら、本文まで全部届いているか、client が本文を送らずに返事を待っている。
 ready_means_whole : (input method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ)
     → Request input method target size headers body → size ≤ limit
-    → is_ready input ≡ true → size ≤ length input
+    → is_ready input ≡ true → (size ≤ length input) ⊎ (expects input ≡ true)
 ready_means_whole input method target size headers body it small is =
-    go (has_end input) (ap (λ read. cond (has_end input) (is_enough (length input) read) false)
+    go (has_end input) (ap (λ read. cond (has_end input) (is_enough (length input) read || expects input) false)
         (sym (complete input method target size headers body it)) ∙ is)
   where
-    go : (ended : Bool) → cond ended (ltb limit size || leb size (length input)) false ≡ true → size ≤ length input
-    go true is = grind only (is, small)
+    pick : (enough waiting : Bool) → (enough ≡ true → size ≤ length input) → enough || waiting ≡ true → (size ≤ length input) ⊎ (waiting ≡ true)
+    pick true _ enough _ = inl (enough refl)
+    pick false _ _ is = inr is
+    go : (ended : Bool) → cond ended ((ltb limit size || leb size (length input)) || expects input) false ≡ true → (size ≤ length input) ⊎ (expects input ≡ true)
+    go true is = pick (ltb limit size || leb size (length input)) (expects input) (λ enough. grind only (enough, small)) is
     go false is = absurd (false≢true is)
 
 -- ページの中身が返るのは GET だけ（HEAD は、その本文を除いたもの）。
-only_get : (stays : Bool) (method path : List ℕ) → same method (text "GET") ≡ false
-    → (route stays method path ≡ not_allowed stays) ⊎ (route stays method path ≡ not_found stays)
-only_get stays method path other =
-    subst (λ get. let it = cond (same path (text "/")) (cond get (home stays) (not_allowed stays))
-              (cond (same path (text "/health")) (cond get (health stays) (not_allowed stays)) (not_found stays)) in
+only_get : (stays : Bool) (input method path : List ℕ) → same method (text "GET") ≡ false
+    → (route stays input method path ≡ not_allowed stays) ⊎ (route stays input method path ≡ not_found stays)
+only_get stays input method path other =
+    subst (λ get. let it = cond (same path (text "/")) (cond get (specs.unless (checked stays input true) (home stays)) (not_allowed stays))
+              (cond (same path (text "/health")) (cond get (specs.unless (checked stays input true) (health stays)) (not_allowed stays)) (not_found stays)) in
           (it ≡ (not_allowed stays)) ⊎ (it ≡ (not_found stays)))
       (sym other) (go (same path (text "/")) (same path (text "/health")))
   where
@@ -315,10 +313,10 @@ errors_close = (refl, refl, refl, refl, refl)
 refuses_at_once : (is_ready (line "GET  / HTTP/1.1" ++ host) ≡ true) × (limit ≡ 4096)
 refuses_at_once = (refl, refl)
 
--- file の応答。上限より小さければ中身を、達していれば 500 を返す。その 500 も、HEAD には本文を付けない
+-- file の応答。条件がなければ、上限より小さければ中身を、達していれば 500 を返す。その 500 も、HEAD には本文を付けない
 small_file : (stays : Bool) (input name contents : List ℕ) (with_body : Bool) → length contents < largest
-    → file_response stays input name with_body (some contents) ≡ file_page name contents with_body stays
-small_file _ _ _ contents _ small = let fits : ltb (length contents) largest ≡ true = grind only small in rw fits refl
+    → checked stays input with_body ≡ none → file_response stays input name with_body (some contents) ≡ file_page name contents with_body stays
+small_file _ _ _ contents _ small free = let fits : ltb (length contents) largest ≡ true = grind only small in rw (fits, free) refl
 
 large_file : (stays : Bool) (input name contents : List ℕ) → largest ≤ length contents
     → (file_response stays input name true (some contents) ≡ file_too_large stays)
@@ -370,7 +368,12 @@ whole_errors : (bad_request ≡ plain "HTTP/1.1 400 Bad Request" "Content-Length
     × (request_timeout ≡ plain "HTTP/1.1 408 Request Timeout" "Content-Length: 16" "request timeout")
     × (content_too_large ≡ plain "HTTP/1.1 413 Content Too Large" "Content-Length: 18" "content too large")
     × (too_large ≡ plain "HTTP/1.1 431 Request Header Fields Too Large" "Content-Length: 18" "request too large")
-whole_errors = (refl, refl, refl, refl)
+    × (uri_too_long ≡ plain "HTTP/1.1 414 URI Too Long" "Content-Length: 13" "uri too long")
+    × (precondition_failed false ≡ plain "HTTP/1.1 412 Precondition Failed" "Content-Length: 20" "precondition failed")
+    -- 304 には、本文も `Content-Length` もない（RFC 9110 15.4.5 節）
+    × (not_modified false ≡ line "HTTP/1.1 304 Not Modified" ++ line "Connection: close" ++ line "Cache-Control: no-store"
+        ++ line "X-Content-Type-Options: nosniff" ++ line "Content-Security-Policy: default-src 'none'" ++ specs.new_line)
+whole_errors = (refl, refl, refl, refl, refl, refl, refl)
 
 -- 続けるときの応答は、`Connection` を書かない
 staying_is_silent : (mentions (text "Connection") (home true) ≡ false) × (mentions (text "Connection") (not_allowed true) ≡ false)
@@ -394,3 +397,61 @@ ranges_ignored : (asks_range (asking (line "Range: lines=0-1")) one ≡ none)
     × (asks_range (asking (line "Range: bytes=0-18446744073709551617")) one ≡ none)
     × (asks_range (asking (line "Range: bytes=0-0,2-3")) one ≡ none)
 ranges_ignored = (refl, refl, refl)
+
+-- host も書いた request target には、path だけの書き方と同じ応答をする（RFC 9112 3.2.2 節）
+with_authority : (stays : Bool) → (respond stays (line "GET http://localhost/health?a HTTP/1.1" ++ host) ≡ health stays)
+    × (respond stays (line "GET http://localhost HTTP/1.1" ++ host) ≡ home stays)
+    × (wanted (line "GET http://localhost/style.css HTTP/1.1" ++ host) ≡ some (text "style.css", true))
+with_authority _ = (refl, refl, refl)
+
+-- chunked の本文は、最後の空行まで待つ。そろえば、続けてよい（RFC 9112 7.1 節）
+chunks_wait : (is_ready (post (line "Transfer-Encoding: chunked") ++ line "5" ++ line "hello") ≡ false)
+    × (is_ready (post (line "Transfer-Encoding: chunked") ++ line "5" ++ line "hello" ++ line "0" ++ specs.new_line) ≡ true)
+    × (persists (post (line "Transfer-Encoding: chunked") ++ line "5" ++ line "hello" ++ line "0" ++ specs.new_line) ≡ true)
+    × (respond true (post (line "Transfer-Encoding: chunked") ++ line "FFFF") ≡ content_too_large)
+chunks_wait = (refl, refl, refl, refl)
+
+-- 返事を待っている client には、本文を待たずに応答して、閉じる（RFC 9110 10.1.1 節）
+answers_expecting : (is_ready (post (line "Content-Length: 5" ++ line "Expect: 100-continue")) ≡ true)
+    × (persists (post (line "Content-Length: 5" ++ line "Expect: 100-continue")) ≡ false)
+answers_expecting = (refl, refl)
+
+-- HEAD だと分かっていれば、断るときも本文を付けない（RFC 9110 9.3.2 節）
+no_body_when_refusing : (stays : Bool) → (respond stays (line "HEAD  / HTTP/1.1" ++ host) ≡ head_of bad_request)
+    × (respond stays (line "HEAD / HTTP/1.1") ≡ head_of too_large) × (respond stays (text "HEAD /a") ≡ head_of uri_too_long)
+    × (late_answer (text "HEAD /") ≡ head_of request_timeout) × (late_answer (text "GET /") ≡ request_timeout)
+    × (late_answer (text "HEADS /") ≡ request_timeout)
+no_body_when_refusing _ = (refl, refl, refl, refl, refl, refl)
+
+-- 1 行目の終わりまで届いていなければ、長すぎるのは request target（RFC 9112 3 節）
+long_target : (stays : Bool) → respond stays (text "GET /aaaa") ≡ uri_too_long
+long_target _ = refl
+
+-- 印のないページへの条件（RFC 9110 13.1.1 節・13.1.2 節）。`*` は「何かあれば」なので、`If-Match` は通り、`If-None-Match` は 304 になる
+abbrev with_condition : (first condition : String) → List ℕ
+with_condition first condition = line first ++ line condition ++ host
+
+conditions_on_pages : (stays : Bool) → (respond stays (with_condition "GET / HTTP/1.1" "If-Match: \"1\"") ≡ precondition_failed stays)
+    × (respond stays (with_condition "HEAD / HTTP/1.1" "If-Match: \"1\"") ≡ head_of (precondition_failed stays))
+    × (respond stays (with_condition "GET /health HTTP/1.1" "If-Match: *") ≡ health stays)
+    × (respond stays (with_condition "GET /health HTTP/1.1" "If-None-Match: *") ≡ not_modified stays)
+    × (respond stays (with_condition "GET /health HTTP/1.1" "If-None-Match: \"1\"") ≡ health stays)
+conditions_on_pages _ = (refl, refl, refl, refl, refl)
+
+-- `no_tag` は、ヘッダーの値に書けない文字でできている。だから、client の言うどの印とも同じにならない
+no_tag_is_unsayable : every is_value_byte no_tag ≡ false
+no_tag_is_unsayable = refl
+
+-- 200 でも 2xx でもなくなるときは、条件を見ない（13.2.1 節）
+conditions_ignored : (stays : Bool) → (respond stays (with_condition "GET /nowhere HTTP/1.1" "If-Match: \"1\"") ≡ not_found stays)
+    × (respond stays (with_condition "POST / HTTP/1.1" "If-None-Match: *") ≡ not_allowed stays)
+conditions_ignored _ = (refl, refl)
+
+-- file にも、同じ条件を当てる
+conditions_on_files : (stays with_body : Bool) (input name contents : List ℕ) → length contents < largest
+    → (lacks_tag input no_tag ≡ true → file_response stays input name with_body (some contents) ≡ specs.sized with_body (precondition_failed stays))
+      × (lacks_tag input no_tag ≡ false → names_tag input no_tag ≡ true
+        → file_response stays input name with_body (some contents) ≡ specs.sized with_body (not_modified stays))
+conditions_on_files _ _ _ _ contents small =
+    let fits : ltb (length contents) largest ≡ true = grind only small in
+    (λ lacks. rw (fits, lacks) refl, λ meets names. rw (fits, meets, names) refl)

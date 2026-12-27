@@ -52,10 +52,12 @@ def values(head, name):
     return [value for key, value in zip(pairs[::2], pairs[1::2]) if key.lower() == name]
 
 
-def size_of(head):
-    """llhttp の答えから決まる、リクエスト全体の長さ。"""
+def same_size(input, size, head):
+    """リクエスト全体の長さが、llhttp の答えと合うか。chunked の途中なら、llhttp は長さを言わないので、まだ足りないことだけを確かめる。"""
+    if values(head, "transfer-encoding"):
+        return size > len(input) if head["end"] is None else size == head["end"]
     lengths = values(head, "content-length")
-    return head["head"] + (int(lengths[0]) if lengths else 0)
+    return size == head["head"] + (int(lengths[0]) if lengths else 0)
 
 
 def why_stricter(input, head):
@@ -69,16 +71,19 @@ def why_stricter(input, head):
         return "HTTP/1.1 でない"
     if not re.fullmatch(r"[A-Z-]+", head["method"]):
         return "メソッドが英大文字と `-` だけでない"
-    if not head["target"].startswith("/"):
-        return "request target が `/` で始まらない"
+    if not re.match(r"/|(?i:http)://[A-Za-z0-9\-._~!$&'()*+,;=:\[\]%]+([/?]|$)", head["target"]):
+        return "request target が `/` か `http://host` で始まらない"
     if not re.fullmatch(r"[!-~]+", head["target"]):
         return "request target に、目に見える ASCII でない文字がある"
     if len(hosts) != 1:
         return "Host が 1 つでない"
     if not re.fullmatch(r"[A-Za-z0-9\-._~!$&'()*+,;=:\[\]%]+", hosts[0]):
         return "Host の値が正しくない"
-    if values(head, "transfer-encoding"):
-        return "Transfer-Encoding がある"
+    codings = [it.strip(" \t").lower() for it in values(head, "transfer-encoding")]
+    if codings and (codings != ["chunked"] or values(head, "content-length")):
+        return "Transfer-Encoding が `chunked` だけでない"
+    if codings and head["end"] != "bad" and re.search(rb"[0-9A-Fa-f]{13}", input[head["head"]:]):
+        return "chunk の長さが大きすぎる"
     if any(int(it) > 10 ** 15 for it in values(head, "content-length")):
         return "Content-Length が 10^15 より大きい"
     return None
@@ -87,6 +92,19 @@ def why_stricter(input, head):
 def why_looser(answer, methods):
     """こちらが受け付けたのに、llhttp が断ってよいわけ。"""
     return None if answer[0] in methods else "llhttp が知らないメソッド"
+
+
+def without_notes(input):
+    """chunk の長さのあとの拡張（`;` から行の終わりまで）を除いたもの。"""
+    at = input.find(b"\r\n\r\n") + 4
+    out = input[:at]
+    while it := re.match(rb"([0-9A-Fa-f]+)[ \t]*(;[^\r\n]*)?(\r\n|\r?$)", input[at:]):
+        size = int(it[1], 16)
+        out, at = out + it[1] + it[3], at + it.end()
+        if size == 0:
+            break
+        out, at = out + input[at:at + size + 2], at + size + 2
+    return out + input[at:]
 
 
 def changed(input):
@@ -111,10 +129,24 @@ def generated(random):
             "Transfer-Encoding: x, chunked", "Connection: close", "Connection: keep-alive", "Connection: Transfer-Encoding", "X: y", "X:", "X",
             "X y: z", ": z", " X: y", "X: \x00", "X: \xff", "Expect: 100-continue", "Upgrade: h2c"]
     line = pick(["GET", "POST", "HEAD", "PUT", "get", "M-SEARCH", "PATCH"]) + pick([" "] * 9 + ["  "]) + \
-        pick(["/", "/a?b", "/%00", "//a", "*", "http://a/", "/a#b", "/\xe9"]) + pick([" "] * 9 + ["\t"]) + \
+        pick(["/", "/a?b", "/%00", "//a", "*", "http://a/", "http://a?b", "http://", "/a#b", "/\xe9"]) + pick([" "] * 9 + ["\t"]) + \
         pick(["HTTP/1.1"] * 9 + ["HTTP/1.0", "HTTP/1.1 ", "HTTP/01.1"])
     text = line + end() + "".join(pick(rows) + end() for _ in range(random.randrange(1, 6))) + end()
     return (text + pick(["", "hello", "0\r\n\r\n", "hello!GET /b HTTP/1.1\r\n"])).encode("latin-1")
+
+
+def chunked(random):
+    """chunked の本文を、正しい形にも崩れた形にも組み立てる。"""
+    pick = random.choice
+    end = lambda: "\r\n" if random.random() < 0.95 else pick(["\n", "\r", "\r\r\n", ""])
+    text = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+    for _ in range(random.randrange(4)):
+        size = random.randrange(1, 20)
+        data = "".join(pick("a0\r\n;:\xff") for _ in range(size + (random.random() < 0.03)))
+        text += pick(["", "", "", "0", "00"]) + pick([f"{size:x}", f"{size:X}"]) + pick(["", "", "", "", ";a", ";a=b", ' ;a="b"', " ", "x"]) + end() + data + end()
+    text += pick(["0", "0", "0", "00", "0;a", ""]) + end() + pick(["", "", "", "X: y\r\n", "X:\r\nY: \xff\r\n", "X y\r\n", " X: y\r\n"]) + end()
+    text += pick(["", "", "GET / HTTP/1.1\r\n"])
+    return text[:random.randrange(len(text))].encode("latin-1") if random.random() < 0.2 else text.encode("latin-1")
 
 
 def main():
@@ -126,11 +158,13 @@ def main():
 
     source = random.Random(SEED)
     inputs = [it.input for it in examples] + [it for one in examples for it in changed(one.input)]
-    inputs = list(dict.fromkeys(inputs + [generated(source) for _ in range(GENERATED)]))
+    inputs = list(dict.fromkeys(inputs + [generated(source) for _ in range(GENERATED)] + [chunked(source) for _ in range(GENERATED)]))
     mine, (methods, other) = ours(inputs), theirs(inputs)
 
     counts, reasons, bad = collections.Counter(), collections.Counter(), []
     for input, answer, head in zip(inputs, mine, other):
+        if head and head["end"] == "bad":
+            head = None
         if answer is None and head is None:
             counts["どちらも断った"] += 1
         elif answer is None:
@@ -145,10 +179,19 @@ def main():
                 reasons["こちらだけ受け付けた: " + why] += 1
             else:
                 bad.append(("こちらだけ受け付けた", input, answer))
-        elif answer == (head["method"].encode(), head["target"].encode("latin-1"), size_of(head)):
+        elif answer[:2] == (head["method"].encode(), head["target"].encode("latin-1")) and same_size(input, answer[2], head):
             counts["どちらも、同じ読み方で受け付けた"] += 1
         else:
             bad.append(("読み方が違う", input, (answer, head)))
+
+    # 拡張の中身は確かめずに読み飛ばすので、崩れた拡張も受け付ける。拡張を除けば llhttp と同じ読み方になることを確かめる
+    loose = [(input, without_notes(input)) for kind, input, _ in bad if kind == "こちらだけ受け付けた"]
+    if loose:
+        fixed = [it for _, it in loose]
+        for (input, it), answer, head in zip(loose, ours(fixed), theirs(fixed)[1]):
+            if it != input and answer and head and head["end"] != "bad" and same_size(it, answer[2], head):
+                reasons["こちらだけ受け付けた: chunk の拡張の形を確かめない"] += 1
+                bad = [one for one in bad if one[1] != input]
 
     print(f"llhttp との比較: {len(inputs)} 件（seed {SEED}）")
     for name, count in counts.most_common() + reasons.most_common():

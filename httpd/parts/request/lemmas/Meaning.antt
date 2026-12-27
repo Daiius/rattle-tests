@@ -2,20 +2,24 @@
 --   sound     読み取れたなら、入力は正しいリクエストである
 --   complete  入力が正しいリクエストなら、必ず読み取れて、答えも同じ
 --   only_one  区切り方は、ヘッダーと本文の位置、全体の長さも含めて 1 通りしかない
---   longer    後ろに何が続いても、読み方は変わらない
+--   longer    本文まで全部届いていれば、後ろに何が続いても、読み方は変わらない
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.request.specs.Fields use declared, one_host, values
-from Rattle.request.specs.Grammar use Request, RequestLine
+from Rattle.request.specs.Fields use framed, one_host, values
+from Rattle.request.specs.Grammar use Ends, Request, RequestLine
+from Rattle.request.specs.Lemmas.Chunks use framed_complete, framed_sound, whole_stays
 from Rattle.request.specs.Headers use Header, header_lines
 from Rattle.request.specs.Lemmas.Headers use headers_complete, headers_sound
 from Rattle.request.specs.Lemmas.Line use line_complete, line_sound
 from Rattle.request.specs.Lemmas.Tools use clash, inside
-from Rattle.request.specs.Lemmas.Verdict use accepted, check, is_empty, same_verdict
-from Rattle.request.specs.Parse use add_to, body_length, finish, parse, parse_headers, parse_line, size_from, with_size
+from Rattle.request.specs.Lemmas.Verdict use accepted, check, same_verdict
+from Rattle.request.specs.Parse use body_size, finish, framing_of, parse, parse_headers, parse_line, size_with, with_size
+from Rattle.request.specs.Walk use add_to
+from Rattle.request.types use Counted, Framing, InChunks
 from Rattle.request.specs.Text use line, new_line, text
 from native.List use drop, drop_left, length, length-append
-from std.Bool use cond, false, true, ◌&&◌
+from Rattle.request.specs.Tags use tag_among, tag_in
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, append_assoc, ◌++◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -30,21 +34,39 @@ headers_fit : (headers : List Header) (body rest : List ℕ) → rest ≡ header
 headers_fit headers body rest splits =
     omega (ap length splits, length-append (header_lines headers ++ new_line) body, length-append (header_lines headers) new_line)
 
+-- 空行より後ろ
+body_is : (headers : List Header) (body rest : List ℕ) → rest ≡ header_lines headers ++ new_line ++ body
+    → drop (length (header_lines headers) + 2) rest ≡ body
+body_is headers body rest splits =
+    ap (drop (length (header_lines headers) + 2)) splits
+    ∙ ap (λ n. drop n (header_lines headers ++ new_line ++ body)) (sym (length-append (header_lines headers) new_line))
+    ∙ drop_left (header_lines headers ++ new_line) body
+
+size_sound : (framing : Framing) (body : List ℕ) (n : ℕ) → body_size (some framing) body ≡ some n → Ends framing body n
+size_sound (Counted _) _ _ is = sym (inside is)
+size_sound InChunks body n is = framed_sound body n is
+
+size_complete : (framing : Framing) (body : List ℕ) (n : ℕ) → Ends framing body n → body_size (some framing) body ≡ some n
+size_complete (Counted _) _ _ is = ap some (sym is)
+size_complete InChunks body n is = framed_complete body n is
+
 pub sound : (input method target : List ℕ) (size : ℕ) → parse input ≡ some (method, target, size)
     → (headers : List Header) × (body : List ℕ) × Request input method target size headers body
 sound input method target size is = go (parse_line input) refl is
   where
     with_length : (m t rest : List ℕ) → parse_line input ≡ some (m, t, rest)
         → (headers : List Header) → parse_headers rest ≡ some headers
-        → (found : Option ℕ) → body_length false none headers ≡ found
+        → (framing : Option Framing) → framing_of false none headers ≡ framing
+        → (found : Option ℕ) → body_size framing (drop (length (header_lines headers) + 2) rest) ≡ found
         → with_size m t (add_to (length input - length rest + length (header_lines headers) + 2) found)
           ≡ some (method, target, size)
         → (headers : List Header) × (body : List ℕ) × Request input method target size headers body
-    with_length m t rest first headers read none _ is = absurd (clash is)
-    with_length m t rest first headers read (some n) found is =
+    with_length m t rest first headers read _ _ none _ is = absurd (clash is)
+    with_length m t rest first headers read none _ (some n) found _ = absurd (clash found)
+    with_length m t rest first headers read (some framing) framing_is (some n) found is =
         let (body, splits, good) = headers_sound (length rest) rest omega headers read in
-        let (has_host, no_coding, declares) = accepted (values (text "Host") headers) (values (text "Transfer-Encoding") headers)
-                (values (text "Content-Length") headers) n (sym (same_verdict headers) ∙ found) in
+        let (has_host, declares) = accepted (values (text "Host") headers) (values (text "Transfer-Encoding") headers)
+                (values (text "Content-Length") headers) framing (sym (same_verdict headers) ∙ framing_is) in
         let first_line = line_sound input m t rest first in
         subst (λ it. (headers : List Header) × (body : List ℕ) × Request input it.0 it.1 it.2 headers body) (inside is)
           (headers, body, record {
@@ -53,18 +75,19 @@ sound input method target size is = go (parse_line input) refl is
             splits = splits;
             headers_are_good = good;
             has_host = has_host;
-            no_coding = no_coding;
-            body_length = n;
+            framing = framing;
             declares = declares;
+            body_length = n;
+            ends = size_sound framing body n (ap (body_size (some framing)) (sym (body_is headers body rest splits)) ∙ found);
             size_is = omega (rest_fits input m t rest first_line, headers_fit headers body rest splits);
           })
     with_headers : (m t rest : List ℕ) → parse_line input ≡ some (m, t, rest)
         → (read : Option (List Header)) → parse_headers rest ≡ read
-        → with_size m t (size_from false none (length input - length rest) read) ≡ some (method, target, size)
+        → with_size m t (size_with false none (length input - length rest) rest read) ≡ some (method, target, size)
         → (headers : List Header) × (body : List ℕ) × Request input method target size headers body
     with_headers m t rest first none _ is = absurd (clash is)
     with_headers m t rest first (some headers) read is =
-        with_length m t rest first headers read (body_length false none headers) refl is
+        with_length m t rest first headers read (framing_of false none headers) refl _ refl is
     go : (first : Option (List ℕ × List ℕ × List ℕ)) → parse_line input ≡ first
         → finish (length input) first ≡ some (method, target, size)
         → (headers : List Header) × (body : List ℕ) × Request input method target size headers body
@@ -79,16 +102,17 @@ pub complete : (input method target : List ℕ) (size : ℕ) (headers : List Hea
     → Request input method target size headers body → parse input ≡ some (method, target, size)
 complete input method target size headers body it =
     let start = length input - length it.rest in
-    let found : body_length false none headers ≡ some it.body_length =
+    let framing_is : framing_of false none headers ≡ some it.framing =
             same_verdict headers
-            ∙ ap (λ a. cond (a && is_empty (values (text "Transfer-Encoding") headers))
-                (declared (values (text "Content-Length") headers)) none) it.has_host
-            ∙ ap (λ b. cond (is_empty b) (declared (values (text "Content-Length") headers)) none) it.no_coding
+            ∙ ap (λ a. cond a (framed (values (text "Transfer-Encoding") headers) (values (text "Content-Length") headers)) none) it.has_host
             ∙ it.declares in
+    let found : body_size (framing_of false none headers) (drop (length (header_lines headers) + 2) it.rest) ≡ some it.body_length =
+            (λ i. body_size (framing_is i) (body_is headers body it.rest it.splits i))
+            ∙ size_complete it.framing body it.body_length it.ends in
     let total : start + length (header_lines headers) + 2 + it.body_length ≡ size =
             omega (it.size_is, rest_fits input method target it.rest it.first_line, headers_fit headers body it.rest it.splits) in
     ap (finish (length input)) (line_complete input method target it.rest it.first_line)
-    ∙ ap (λ read. with_size method target (size_from false none start read)) (headers_are it)
+    ∙ ap (λ read. with_size method target (size_with false none start it.rest read)) (headers_are it)
     ∙ ap (λ n. with_size method target (add_to (start + length (header_lines headers) + 2) n)) found
     ∙ ap (λ n. with_size method target (some n)) total
 
@@ -114,12 +138,14 @@ only_one input m t m2 t2 size size2 headers headers2 body body2 one other =
       ∙ ap (drop (length (front headers))) (sym one.splits ∙ rest ∙ other.splits ∙ ap (λ hs. front hs ++ body2) (sym same))
       ∙ drop_left (front headers) body2)
 
--- ヘッダーまで届いていれば、後ろに何が続いても読み方は変わらない。本文が少しずつ届いても、答えは同じである。
-pub longer : (input more method target : List ℕ) (size : ℕ) → parse input ≡ some (method, target, size)
-    → parse (input ++ more) ≡ some (method, target, size)
-longer input more method target size is =
-    let (headers, body, it) = sound input method target size is in
-    complete (input ++ more) method target size headers (body ++ more) record {
+stays : (framing : Framing) (body more : List ℕ) (n : ℕ) → Ends framing body n → n ≤ length body → Ends framing (body ++ more) n
+stays (Counted _) _ _ _ is _ = is
+stays InChunks body more n is fits = framed_sound (body ++ more) n (whole_stays body more n (framed_complete body n is) fits)
+
+-- 本文まで全部届いていれば、後ろに何が続いても読み方は変わらない。
+longer_request : (input more method target : List ℕ) (size : ℕ) (headers : List Header) (body : List ℕ)
+    → Request input method target size headers body → size ≤ length input → Request (input ++ more) method target size headers (body ++ more)
+longer_request input more method target size headers body it fits = record {
       rest = it.rest ++ more;
       first_line = record {
         splits = ap (λ all. all ++ more) it.first_line.splits
@@ -130,8 +156,29 @@ longer input more method target size is =
       splits = ap (λ all. all ++ more) it.splits ∙ append_assoc (header_lines headers ++ new_line) body more;
       headers_are_good = it.headers_are_good;
       has_host = it.has_host;
-      no_coding = it.no_coding;
-      body_length = it.body_length;
+      framing = it.framing;
       declares = it.declares;
+      body_length = it.body_length;
+      ends = stays it.framing body more it.body_length it.ends (omega (it.size_is, fits));
       size_is = omega (it.size_is, length-append body more, length-append input more);
     }
+
+pub longer : (input more method target : List ℕ) (size : ℕ) → parse input ≡ some (method, target, size) → size ≤ length input
+    → parse (input ++ more) ≡ some (method, target, size)
+longer input more method target size is fits =
+    let (headers, body, it) = sound input method target size is in
+    complete (input ++ more) method target size headers (body ++ more) (longer_request input more method target size headers body it fits)
+
+-- 印を書いたヘッダーの読み方も変わらない
+tag_is : {input method target : List ℕ} {size : ℕ} {headers : List Header} {body : List ℕ} (name : List ℕ) (weak : Bool) (tag : List ℕ)
+    → Request input method target size headers body → tag_in name weak input tag ≡ tag_among name weak tag none (some headers)
+tag_is {input} {method} {target} name weak tag it =
+    ap (λ (line : Option (List ℕ × List ℕ × List ℕ)). elim line [ some (_, _, rest) ↦ tag_among name weak tag none (parse_headers rest) | none ↦ none ])
+      (line_complete input method target it.rest it.first_line)
+    ∙ ap (tag_among name weak tag none) (headers_are it)
+
+pub same_tag : (input more method target : List ℕ) (size : ℕ) → parse input ≡ some (method, target, size) → size ≤ length input
+    → (name : List ℕ) (weak : Bool) (tag : List ℕ) → tag_in name weak (input ++ more) tag ≡ tag_in name weak input tag
+same_tag input more method target size is fits name weak tag =
+    let (headers, body, it) = sound input method target size is in
+    tag_is name weak tag (longer_request input more method target size headers body it fits) ∙ sym (tag_is name weak tag it)

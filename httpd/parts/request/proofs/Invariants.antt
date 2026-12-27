@@ -3,17 +3,21 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.request.crate.given use
-    all_blank-given, before-given, content_length-given, is_host-given, is_method-given, is_name-given, is_target-given, is_value-given, lists_tag-given, lone-given, tag_in-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
+    all_blank-given, before-given, chunked_size-given, expects-given, content_length-given, after_host-given, is_host-given, is_method-given, names_host-given, is_name-given, is_target-given, is_value-given, lists_tag-given, lone-given, tag_in-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
     word_length-given
 from Rattle.request.specs.Ranges use lone_after, lone_in
 from Rattle.request.specs.Tags use any_is, items, tag_among
 from Rattle.request.specs.Fields use is_blank, is_digit, is_host_byte, largest, number, until_blank
 from Rattle.request.specs.Fields use skip_blanks as skipped
 from Rattle.request.specs.Grammar use is_method_byte, is_visible
+from Rattle.request.specs.Grammar use names_host as names
+from Rattle.request.specs.Parse use after_host as past
 from Rattle.request.specs.Headers use every, is_name_byte, is_value_byte
 from Rattle.request.specs.Headers use same_name as same
 from Rattle.request.specs.Parse use before as front
-from Rattle.request.specs.Parse use parse_headers, size_from
+from Rattle.request.specs.Parse use any_expecting, parse_headers, size_from
+from Rattle.request.specs.Walk use Fits, add_to, walk
+from Rattle.request.types use Counted, Start
 from Rattle.request.specs.Fields use all_allow
 from native.List use drop, length, take
 from std.List use ◌++◌
@@ -38,6 +42,19 @@ is_method = record {
 abbrev pub is_target {𝓁} : is_target-given {𝓁, _}
 is_target = record {
   loop-byte = λ now. every is_visible now.bytes.now ≡ every is_visible now.byte-iterator;
+}
+
+-- 答えは、ここまでに 1 文字でも見たかと、残りだけで決まる
+abbrev pub names_host {𝓁} : names_host-given {𝓁, _}
+names_host = record {
+  loop-rest = λ now. names now.seen now.rest.now ≡ names false now.input.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub after_host {𝓁} : after_host-given {𝓁, _}
+after_host = record {
+  loop-rest = λ now. past now.rest.now ≡ past now.input.now;
+  loop-rest-measure = λ now. length now.rest;
 }
 
 abbrev pub is_name {𝓁} : is_name-given {𝓁, _}
@@ -93,12 +110,19 @@ content_length = record {
 }
 
 -- 全体の答えは、今の状態から残りを読んだ答えと同じ。
+abbrev pub chunked_size {𝓁} : chunked_size-given {𝓁, _}
+chunked_size = record {
+  loop-rest = λ now.
+      (now.used + length now.rest.now ≡ length now.body.now) × Fits now.place
+      × (walk Start now.body.now ≡ add_to now.used (walk now.place now.rest.now));
+  loop-rest-measure = λ now. length now.rest;
+}
+
 abbrev pub read_headers {𝓁} : read_headers-given {𝓁, _}
 read_headers = record {
   rows = λ now.
-      (now.used + length now.rest.now < 2 ^ 63) × ((n : ℕ) → now.length ≡ some n → n ≤ largest)
-      × (size_from false none now.start (parse_headers now.input.now)
-        ≡ size_from now.host now.length now.used (parse_headers now.rest.now));
+      (now.used + length now.rest.now < 2 ^ 63) × ((n : ℕ) → now.framing ≡ some (Counted n) → n ≤ largest)
+      × (size_from false none now.start now.input.now ≡ size_from now.host now.framing now.used now.rest.now);
   rows-measure = λ now. length now.rest;
 }
 
@@ -106,6 +130,12 @@ read_headers = record {
 abbrev pub stays_open {𝓁} : stays_open-given {𝓁, _}
 stays_open = record {
   rows = λ now. all_allow (parse_headers now.line.rest.now) ≡ all_allow (parse_headers now.rest.now);
+  rows-measure = λ now. length now.rest;
+}
+
+abbrev pub expects {𝓁} : expects-given {𝓁, _}
+expects = record {
+  rows = λ now. any_expecting false (parse_headers now.line.rest.now) ≡ any_expecting now.found (parse_headers now.rest.now);
   rows-measure = λ now. length now.rest;
 }
 

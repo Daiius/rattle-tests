@@ -30,17 +30,14 @@ pub record SoFar (client : ℕ) (before now : List Exchange) (started : Option �
   pub reading : Transfers client client reads input []
   pub short : is_ready input ≡ false
 
-abbrev pub Received : Option (Option ℕ) → (client : ℕ) (buffer : List ℕ) (before after : List Exchange) → Type 0
+abbrev pub Received : Option (ℕ × Bool) → (client : ℕ) (buffer : List ℕ) (before after : List Exchange) → Type 0
 Received none client _ before after =
     (calls : List Exchange) × (input : List ℕ) × (before ++ calls ≡ after)
     × Receiving client calls input × Stopped client calls
-Received (some none) client _ before after =
-    (calls : List Exchange) × (input : List ℕ) × (before ++ calls ≡ after)
-    × (it : Receiving client calls input) × (timed_out it ≡ true)
-Received (some (some count)) client buffer before after =
+Received (some (count, late)) client buffer before after =
     (calls : List Exchange) × (before ++ calls ≡ after)
     × (it : Receiving client calls (take count buffer))
-    × (timed_out it ≡ false) × IsReady (take count buffer)
+    × (timed_out it ≡ late) × (late ≡ false → IsReady (take count buffer))
 
 -- `response` を書いているところと、書き終えたところ
 abbrev pub Sending : (client : ℕ) (response : List ℕ) (before after : List Exchange) → Type 0

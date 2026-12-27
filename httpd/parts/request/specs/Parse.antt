@@ -3,10 +3,12 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.core.specs.Traits.Cmp use list_eq
-from Rattle.request.specs.Fields use all_allow, content_length, is_host
-from Rattle.request.specs.Grammar use is_method, is_target
+from Rattle.request.specs.Fields use all_allow, content_length, is_chunked, is_host, word
+from Rattle.request.specs.Grammar use ends_host, is_method, is_target
 from Rattle.request.specs.Headers use Header, every, header_lines, is_name, is_value_byte, same_name
 from Rattle.request.specs.Text use line, text
+from Rattle.request.specs.Walk use add_to, walk
+from Rattle.request.types use Counted, Framing, InChunks, Start
 from native.Bool use eqb
 from native.List use drop
 from native.List use length as size_of
@@ -23,6 +25,19 @@ before byte (x ∷ rest) = cond (eqb x byte) [] (x ∷ before byte rest)
 abbrev pub after : (byte : ℕ) → List ℕ → List ℕ
 after _ [] = []
 after byte (x ∷ rest) = cond (eqb x byte) rest (after byte rest)
+
+-- host より後ろ
+abbrev pub after_host : List ℕ → List ℕ
+after_host [] = []
+after_host (x ∷ rest) = cond (ends_host x) (x ∷ rest) (after_host rest)
+
+-- **request target が指す path。** `?`（63）より前で、`http://host` は除く。path が書いてなければ `/`（RFC 9110 4.2.3 節）
+abbrev pub or_root : (path : List ℕ) → List ℕ
+or_root [] = [ 47 ]
+or_root (x ∷ rest) = x ∷ rest
+
+abbrev pub target_path : (target : List ℕ) → List ℕ
+target_path target = or_root (before 63 (cond (starts_with eqb target [ 47 ]) target (after_host (drop 7 target))))
 
 -- 1 行目。メソッド、request target、残り
 abbrev pub parse_line : (input : List ℕ) → Option (List ℕ × List ℕ × List ℕ)
@@ -61,42 +76,53 @@ read_rows row (next ∷ later) = cond (list_eq eqb row [ 13 ]) (some []) (add (p
 abbrev pub parse_headers : (input : List ℕ) → Option (List Header)
 parse_headers input = read_rows (before 10 input) (later_rows input)
 
--- ---- ヘッダーを前から順に見て、`Host` と本文の長さを決める
--- `host` は正しい `Host` をもう見たか、`length` はもう見た `Content-Length` の値。
+-- ---- ヘッダーを前から順に見て、`Host` と、本文の終わりの決め方を決める
+-- `host` は正しい `Host` をもう見たか、`framing` はもう見た `Content-Length` か `Transfer-Encoding`。
 
-abbrev pub set_length : (host : Bool) (old new : Option ℕ) → Option (Bool × Option ℕ)
-set_length host none (some new) = some (host, some new)
-set_length _ _ _ = none
+abbrev pub counted : Option ℕ → Option Framing
+counted (some size) = some (Counted size)
+counted none = none
 
-abbrev pub take_header : (host : Bool) (length : Option ℕ) → Header → Option (Bool × Option ℕ)
-take_header host length (name, value) =
+abbrev pub set_framing : (host : Bool) (old new : Option Framing) → Option (Bool × Option Framing)
+set_framing host none (some new) = some (host, some new)
+set_framing _ _ _ = none
+
+abbrev pub take_header : (host : Bool) (framing : Option Framing) → Header → Option (Bool × Option Framing)
+take_header host framing (name, value) =
     let is_host_line = same_name name (text "Host") in
     cond (is_host_line && (host || not (is_host value))) none
-      (cond (same_name name (text "Transfer-Encoding")) none
+      (cond (same_name name (text "Transfer-Encoding"))
+        (set_framing (is_host_line || host) framing (cond (is_chunked value) (some InChunks) none))
         (cond (same_name name (text "Content-Length"))
-          (set_length (is_host_line || host) length (content_length value))
-          (some (is_host_line || host, length))))
+          (set_framing (is_host_line || host) framing (counted (content_length value)))
+          (some (is_host_line || host, framing))))
 
--- 最後まで見たときの、本文の長さ
-abbrev pub conclude : (host : Bool) (length : Option ℕ) → Option ℕ
-conclude true (some length) = some length
-conclude true none = some 0
+-- 最後まで見たときの結論。何も書いてなければ、本文はない
+abbrev pub conclude : (host : Bool) (framing : Option Framing) → Option Framing
+conclude true (some framing) = some framing
+conclude true none = some (Counted 0)
 conclude false _ = none
 
-abbrev pub body_length : (host : Bool) (length : Option ℕ) → List Header → Option ℕ
-body_length host length [] = conclude host length
-body_length host length (header ∷ rest) =
-    elim (take_header host length header) [ some (host', length') ↦ body_length host' length' rest | none ↦ none ]
+abbrev pub framing_of : (host : Bool) (framing : Option Framing) → List Header → Option Framing
+framing_of host framing [] = conclude host framing
+framing_of host framing (header ∷ rest) =
+    elim (take_header host framing header) [ some (host', framing') ↦ framing_of host' framing' rest | none ↦ none ]
 
-abbrev pub add_to : ℕ → Option ℕ → Option ℕ
-add_to start (some more) = some (start + more)
-add_to _ none = none
+-- `body` は、空行より後ろに今あるもの全部
+abbrev pub body_size : Option Framing → (body : List ℕ) → Option ℕ
+body_size (some (Counted size)) _ = some size
+body_size (some InChunks) body = walk Start body
+body_size none _ = none
 
--- ヘッダーより前に `used` バイトあるときの、リクエスト全体の長さ
-abbrev pub size_from : (host : Bool) (length : Option ℕ) (used : ℕ) → Option (List Header) → Option ℕ
-size_from host length used (some headers) =
-    add_to (used + size_of (header_lines headers) + 2) (body_length host length headers)
-size_from _ _ _ none = none
+-- ヘッダーより前に `used` バイトあるときの、リクエスト全体の長さ。`input` は、ヘッダーから後ろ
+abbrev pub size_with : (host : Bool) (framing : Option Framing) (used : ℕ) (input : List ℕ) → Option (List Header) → Option ℕ
+size_with host framing used input (some headers) =
+    add_to (used + size_of (header_lines headers) + 2)
+      (body_size (framing_of host framing headers) (drop (size_of (header_lines headers) + 2) input))
+size_with _ _ _ _ none = none
+
+abbrev pub size_from : (host : Bool) (framing : Option Framing) (used : ℕ) (input : List ℕ) → Option ℕ
+size_from host framing used input = size_with host framing used input (parse_headers input)
 
 -- ---- 全体。メソッド、request target、全体の長さ
 
@@ -106,7 +132,7 @@ with_size _ _ none = none
 
 abbrev pub finish : (total : ℕ) → Option (List ℕ × List ℕ × List ℕ) → Option (List ℕ × List ℕ × ℕ)
 finish total (some (method, target, rest)) =
-    with_size method target (size_from false none (total - size_of rest) (parse_headers rest))
+    with_size method target (size_from false none (total - size_of rest) rest)
 finish _ none = none
 
 abbrev pub parse : (input : List ℕ) → Option (List ℕ × List ℕ × ℕ)
@@ -115,3 +141,16 @@ parse input = finish (size_of input) (parse_line input)
 -- client が、応答のあとも接続を続けてよいと言っているか。HTTP/1.1 では、何も書いてなければ続けてよい（RFC 9112）
 abbrev pub stays_open : (input : List ℕ) → Bool
 stays_open input = elim (parse_line input) [ some (_, _, rest) ↦ all_allow (parse_headers rest) | none ↦ false ]
+
+-- 本文を送る前に、返事を待つと言っているか（`Expect: 100-continue`、RFC 9110 10.1.1 節）
+abbrev pub is_expecting : Header → Bool
+is_expecting (name, value) = same_name name (text "Expect") && same_name (word value) (text "100-continue")
+
+-- `found` は、それより前にもうあったか
+abbrev pub any_expecting : (found : Bool) → Option (List Header) → Bool
+any_expecting _ none = false
+any_expecting found (some []) = found
+any_expecting found (some (header ∷ rest)) = any_expecting (is_expecting header || found) (some rest)
+
+abbrev pub expects : (input : List ℕ) → Bool
+expects input = elim (parse_line input) [ some (_, _, rest) ↦ any_expecting false (parse_headers rest) | none ↦ false ]
