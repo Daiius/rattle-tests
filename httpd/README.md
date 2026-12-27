@@ -42,7 +42,8 @@ servers/web_file ─→ answers ─→ files ─→ request
 
 - `examples/` リクエストの例の一覧と、文法・parser・別の実装との突き合わせ（下の節）
 - `../tools/weaken_specs.py` 約束を 1 か所ずつ間違えさせ、`proofs/Meaning.antt` などの補題が気付くかを見る（下の `web_file` の節）。
-  1 つの crate で数秒〜2 分、全部で約 4 分。約束か補題を変えたら動かす
+  `request` だけは `proofs/Guarantee.antt` の具体例で試す。文法と計算方法の両方が使う定義（文字の集まりなど）を間違えても、2 つが食い違わないことの証明は落ちないため。
+  1 つの crate で数秒〜2 分、全部で約 6 分。約束か補題を変えたら動かす
 - `broken/` わざと壊した版。`../check.sh httpd` が、すべて拒否されることも確かめる
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）

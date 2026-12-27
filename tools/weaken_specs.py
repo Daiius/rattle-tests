@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""約束（specs）を 1 か所ずつ間違えさせ、約束だけを試す補題（`proofs/Meaning.antt` と `lemmas/`）が気付くかを見る。
+"""約束（specs）を 1 か所ずつ間違えさせ、約束だけを試す補題（`proofs/Meaning.antt`・`proofs/Guarantee.antt`・`lemmas/`）が気付くかを見る。
 
 コードではなく仕様のほうを変えるので、「約束のどこが、どの補題にも守られていないか」が分かる。変え方は 2 通り。
   条件  条件を 1 つずつ外す
@@ -28,9 +28,16 @@ CRATES = {
     "clock": ("httpd/parts/clock", ["Lib"], "is_late"),
     "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
+    "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges"], "is_blank"),
     "web": ("runtime/servers/web", ["Talking"], "may_stay"),
     "web_file": ("httpd/servers/web_file", ["Rules"], "has_passed"),
 }
+# `request` では、文法（`Grammar`・`Chunked`）と計算方法（`Parse`・`Walk`）が食い違わないことを `lemmas/` が見る。
+# しかし、両方が使う定義の間違いは、たまたま証明の書き方に引っかかったときしか `lemmas/` では落ちない。
+# そこで、文法だけが使う定義のほかは、証明を空にして、具体例（`proofs/Guarantee.antt`）だけで試す
+EXAMPLES = {"request": "Guarantee"}
+ONLY_GRAMMAR = {"Grammar", "Chunked"}
+SHARED = {"digit", "is_method_byte", "is_visible", "is_method", "is_target", "is_absolute", "names_host", "ends_host"}
 # 値を変えない定義。`socket` の引数など Linux に渡す番号で、補題にしても同じ数を書き写すだけになる。
 # 正しいかどうかは、動かす試験（`try*.sh`）で見る。`SOCK_CLOEXEC` のように、動きに現れにくいものは残る
 FOR_LINUX = {("web_file", "IsSetup"), ("web_file", "accept_flags")}
@@ -40,6 +47,10 @@ SAME = [
     ("web_file", "address:", "«18085» /"),  # 18086 / 256 も同じ
     ("web_file", "address:", "/ «256»"),  # 18085 / 257 も同じ
     ("web_file", "tag_for:", "«64»"),  # 印に使うのは下位 64 bit だけ
+    ("request", "target_path:", "drop «7»"),  # host は 1 文字以上なので、1 文字余分に除いても同じ
+    ("request", "is_host_byte:", "«90»"),  # 91 の `[` は、もともと使える文字
+    ("request", "is_host_byte:", "«57»"),  # 58 の `:` も同じ
+    ("request", "Fits:", ""),  # 数があふれないための `requires` で、外へ見せる約束には出てこない
     ("web", "IsYoung: ⊤", ""),  # `⊤` と `Unit {0}`
 ]
 
@@ -154,13 +165,36 @@ def blank_lines(it):
     return re.sub(r"[^\n]", " ", it[0])
 
 
-def trial(folder, crate, rules, text):
+def by_examples(crate, name, title):
+    """具体例だけで試すか。"""
+    return crate in EXAMPLES and (name not in ONLY_GRAMMAR or re.split("[.:]", title)[0] in SHARED)
+
+
+def keep_examples(crate, tree):
+    """具体例のほかの証明を空にする。どれかが落ちると、それを使う module は検査されないため。"""
+    where = tree / CRATES[crate][0]
+    kept = EXAMPLES[crate]
+    others = [it for it in (where / "proofs").rglob("*.antt") if it.stem not in ("Lib", kept)]
+    header = "from RattleGenerated.Prelude use ThisTarget\nmod proofs ⦃this_target : ThisTarget⦄ where\n\n"
+    names = [it.stem for it in others if it.stem != "Invariants" and it.parent == where / "proofs"]
+    texts = {it: "\n" for it in [*others, *(where / "lemmas").rglob("*.antt")]}
+    texts[where / "proofs/Lib.antt"] = header + "".join(f"mod {it}\n" for it in [kept, *names])
+    for path, text in texts.items():
+        path.unlink()
+        path.write_text(text)
+
+
+def trial(folder, crate, rules, text, alone):
     """仕様の file を `text` にして試し検査を 1 回。(通ったか, 補題が落ちたか, log)"""
     where, _, function = CRATES[crate]
     (folder / "tree/_main" / rules).write_text(text)
     ran = subprocess.run([str(ROOT / f"bazel-bin/{where}/{crate}.dev"), "--only", function], cwd=folder / "tree/_main",
                          env={**os.environ, "RATTLE_DEV_STATE": str(folder / "state")}, capture_output=True, text=True)
     log = ran.stdout + ran.stderr
+    if alone:
+        # コードの証明は空にしたので、終了コードでは分からない
+        noticed = bool(re.search(rf"proofs/{EXAMPLES[crate]}\.antt:\d+", log))
+        return bool(re.search(r"^found \d+ error", log, re.M)) and not re.search(r"\.antt:\d+", log), noticed, log
     return ran.returncode == 0, bool(re.search(r"(proofs/Meaning|lemmas/\w+)\.antt:\d+", log)), log
 
 
@@ -172,20 +206,22 @@ def changes_of(crate, whole):
     return [it for it in found if not any((crate, it[0][:len(name)]) == (of, name) and place in it[0] for of, name, place in SAME)]
 
 
-def look(crate, name, words, made):
+def look(crate, name, words, made, alone=False):
     """1 つの file の約束を順に変える。気付かなかったものの数を返す。"""
     where = CRATES[crate][0]
     rules = f"{where}/specs/{name}.antt"
     whole = (ROOT / rules).read_text()
-    asked = [it for it in changes_of(crate, whole) if not words or any(word in it[0] for word in words)]
+    asked = [it for it in changes_of(crate, whole) if by_examples(crate, name, it[0]) == alone and (not words or any(word in it[0] for word in words))]
     if not asked:
         return 0
     free = queue.Queue()
     for number in range(AT_ONCE):
-        folder = pathlib.Path(made) / f"{crate}-{name}-{number}"
+        folder = pathlib.Path(made) / f"{crate}-{name}-{alone}-{number}"
         # symlink の木を写し、変える 1 file だけを実体にする。リポジトリの file には触れない
         shutil.copytree(ROOT / f"bazel-bin/{where}/{crate}.dev.runfiles", folder / "tree", symlinks=True)
         (folder / "tree/_main" / rules).unlink()
+        if alone:
+            keep_examples(crate, folder / "tree/_main")
         free.put(folder)
 
     def weaken(it):
@@ -193,7 +229,7 @@ def look(crate, name, words, made):
         folder = free.get()
         try:
             for new in instead:
-                passed, noticed, log = trial(folder, crate, rules, whole[:start] + new + whole[end:])
+                passed, noticed, log = trial(folder, crate, rules, whole[:start] + new + whole[end:], alone)
                 if f"specs/{name}.antt:" not in log:
                     return title, passed, noticed, log
             return title, None, False, log
@@ -201,7 +237,7 @@ def look(crate, name, words, made):
             free.put(folder)
 
     first = free.get()
-    passed, _, log = trial(first, crate, rules, whole)
+    passed, _, log = trial(first, crate, rules, whole, alone)
     free.put(first)
     if not passed:
         sys.exit(f"変える前の {crate} が通らない:\n" + log[-1500:])
@@ -214,7 +250,7 @@ def look(crate, name, words, made):
                 if not passed and not re.search(r"^found \d+ error", log, re.M):
                     sys.exit(f"検査が途中で止まった: {title}\n{log[-1500:]}")
                 missed.append(title)
-    print(f"{crate} の {name}: {len(asked)} か所のうち、補題が気付かなかったもの {len(missed)}、仕様の型が合わず変えられないもの {len(needed)}", flush=True)
+    print(f"{crate} の {name}{'（具体例だけ）' if alone else ''}: {len(asked)} か所のうち、補題が気付かなかったもの {len(missed)}、仕様の型が合わず変えられないもの {len(needed)}", flush=True)
     for title in missed:
         print(f"  {title}", flush=True)
     return len(missed)
@@ -231,7 +267,7 @@ def main():
     if built.returncode:
         sys.exit(built.stderr[-1500:])
     with tempfile.TemporaryDirectory() as made:
-        sys.exit(1 if sum(look(it, name, words, made) for it in asked for name in CRATES[it][1]) else 0)
+        sys.exit(1 if sum(look(it, name, words, made, alone) for it in asked for name in CRATES[it][1] for alone in (False, True)) else 0)
 
 
 main()

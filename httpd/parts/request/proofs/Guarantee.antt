@@ -3,9 +3,16 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Guarantee ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.request.specs use expects, line, new_line, parse, stays_open, target_path, text
-from std.Bool use false, true
+from Rattle.request.specs.Chunked use digit
+from Rattle.request.specs.Fields use framed, is_blank, is_digit, is_host_byte, one_host, values
+from Rattle.request.specs.Grammar use ends_host, is_method_byte, is_visible
+from Rattle.request.specs.Headers use all_good, header_lines, is_name_byte, is_value_byte, lower
+from Rattle.request.specs.Ranges use Asked, asks_range
+from Rattle.request.specs.Tags use lacks_tag, names_tag
+from Rattle.request.types use Counted, InChunks
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
@@ -271,3 +278,167 @@ wants_upgrade = refl
 waits_for_reply : (expects (get (line "Host: a" ++ line "EXPECT:  100-Continue")) ≡ true)
     × (expects (get (line "Host: a" ++ line "Expect: 200-ok")) ≡ false) × (expects (get (line "Host: a")) ≡ false)
 waits_for_reply = (refl, refl, refl)
+
+-- 読めないリクエストのあとは続けないし、返事を待っているともみなさない
+unreadable : (stays_open (line "nonsense") ≡ false) × (stays_open (line "GET / HTTP/1.1") ≡ false)
+    × (expects (line "nonsense") ≡ false) × (expects (line "GET / HTTP/1.1" ++ line "Expect: 100-continue") ≡ false)
+unreadable = (refl, refl, refl, refl)
+
+-- ---- 使ってよい文字。256 通りを全部調べる
+
+-- `first` から始まる `count` 個
+abbrev bytes : (first count : ℕ) → List ℕ
+bytes _ zero = []
+bytes first (suc count) = first ∷ bytes (suc first) count
+
+abbrev those : (test : ℕ → Bool) → List ℕ → List ℕ
+those _ [] = []
+those test (x ∷ rest) = cond (test x) (x ∷ those test rest) (those test rest)
+
+abbrev each : (change : ℕ → ℕ) → List ℕ → List ℕ
+each _ [] = []
+each change (x ∷ rest) = change x ∷ each change rest
+
+abbrev every_byte : List ℕ
+every_byte = bytes 0 256
+
+name_bytes : those is_name_byte every_byte ≡ text "!#$%&'*+-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz|~"
+name_bytes = refl
+
+value_bytes : those is_value_byte every_byte ≡ [ 9 ] ++ (bytes 32 95 ++ bytes 128 128)
+value_bytes = refl
+
+host_bytes : those is_host_byte every_byte ≡ text "!$%&'()*+,-.0123456789:;=ABCDEFGHIJKLMNOPQRSTUVWXYZ[]_abcdefghijklmnopqrstuvwxyz~"
+host_bytes = refl
+
+method_bytes : those is_method_byte every_byte ≡ text "-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+method_bytes = refl
+
+target_bytes : those is_visible every_byte ≡ bytes 33 94
+target_bytes = refl
+
+other_bytes : (those is_digit every_byte ≡ text "0123456789") × (those is_blank every_byte ≡ [ 9, 32 ]) × (those ends_host every_byte ≡ text "/?")
+other_bytes = (refl, refl, refl)
+
+-- 小文字にするのは英字だけ
+lowered : each lower every_byte ≡ bytes 0 65 ++ (bytes 97 26 ++ bytes 91 165)
+lowered = refl
+
+-- 16 進の数字と、その値
+abbrev digits : List ℕ → List (ℕ × ℕ)
+digits [] = []
+digits (x ∷ rest) = elim (digit x) [ some it ↦ (x, it) ∷ digits rest | none ↦ digits rest ]
+
+abbrev valued : (first value count : ℕ) → List (ℕ × ℕ)
+valued _ _ zero = []
+valued first value (suc count) = (first, value) ∷ valued (suc first) (suc value) count
+
+hex_digits : digits every_byte ≡ valued 48 0 10 ++ (valued 65 10 6 ++ valued 97 10 6)
+hex_digits = refl
+
+-- ---- 1 行目とヘッダーの、残りの具体例
+
+no_target : parse (with_host (line "GET  HTTP/1.1")) ≡ none
+no_target = refl
+
+-- `/` で始まるものは、そのまま path である
+plain_path : target_path (text "/search/a?q=/b") ≡ text "/search/a"
+plain_path = refl
+
+written_as : header_lines ((text "A", text " b") ∷ (text "C", []) ∷ []) ≡ line "A: b" ++ line "C:"
+written_as = refl
+
+good_headers : all_good ((text "A", text " b") ∷ (text "C", []) ∷ []) ≡ true
+good_headers = refl
+
+-- 10 進で読む。上限ちょうどまでは受け付ける
+two_digits : parse (get (line "Host: a" ++ line "Content-Length: 12")) ≡ accepted 59
+two_digits = refl
+
+at_most : (parse (get (line "Host: a" ++ line "Content-Length: 1000000000000000")) ≡ accepted 1000000000000061)
+    × (parse (get (line "Host: a" ++ line "Content-Length: 1000000000000001")) ≡ none)
+at_most = (refl, refl)
+
+-- 同じ名前の値だけを、並んでいる順に集める
+collected : values (text "a") ((text "A", text "1") ∷ (text "B", text "2") ∷ (text "a", text "3") ∷ []) ≡ text "1" ∷ text "3" ∷ []
+collected = refl
+
+only_one_host : (one_host [] ≡ false) × (one_host (text "a" ∷ []) ≡ true) × (one_host (text "a" ∷ text "a" ∷ []) ≡ false)
+only_one_host = (refl, refl, refl)
+
+-- 本文の終わりの決め方。何も書いてなければ、本文はない
+ways_to_end : (framed [] [] ≡ some (Counted 0)) × (framed [] (text "5" ∷ []) ≡ some (Counted 5))
+    × (framed (text "chunked" ∷ []) [] ≡ some InChunks) × (framed (text "gzip" ∷ []) [] ≡ none)
+    × (framed (text "chunked" ∷ []) (text "5" ∷ []) ≡ none)
+ways_to_end = (refl, refl, refl, refl, refl)
+
+-- ---- 途中まで届いた chunked。いちばん短く終わったときの長さ（55 は、本文より前の長さ）
+
+in_size : (parse (in_chunks (text "5")) ≡ accepted 70) × (parse (in_chunks (text "10")) ≡ accepted 82)
+in_size = (refl, refl)
+
+-- 空白のあとは、`;` と改行が要る
+after_space : (parse (in_chunks (text "5 ")) ≡ accepted 72) × (parse (in_chunks (text "5;")) ≡ accepted 71)
+after_space = (refl, refl)
+
+in_ending : (parse (in_chunks (text "5" ++ [ 13 ])) ≡ accepted 70) × (parse (in_chunks (text "0" ++ [ 13 ])) ≡ accepted 60)
+in_ending = (refl, refl)
+
+after_data : (parse (in_chunks (line "5" ++ text "hello")) ≡ accepted 70) × (parse (in_chunks (line "5" ++ text "hello" ++ [ 13 ])) ≡ accepted 70)
+after_data = (refl, refl)
+
+in_trailer : (parse (in_chunks (line "0")) ≡ accepted 60) × (parse (in_chunks (line "0" ++ [ 13 ])) ≡ accepted 60)
+    × (parse (in_chunks (line "0" ++ text "XY")) ≡ accepted 65) × (parse (in_chunks (line "0" ++ text "XY:")) ≡ accepted 65)
+    × (parse (in_chunks (line "0" ++ text "XY:" ++ [ 13 ])) ≡ accepted 65)
+in_trailer = (refl, refl, refl, refl, refl)
+
+-- ---- 印（`If-None-Match` と `If-Match`）
+
+abbrev names : List ℕ → Bool
+names headers = names_tag (get headers) (text "\"a\"")
+
+abbrev lacks : List ℕ → Bool
+lacks headers = lacks_tag (get headers) (text "\"a\"")
+
+-- 並んだ中にあればよく、いくつかの行に分かれていてもよい
+listed : (names (line "If-None-Match: \"a\"") ≡ true) × (names (line "if-none-match: \"b\" , \"a\"") ≡ true)
+    × (names (line "If-None-Match: \"a\"" ++ line "If-None-Match: \"b\"") ≡ true)
+listed = (refl, refl, refl)
+
+not_listed : (names (line "If-None-Match: \"b\"") ≡ false) × (names (line "Host: a") ≡ false)
+    × (names (line "If-Match: \"a\"") ≡ false) × (names_tag (line "nonsense") (text "\"a\"") ≡ false)
+not_listed = (refl, refl, refl, refl)
+
+-- `*` は、値の全体のときだけ
+anything : (names (line "If-None-Match: *") ≡ true) × (names (line "If-None-Match: \"b\", *") ≡ false) × (lacks (line "If-Match: *") ≡ false)
+anything = (refl, refl, refl)
+
+-- 弱い印は、`If-None-Match` では同じとみなし、`If-Match` ではみなさない
+weak_ones : (names (line "If-None-Match: W/\"a\"") ≡ true) × (lacks (line "If-Match: W/\"a\"") ≡ true)
+weak_ones = (refl, refl)
+
+-- 断るのは、`If-Match` があって、その中に印がないときだけ
+lacking : (lacks (line "If-Match: \"a\"") ≡ false) × (lacks (line "If-Match: \"b\"") ≡ true) × (lacks (line "Host: a") ≡ false)
+    × (lacks (line "If-None-Match: \"b\"") ≡ false)
+lacking = (refl, refl, refl, refl)
+
+-- ---- 範囲（`Range` と `If-Range`）
+
+abbrev asks : List ℕ → Option Asked
+asks headers = asks_range (get headers) (text "\"a\"")
+
+one_range : (asks (line "Range: bytes=5-9") ≡ some (some 5, some 9)) × (asks (line "range: Bytes=5-5") ≡ some (some 5, some 5))
+    × (asks (line "Range: bytes=5-") ≡ some (some 5, none)) × (asks (line "Range: bytes=-5") ≡ some (none, some 5))
+one_range = (refl, refl, refl, refl)
+
+-- 無視するもの。逆順、`-` がない、数がない、2 つ以上、ほかの単位
+not_ranges : (asks (line "Range: bytes=9-5") ≡ none) × (asks (line "Range: bytes=5") ≡ none) × (asks (line "Range: bytes=-") ≡ none)
+    × (asks (line "Range: bytes=0-1,3-4") ≡ none) × (asks (line "Range: lines=5-9") ≡ none)
+    × (asks (line "Range: bytes=5-9" ++ line "Range: bytes=5-9") ≡ none) × (asks (line "Host: a") ≡ none)
+not_ranges = (refl, refl, refl, refl, refl, refl, refl)
+
+-- `If-Range` があれば、いまの印と完全に同じときだけ
+if_same : (asks (line "If-Range: \"a\"" ++ line "Range: bytes=5-9") ≡ some (some 5, some 9))
+    × (asks (line "If-Range: \"b\"" ++ line "Range: bytes=5-9") ≡ none) × (asks (line "If-Range: W/\"a\"" ++ line "Range: bytes=5-9") ≡ none)
+    × (asks (line "If-Range: \"a\"" ++ line "If-Range: \"b\"" ++ line "Range: bytes=5-9") ≡ none)
+if_same = (refl, refl, refl, refl)
