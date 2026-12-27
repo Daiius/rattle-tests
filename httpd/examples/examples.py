@@ -9,7 +9,7 @@ SIMPLE = {"r": b"\r", "n": b"\n", "t": b"\t", "0": b"\0", "\\": b"\\"}
 
 class Example(NamedTuple):
     name: str
-    verdict: str            # yes, no, strict
+    verdict: str            # yes, no, strict, unmet
     answer: tuple | None    # yes のときの (method, target, 全体の長さ)
     input: bytes
 
@@ -31,7 +31,7 @@ def load():
             continue
         name, verdict, text = line.split(" | ", 2)
         words = verdict.split(" ")
-        if name in names or words[0] not in ("yes", "no", "strict") or len(words) != (4 if words[0] == "yes" else 1):
+        if name in names or words[0] not in ("yes", "no", "strict", "unmet") or len(words) != (4 if words[0] == "yes" else 1):
             raise SystemExit(f"requests.txt:{number}: 書き方が違う")
         names.add(name)
         input, answer = unescape(text), None

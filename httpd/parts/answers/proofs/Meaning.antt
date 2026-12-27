@@ -7,7 +7,7 @@ from Rattle.answers.specs use
     is_ready, limit, line, not_allowed, not_found, reply, request_timeout, respond, route, same, text, too_large,
     Unescapes, digit, file_response, file_too_large, fitting, is_file_name, decode, escaped, named, put, path_in, wanted, wanted_by
 from Rattle.files.specs use file_page, largest
-from Rattle.request.specs use Header, Request, before, parse, stays_open
+from Rattle.request.specs use Header, Request, asks_range, before, lacks_tag, names_tag, parse, stays_open
 from Rattle.request.specs.Headers use contains
 from Rattle.request.specs.Lemmas.Meaning use complete, sound
 from Rattle.request.specs.Lemmas.Tools use front_is
@@ -16,6 +16,7 @@ from native.Bool use eqb, leb, ltb
 from native.List use drop, length
 from std.Bool use or-true, Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Prim.Native.String use String
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -344,3 +345,52 @@ fits_in_101 path short = let fits : leb (length path) 101 ≡ true = grind only 
 
 too_long : (path : List ℕ) → 101 < length path → fitting (some path) ≡ []
 too_long path long = let over : leb (length path) 101 ≡ false = grind only long in rw over refl
+
+-- ---- RFC の要件（どの要件をどれが守っているかの一覧は `docs/rfc-requirements.md`）
+
+-- 応答の全体を 1 行ずつ書いたもの。`Content-Length` も数で書く。`page_with` の書き間違いに気付くため、その定義は使わない
+abbrev shown : (status : String) (more : List ℕ) (kind size body : String) → List ℕ
+shown status more kind size body =
+    line status ++ more ++ line kind ++ line size ++ line "Connection: close" ++ line "Cache-Control: no-store"
+    ++ line "X-Content-Type-Options: nosniff" ++ line "Content-Security-Policy: default-src 'none'" ++ specs.new_line ++ text body ++ [ 10 ]
+
+abbrev plain : (status size body : String) → List ℕ
+plain status = shown status [] "Content-Type: text/plain; charset=utf-8"
+
+-- 閉じるときは、どの応答もそう伝える（RFC 9112 9.6 節）。405 には、使えるメソッドを示す（RFC 9110 15.5.6 節）
+whole_pages : (home false ≡ shown "HTTP/1.1 200 OK" [] "Content-Type: text/html; charset=utf-8" "Content-Length: 74"
+        "<!doctype html><title>Rattle</title><h1>Hello from a verified server</h1>")
+    × (health false ≡ plain "HTTP/1.1 200 OK" "Content-Length: 3" "ok")
+    × (not_found false ≡ plain "HTTP/1.1 404 Not Found" "Content-Length: 10" "not found")
+    × (not_allowed false ≡ shown "HTTP/1.1 405 Method Not Allowed" (line "Allow: GET, HEAD") "Content-Type: text/plain; charset=utf-8" "Content-Length: 19" "method not allowed")
+    × (file_too_large false ≡ plain "HTTP/1.1 500 Internal Server Error" "Content-Length: 15" "file too large")
+whole_pages = (refl, refl, refl, refl, refl)
+
+whole_errors : (bad_request ≡ plain "HTTP/1.1 400 Bad Request" "Content-Length: 12" "bad request")
+    × (request_timeout ≡ plain "HTTP/1.1 408 Request Timeout" "Content-Length: 16" "request timeout")
+    × (content_too_large ≡ plain "HTTP/1.1 413 Content Too Large" "Content-Length: 18" "content too large")
+    × (too_large ≡ plain "HTTP/1.1 431 Request Header Fields Too Large" "Content-Length: 18" "request too large")
+whole_errors = (refl, refl, refl, refl)
+
+-- 続けるときの応答は、`Connection` を書かない
+staying_is_silent : (mentions (text "Connection") (home true) ≡ false) × (mentions (text "Connection") (not_allowed true) ≡ false)
+staying_is_silent = (refl, refl)
+
+-- `"1"` という印
+abbrev one : List ℕ
+one = text "\"1\""
+
+abbrev asking : (headers : List ℕ) → List ℕ
+asking headers = line "GET /a.txt HTTP/1.1" ++ headers ++ host
+
+-- 印の比べ方。`If-None-Match` は弱い印（`W/`）も同じとみなし、`If-Match` と `If-Range` はみなさない（RFC 9110 13.1 節）
+weak_or_strong : (names_tag (asking (line "If-None-Match: W/\"1\"")) one ≡ true) × (lacks_tag (asking (line "If-Match: W/\"1\"")) one ≡ true)
+    × (asks_range (asking (line "If-Range: W/\"1\"" ++ line "Range: bytes=0-1")) one ≡ none)
+    × (asks_range (asking (line "If-Range: \"1\"" ++ line "Range: bytes=0-1")) one ≡ some (some 0, some 1))
+weak_or_strong = (refl, refl, refl, refl)
+
+-- 知らない単位の範囲は無視する。大きすぎる数は、あふれて別の範囲になったりせず、やはり無視する（RFC 9110 14.1.2 節・14.2 節）
+ranges_ignored : (asks_range (asking (line "Range: lines=0-1")) one ≡ none)
+    × (asks_range (asking (line "Range: bytes=0-18446744073709551617")) one ≡ none)
+    × (asks_range (asking (line "Range: bytes=0-0,2-3")) one ≡ none)
+ranges_ignored = (refl, refl, refl)

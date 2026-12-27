@@ -2,6 +2,7 @@
 #   yes METHOD TARGET N   正しい。N は宣言された本文の長さ
 #   no                    RFC に合わない
 #   strict                RFC では許されるか、「断るか、直して読むか」が受け取る側に任されているが、ここではあえて断る
+#   unmet                 RFC では受け付ける義務があるが、まだ対応していないので断る（docs/rfc-requirements.md）
 # 形は `名前 | 答え | 入力`。入力では \r \n \t \0 \\ \xHH を使える。この一覧から `make.py` が証明を作り、`try.py` が parser を動かす。
 
 # ---- 1 行目
@@ -23,7 +24,7 @@ space_in_target | no | GET /a b HTTP/1.1\r\nHost: a\r\n\r\n
 zero_in_target | no | GET /a\0b HTTP/1.1\r\nHost: a\r\n\r\n
 delete_in_target | no | GET /a\x7fb HTTP/1.1\r\nHost: a\r\n\r\n
 high_in_target | no | GET /\xe6\x9c\xac HTTP/1.1\r\nHost: a\r\n\r\n
-absolute_target | strict | GET http://a/ HTTP/1.1\r\nHost: a\r\n\r\n
+absolute_target | unmet | GET http://a/ HTTP/1.1\r\nHost: a\r\n\r\n
 star_target | strict | OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n
 authority_target | strict | CONNECT a:443 HTTP/1.1\r\nHost: a:443\r\n\r\n
 version_10 | strict | GET / HTTP/1.0\r\nHost: a\r\n\r\n
@@ -92,13 +93,13 @@ length_twice_same | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n
 length_twice | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello!
 
 # ---- request smuggling で知られる形
-chunked | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
+chunked | unmet | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
 length_and_chunked | strict | POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nG
 chunked_and_length | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\nG
 chunked_unknown | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: xchunked\r\n\r\n0\r\n\r\n
 chunked_identity | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked, identity\r\n\r\n0\r\n\r\n
 chunked_space_colon | no | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding : chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n
-chunked_tab_value | strict | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:\tchunked\r\n\r\n0\r\n\r\n
+chunked_tab_value | unmet | POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding:\tchunked\r\n\r\n0\r\n\r\n
 chunked_hidden_in_value | strict | POST / HTTP/1.1\r\nHost: a\r\nX: b\rTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
 chunked_after_line_feed | strict | POST / HTTP/1.1\r\nHost: a\r\nX: b\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n
 length_space_colon | no | POST / HTTP/1.1\r\nHost: a\r\nContent-Length : 5\r\n\r\nhello
