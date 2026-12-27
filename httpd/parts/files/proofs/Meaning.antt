@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌/◌, ◌≤◌
 from Rattle.files.specs use decimal, file_page, is_file_byte, is_file_name, kind_of, path_of, text
-from Rattle.files.specs use after_size, before_kind, before_size, digit, largest, located, new_line, placed_at, tag_of, tagged_page
+from Rattle.files.specs use after_size, before_kind, before_size, digit, largest, located, new_line, placed_at, line, not_modified, not_the_same, outside, partial_page, tag_of, tagged_page
 from Rattle.request.specs.Fields use number
 from Rattle.request.specs.Headers use every
 from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing
@@ -113,3 +113,47 @@ tagged_head_then_contents :
     (tagged_page (text "\"1\"") (text "a.txt") (text "hi") false true ++ text "hi" ≡ tagged_page (text "\"1\"") (text "a.txt") (text "hi") true true)
     × (tagged_page (text "\"1\"") (text "a.txt") (text "hi") false false ++ text "hi" ≡ tagged_page (text "\"1\"") (text "a.txt") (text "hi") true false)
 tagged_head_then_contents = (refl, refl)
+
+-- ---- 応答の全体（RFC の要件との対応は `docs/rfc-requirements.md`）
+-- 1 行ずつそのまま書いて突き合わせる。書き間違いに気付くため、応答を組み立てる定義は使わない
+
+abbrev one : List ℕ
+one = text "\"1\""
+
+-- 印のある応答の、`ETag` から後ろ。閉じる場合
+abbrev ending : List ℕ
+ending = line "Accept-Ranges: bytes" ++ line "ETag: \"1\"" ++ line "Connection: close" ++ line "Cache-Control: no-cache"
+    ++ line "X-Content-Type-Options: nosniff" ++ line "Content-Security-Policy: default-src 'self'" ++ new_line
+
+whole_200 : tagged_page one (text "a.txt") (text "hello") true false
+    ≡ line "HTTP/1.1 200 OK" ++ line "Content-Type: text/plain; charset=utf-8" ++ line "Content-Length: 5" ++ ending ++ text "hello"
+whole_200 = refl
+
+-- 送るのは頼まれた部分だけで、どこからどこまでかを示す。ほかの header は 200 と同じ（RFC 9110 15.3.7 節）
+whole_206 : partial_page one (text "a.txt") (text "hello") 1 3 false
+    ≡ line "HTTP/1.1 206 Partial Content" ++ line "Content-Type: text/plain; charset=utf-8" ++ line "Content-Length: 2"
+        ++ line "Content-Range: bytes 1-2/5" ++ ending ++ text "el"
+whole_206 = refl
+
+-- 本文も `Content-Length` もなく、`ETag` と `Cache-Control` は 200 と同じ（RFC 9110 15.4.5 節）
+whole_304 : not_modified one false ≡ line "HTTP/1.1 304 Not Modified" ++ ending
+whole_304 = refl
+
+whole_412 : not_the_same one false ≡ line "HTTP/1.1 412 Precondition Failed" ++ line "Content-Length: 0" ++ ending
+whole_412 = refl
+
+-- 全体の大きさを示す（RFC 9110 14.4 節）
+whole_416 : outside one 5 false
+    ≡ line "HTTP/1.1 416 Range Not Satisfiable" ++ line "Content-Length: 0" ++ line "Content-Range: bytes */5" ++ ending
+whole_416 = refl
+
+-- 続けるときは、`Connection` を書かない。印を付けない応答は、保存させない
+whole_untagged : file_page (text "a.txt") (text "hello") true true
+    ≡ line "HTTP/1.1 200 OK" ++ line "Content-Type: text/plain; charset=utf-8" ++ line "Content-Length: 5" ++ line "Cache-Control: no-store"
+        ++ line "X-Content-Type-Options: nosniff" ++ line "Content-Security-Policy: default-src 'self'" ++ new_line ++ text "hello"
+whole_untagged = refl
+
+all_kinds : (kind_of (text "a.html") ≡ text "text/html; charset=utf-8") × (kind_of (text "a.js") ≡ text "text/javascript; charset=utf-8")
+    × (kind_of (text "a.txt") ≡ text "text/plain; charset=utf-8") × (kind_of (text "a.svg") ≡ text "image/svg+xml")
+    × (kind_of (text "a.png") ≡ text "image/png")
+all_kinds = (refl, refl, refl, refl, refl)

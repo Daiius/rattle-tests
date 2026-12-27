@@ -3,7 +3,7 @@
 
 コードではなく仕様のほうを変えるので、「約束のどこが、どの補題にも守られていないか」が分かる。変え方は 2 通り。
   条件  条件を 1 つずつ外す
-  値    数を 1 増やす、`<` と `≤` や `true` と `false` を取り替える、`cond` の 2 つの枝を入れ替える。
+  値    文字列の最後の 1 文字を変える、数を 1 増やす、`<` と `≤` や `true` と `false` を取り替える、`cond` の 2 つの枝を入れ替える。
         約束とコードが同じように間違っていれば、証明はそのまま通るので、気付けるのは補題だけである
 試し検査（`.dev`）だけを 4 件ずつ並べて動かす。気付かなかった所を最後に並べる。それが直ちに誤りとは限らない。
   tools/weaken_specs.py                    全部の crate
@@ -122,8 +122,10 @@ def atoms(text, start):
 
 def values(text):
     """(名前, 始まり, 終わり, 代わりの文字列)。定義の中の値を 1 か所ずつ変える。"""
-    # 注釈・文字列・import・universe の数は変えない
     whole = text
+    # 文字列は、最後の 1 文字を変える
+    strings = re.sub(r"--.*|^(?:pub )?from .*(?:\n  .*)*", blank_lines, text, flags=re.M)
+    # ほかの値を探すときは、注釈・文字列・import・universe の数を見ない
     text = re.sub(r"--.*|\"[^\"\n]*\"|^(?:pub )?from .*(?:\n  .*)*|\bType \d+|\{\d+\}", blank_lines, text, flags=re.M)
     heads = [(it.start(), it[1]) for it in re.finditer(r"^ *(?:pub data|pub record|abbrev pub|pub) (\w+)|^ +(?:pub )?(\w+) :", text, re.M) if it[1]]
     rules = [(it.start(), it[1]) for it in re.finditer(r"^ +(?:pub )?(\w+) :", text, re.M)]
@@ -134,6 +136,8 @@ def values(text):
         line = whole[whole.rfind("\n", 0, start) + 1:start] + "«" + whole[start:end] + "»" + whole[end:].split("\n")[0]
         return f"{owner[1]}{'.' + rule[1] if rule else ''}: {' '.join(line.split())} → {' '.join(new.split())}", start, end, new
 
+    for it in re.finditer(r"\"[^\"\n]+\"", strings):
+        yield found(*it.span(), it[0][:-2] + ("y" if it[0][-2] == "x" else "x") + '"')
     for it in re.finditer(r"(?<![\w.«])(0x[0-9a-f]+|\d+)(?![\w»])", text):
         yield found(*it.span(), str(int(it[0], 0) + 1))
     for it in re.finditer(r"(?<=\s)[<≤](?=\s)|(?<![\w.])(?:true|false|leb|ltb)(?!\w)", text):

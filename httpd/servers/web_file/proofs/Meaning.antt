@@ -591,3 +591,15 @@ both_tags_happen = (refl, refl, refl)
 
 can_ask_to_close : persists (request_with (line "Connection: close")) ≡ false
 can_ask_to_close = refl
+
+-- **304 と 412 を返すのは、開いて調べた結果、送れる file だったときだけ。** 条件がなければ 404 や 500 になるものでは、条件を無視する（RFC 9110 13.2.1 節）
+conditions_only_when_sendable : (name : List ℕ) (calls : List Exchange) (tag : List ℕ)
+    → Fetched name calls (unread tag) ⊎ Fetched name calls (stale tag)
+    → (opening status : Exchange) × (rest : List Exchange) × (calls ≡ a_start ∷ (opening ∷ (status ∷ rest)))
+      × OpensFile name opening × CanSend (status_in status)
+conditions_only_when_sendable name _ _ (inl (skipped calls d tag close before _)) =
+    let (opening, status, reads, is, opening_is, _, _, fits, _) = tag_comes_first name calls d tag [] before in
+    (opening, status, reads ++ [ close ], ap (◌++ [ close ]) is, opening_is, fits)
+conditions_only_when_sendable name _ _ (inr (refused calls d tag close before _)) =
+    let (opening, status, reads, is, opening_is, _, _, fits, _) = tag_comes_first name calls d tag [] before in
+    (opening, status, reads ++ [ close ], ap (◌++ [ close ]) is, opening_is, fits)

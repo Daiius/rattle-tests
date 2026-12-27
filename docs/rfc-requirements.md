@@ -1,0 +1,90 @@
+# RFC の要件と、それを守っている補題
+
+[RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.txt)（HTTP の意味）と [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112.txt)（HTTP/1.1）の要件を、
+`httpd/servers/web_file` の約束と突き合わせた（2026-12-27）。目的は、**約束に書き忘れた要件を探すこと**である。
+証明も、約束を間違えさせる試験（`tools/weaken_specs.py`）も、書いてある約束しか確かめないので、書き忘れには気付けない。
+
+- 両方の本文から MUST・SHALL・REQUIRED・SHOULD・RECOMMENDED を含む文を抜き出すと 429 ある（MUST を含むもの 285、SHOULD だけのもの 144）。
+  そのうち、file を配信するだけの origin server に当てはまるものを人が選んだ。
+  client・proxy・cache・TLS の義務と、使っていない機能（PUT、認証、Upgrade、trailer、複数の範囲など）は除いた。**選び方の誤りはありうる。**
+- 満たしていないものは、server を動かして確かめた。
+- `epoll` と `runtime` の `web` は、読み取り（`request`）と応答（`answers`）を共有する。下の 1〜6 は、共有する定義から見て同じはずだが、動かしたのは `web_file` だけである。
+
+## 満たしていない MUST
+
+| | 要件 | いまの動き | 直すなら |
+|---|---|---|---|
+| 1 | absolute-form（`GET http://a/x HTTP/1.1`）を受け付ける（9112 3.2.2 節） | 400 | request target の文法を足す。`Host` より request target の host を優先する |
+| 2 | chunked を読めること（9112 6.1 節・7.1 節） | 400 で閉じる | 本文の区切りの文法を足す。request smuggling の入り口なので、最も慎重に扱う |
+| 3 | `Expect: 100-continue` には、すぐ 100 か最終の応答を返す（9110 10.1.1 節） | 何も返さず本文を待つ。本文が来なければ 10 秒で 408 | 本文を使うページはないので、最終の応答をすぐ返して閉じればよい |
+| 4 | HEAD の応答に本文を付けない（9110 9.3.2 節） | 400・408・431 には付く | 先頭が `HEAD ` なら本文を除く。必ず閉じるので、次の応答とは混ざらない |
+| 5 | 長すぎる request target には 414（9112 3 節） | ヘッダーと区別せず 431 | 上限まで届いても 1 行目が終わっていなければ 414 |
+| 6 | `If-Match`・`If-None-Match` を評価する（9110 13.1.1 節・13.1.2 節） | file では評価する。組み込みの `/` と `/health` は無視して 200 | 印のない応答での答え（412、`*` なら 304）を決める |
+
+1 と 2 は、`httpd/examples/requests.txt` で「断るかどうかは任されている」（`strict`）と**誤って分類していた**。`unmet` に直した。
+要件の一覧そのものを間違えていたので、証明でも試験でも見つからなかった。
+
+## 解釈によるもの
+
+| 要件 | いまの動き | 考え方 |
+|---|---|---|
+| 強い validator の条件を満たさない印には `W/` を付ける（9110 8.8.3 節） | `W/` のない印を付ける | 印は大きさと更新時刻なので、時計の刻みの中で同じ大きさのまま 2 度書き換えると、違う中身に同じ印が付く。厳密には弱い印になる。`W/` にすると `If-Range` と `If-Match` には使えなくなる |
+| 時計のある origin server は、2xx・3xx・4xx に `Date` を付ける。時計がなければ付けてはいけない（9110 6.6.1 節） | 付けない | 使っている時計（CLOCK_MONOTONIC）は日時を表さないので「時計がない」と読める。host には日時の時計があるので、付けるほうが自然 |
+| `If-Unmodified-Since` を評価する。更新日時が使えなければ無視する（9110 13.1.4 節） | 無視する | `Last-Modified` を送っていないので「使えない」と読める |
+
+## 満たしている MUST
+
+「補題」は、約束だけから導いたもの。`G` は `httpd/parts/request/proofs/Guarantee.antt`、`A` は `httpd/parts/answers/proofs/Meaning.antt`、
+`F` は `httpd/parts/files/proofs/Meaning.antt`、`W` は `httpd/servers/web_file/proofs/Meaning.antt`。
+`G` の「読めない」が 400 になることは、`A` の `malformed_is_refused` が、すべての入力について示している。
+
+「種類」は、**全**: すべての入力について示した、**例**: 具体例で示した、の区別。
+
+| 要件 | 補題 | 種類 |
+|---|---|---|
+| **リクエストの読み取り** | | |
+| `Host` がない・2 つある・値が正しくないものは 400（9112 3.2 節） | `G` `no_host`・`two_hosts`・`host_with_space`、`A` `no_host`・`two_hosts` | 例 |
+| 名前と `:` の間に空白があれば 400（9112 5.1 節） | `G` `space_before_colon`、`A` `broken_header` | 例 |
+| 折り返した行は、断るか空白に直す（9112 5.2 節） | `G` `folded` | 例 |
+| 1 行目と最初のヘッダーの間の空白（9112 2.2 節）、CR・LF・NUL を含む値（9110 5.5 節）は、断るか直す | `G` `lone_return`・`zero_in_value`、`httpd/examples` の `space_before_first` | 例 |
+| 正しくない `Content-Length` は 400 で閉じる（9112 6.3 節） | `G` `not_number`・`with_sign`・`two_numbers`・`two_lengths`、`A` `whole_errors` | 例 |
+| 大きな数で桁あふれしない（9110 8.6 節） | `G` `too_long` | 例 |
+| chunked が最後でない `Transfer-Encoding` は 400 で閉じる（9112 6.3 節） | `httpd/examples` の `chunked_identity`、`A` `whole_errors` | 例 |
+| ヘッダーが全部届くまで、応じない（9110 5.3 節） | `W` `ready_means`・`when_to_hear` | 全 |
+| 大きすぎるヘッダーには 4xx（9110 5.4 節） | `A` `must_end`、`W` `ready_means` | 例 |
+| **接続** | | |
+| 本文を最後まで読むか、応答のあとに閉じる（9112 9.3 節） | `A` `not_with_more`、`W` `stays_when_it_may`・`next_after_all_said` | 全 |
+| 頼まれた順に応答する（9112 9.3.2 節） | `W` `next_after_all_said`・`hearing_starts_once` | 全 |
+| `close` を受け取ったら、応答のあとに閉じ、次のリクエストに応じない（9112 9.6 節） | `G` `asked_to_close`・`close_among_others`・`one_of_two`、`W` `can_ask_to_close` | 例 |
+| `close` を送ったら、次のリクエストに応じない（9112 9.6 節） | `W` `drains_after_all_said`、`A` `whole_pages`・`whole_errors` | 全 |
+| 途中で切れたリクエストには応じず、閉じる（9112 6.3 節） | `W` `late_is_408`・`hearing_ends_well` | 全 |
+| **応答** | | |
+| GET と HEAD に対応する（9110 9.1 節） | `A` `home_is_served`・`head_like_get` | 例 |
+| HEAD には本文を付けない（9110 9.3.2 節。上の 4 を除く） | `A` `head_of_health`・`head_of_nowhere`、`W` `no_body_for_head` | 例 |
+| HEAD の `Content-Length` は GET と同じ（9110 8.6 節） | `A` `head_like_get`、`F` `tagged_head_then_contents` | 全 |
+| 405 には `Allow`（9110 15.5.6 節） | `A` `whole_pages` | 例 |
+| 304 には、200 と同じ `ETag` と `Cache-Control`（9110 15.4.5 節） | `F` `whole_304`・`whole_200` | 例 |
+| 206 には `Content-Range` と、200 と同じヘッダー（9110 15.3.7 節） | `F` `whole_206`・`whole_200`・`range_is_inclusive` | 例 |
+| **条件と範囲** | | |
+| `If-Match` は強い比較、`If-None-Match` は弱い比較（9110 13.1 節） | `A` `weak_or_strong` | 例 |
+| `If-None-Match` に合えば GET・HEAD に 304、合わなければ 200（9110 13.1.2 節） | `W` `no_304_unasked`・`no_200_again` | 全 |
+| `If-Match` に合わなければ、頼まれたことをしない。ほかの条件より先に見る（9110 13.1.1 節・13.2.2 節） | `W` `only_412`・`no_412_unasked` | 全 |
+| 条件がなければ 2xx 以外になる応答では、条件を無視する（9110 13.2.1 節） | `W` `conditions_only_when_sendable` | 全 |
+| `If-Range` が合わなければ `Range` を無視する（9110 13.1.5 節） | `A` `weak_or_strong` | 例 |
+| 知らない単位の範囲と、GET 以外の `Range` を無視する（9110 14.2 節） | `A` `ranges_ignored`、`W` `head_is_whole` | 例・全 |
+| 範囲の大きな数で桁あふれしない（9110 14.1.2 節） | `A` `ranges_ignored` | 例 |
+
+## 満たしていない SHOULD の主なもの
+
+- 1 行目の前の空行を読み飛ばす（9112 2.2 節）。400 を返す。
+- request line は 8000 bytes まで受け付ける（9112 3 節）。リクエスト全体で 4096 bytes まで。
+- 知らないメソッドには 501（9110 9.1 節）。`/` では 405、file では 404 を返す。GET と HEAD 以外で file を指したときも、405 でなく 404 になる。
+- HTTP/1.2 のような新しい minor version は、1.1 として扱う（9110 6.2 節）。400 を返す。HTTP/1.0 も断る。
+- `Last-Modified` を送る（9110 8.8.2.1 節）。
+
+## この表で分かること・分からないこと
+
+- 満たしている要件にも、最初は補題のないものがあった。`Allow`、状態行、拡張子ごとの `Content-Type`、304 と 206 のヘッダーなどで、
+  綴りを間違えても、どの補題も落ちなかった。応答の全体を 1 行ずつ書いて突き合わせる補題（`whole_*`）を足し、文字列も `tools/weaken_specs.py` で変えるようにした。
+- 「例」の要件は、挙げた形でしか確かめていない。
+- 補題が要件の意味を正しく写しているかは、人が読んで判断した。
