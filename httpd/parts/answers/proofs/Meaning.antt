@@ -5,16 +5,17 @@ from Rattle.answers.specs.Lemmas.Fixed use always_fixed, head_then_body
 from Rattle.answers.specs use
     answer, bad_request, blank_line, content_too_large, full_reply, has_end, head_of, health, home, is_enough, is_exact, persists,
     is_ready, limit, line, not_allowed, not_found, reply, request_timeout, respond, route, same, text, too_large,
-    is_file_name, decode, escaped, named, put, path_in, wanted, wanted_by
+    Unescapes, digit, file_response, file_too_large, fitting, is_file_name, decode, escaped, named, put, path_in, wanted, wanted_by
+from Rattle.files.specs use file_page, largest
 from Rattle.request.specs use Header, Request, before, parse, stays_open
 from Rattle.request.specs.Headers use contains
 from Rattle.request.specs.Lemmas.Meaning use complete, sound
 from Rattle.request.specs.Lemmas.Tools use front_is
 from Rattle.core.specs.Sequences.Search use starts_with
 from native.Bool use eqb, leb, ltb
-from native.List use length
+from native.List use drop, length
 from std.Bool use or-true, Bool, cond, false, false≢true, true, ◌&&◌, ◌||◌
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -291,3 +292,55 @@ not_when_asked = refl
 
 not_when_broken : persists (line "GET  / HTTP/1.1" ++ host) ≡ false
 not_when_broken = refl
+
+-- ---- 値の誤り（`tools/weaken_specs.py` が見つけたもの）
+
+-- 桁が変わるところ
+digits_change : (specs.decimal 9 ≡ text "9") × (specs.decimal 10 ≡ text "10")
+digits_change = (refl, refl)
+
+-- `word` が、どこかに書いてある
+abbrev mentions : (word page : List ℕ) → Bool
+mentions _ [] = false
+mentions word (byte ∷ rest) = starts_with eqb (byte ∷ rest) word || mentions word rest
+
+-- 次のリクエストの始まりが分からなくなる応答は、どれも「閉じる」と伝える（RFC 9112 9.6 節）。続けるときの応答は、そう言わない
+errors_close : (mentions (text "Connection: close") bad_request ≡ true) × (mentions (text "Connection: close") request_timeout ≡ true)
+    × (mentions (text "Connection: close") content_too_large ≡ true) × (mentions (text "Connection: close") too_large ≡ true)
+    × (mentions (text "Connection: close") (health true) ≡ false)
+errors_close = (refl, refl, refl, refl, refl)
+
+-- 断ると決まっているリクエストは、待たずにすぐ断る。受け付ける本文は 4096 bytes まで
+refuses_at_once : (is_ready (line "GET  / HTTP/1.1" ++ host) ≡ true) × (limit ≡ 4096)
+refuses_at_once = (refl, refl)
+
+-- file の応答。上限より小さければ中身を、達していれば 500 を返す。その 500 も、HEAD には本文を付けない
+small_file : (stays : Bool) (input name contents : List ℕ) (with_body : Bool) → length contents < largest
+    → file_response stays input name with_body (some contents) ≡ file_page name contents with_body stays
+small_file _ _ _ contents _ small = let fits : ltb (length contents) largest ≡ true = grind only small in rw fits refl
+
+large_file : (stays : Bool) (input name contents : List ℕ) → largest ≤ length contents
+    → (file_response stays input name true (some contents) ≡ file_too_large stays)
+      × (file_response stays input name false (some contents) ≡ head_of (file_too_large stays))
+large_file _ _ _ contents big = let over : ltb (length contents) largest ≡ false = grind only big in (rw over refl, rw over refl)
+
+-- 16 進の数字は `0`-`9`・`A`-`F`・`a`-`f` だけ。それぞれの端と、その 1 つ外
+hex_digits : (digit 47 ≡ none) × (digit 48 ≡ some 0) × (digit 57 ≡ some 9) × (digit 58 ≡ none)
+    × (digit 64 ≡ none) × (digit 65 ≡ some 10) × (digit 70 ≡ some 15) × (digit 71 ≡ none)
+    × (digit 96 ≡ none) × (digit 97 ≡ some 10) × (digit 102 ≡ some 15) × (digit 103 ≡ none)
+hex_digits = (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- `%` を読むと、必ず 3 文字進む。読めなければ、復号の全体が失敗する
+unescapes_three : (rest : List ℕ) (byte : ℕ) → Unescapes rest (some byte)
+    → (3 ≤ length rest) × (escaped (drop 1 rest) ≡ put byte (decode (drop 3 rest)))
+unescapes_three _ _ facts = facts
+
+unescapes_or_fails : (rest : List ℕ) → Unescapes rest none → escaped (drop 1 rest) ≡ none
+unescapes_or_fails _ fails = fails
+
+-- 復号した path は 101 文字まで。それより長いものは、空の path（どのページでもない）とみなす
+fits_in_101 : (path : List ℕ) → length path ≤ 101 → fitting (some path) ≡ path
+fits_in_101 path short = let fits : leb (length path) 101 ≡ true = grind only short in rw fits refl
+
+too_long : (path : List ℕ) → 101 < length path → fitting (some path) ≡ []
+too_long path long = let over : leb (length path) 101 ≡ false = grind only long in rw over refl

@@ -6,7 +6,7 @@
 --   exits_when_asked  正常に終わるのは、signal の知らせがあったときだけ
 --   last_step       合間から合間への 1 歩は、眠るか、待ち受けについて 1 回呼び出すか、slot 1 つの番。どれも、してよいときにだけ起きる
 --   nobody_waits    「並んでいる接続はない」と思っているなら、そう分かった呼び出しがある
--- 条件の漏れは `httpd/weaken_specs.py epoll` で探す。
+-- 条件の漏れは `tools/weaken_specs.py epoll` で探す。
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Prim.Native.String use String
@@ -709,3 +709,55 @@ registers_what_it_opened : (epoll : ℕ) (before now : List Exchange) → Subscr
 registers_what_it_opened _ _ _ (blocks _ it) = inl it
 registers_what_it_opened _ _ _ (asks _ middle call _ _) = inr (middle, call, inl refl)
 registers_what_it_opened _ _ _ (registers _ signals middle opening call _ _ is it) = inr (middle, opening, inr (signals, call, refl, is, it))
+
+-- ---- 値の誤り（`tools/weaken_specs.py` が見つけたもの）
+
+-- 並んでいるかもしれないと思っている 3 つの状態では、空いた slot があれば眠れない
+no_sleep_when_due : (door : Door) → (door ≡ due) ⊎ (door ≡ queued) ⊎ (door ≡ overdue) → MaySleep door (replicate slots []) → ⊥
+no_sleep_when_due door (inl is) = no_sleep_with_room door (ap is_due is)
+no_sleep_when_due door (inr (inl is)) = no_sleep_with_room door (ap is_due is)
+no_sleep_when_due door (inr (inr is)) = no_sleep_with_room door (ap is_due is)
+
+-- ほかの状態なら、空いた slot があっても眠れる。眠れなければ、client を待つ間も回り続けてしまう
+others_may_sleep : (records : List (List Exchange))
+    → MaySleep quiet_door records × MaySleep refused records × MaySleep called records × MaySleep shut records
+others_may_sleep _ = (λ is. absurd (cc only is), λ is. absurd (cc only is), λ is. absurd (cc only is), λ is. absurd (cc only is))
+
+-- slot が全部埋まっていれば、どの状態でも眠れる
+full_may_sleep : (door : Door) (records : List (List Exchange))
+    → ((number : ℕ) → number < slots → get_or records number [] ≡ [] → ⊥) → MaySleep door records
+full_may_sleep _ _ taken _ = taken
+
+-- 確かめないと眠れないのは、新しい接続の知らせを受けたときだけ
+unsure_only_when_due : (is_unsure due ≡ true) × (is_unsure quiet_door ≡ false) × (is_unsure queued ≡ false) × (is_unsure overdue ≡ false)
+    × (is_unsure refused ≡ false) × (is_unsure shut ≡ false)
+unsure_only_when_due = (refl, refl, refl, refl, refl, refl)
+
+-- 譲らせるのは、待たせているときと、待ち受けをやめたあとだけ。ほかの状態で、遊んでいる接続を閉じる必要はない
+presses_only_then : (is_pressing quiet_door ≡ false) × (is_pressing due ≡ false) × (is_pressing queued ≡ false) × (is_pressing refused ≡ false)
+presses_only_then = (refl, refl, refl, refl)
+
+-- 終わるよう頼まれたあとは、もう受け付けない
+takes_none_after_call : (takes_new called ≡ false) × (takes_new shut ≡ false)
+takes_none_after_call = (refl, refl)
+
+-- 準備ができたとき、応じていない知らせはない
+owes_nothing_at_first : (listener epoll : ℕ) (calls : List Exchange) → Prepared listener epoll calls
+    → (owed : List Bool) × ((number : ℕ) → number < slots → get_or owed number false ≡ false)
+      × Between listener epoll (replicate slots []) owed quiet_door calls
+owes_nothing_at_first _ _ calls is = (replicate slots false, λ _ few. get_or-replicate false false slots few, ready calls is)
+
+-- 番が終わった slot には、応じていない知らせが残らない
+turn_settles : (listener epoll number : ℕ) (records : List (List Exchange)) (owed : List Bool) (door : Door) (before now left : List Exchange)
+    → number < slots → Between listener epoll records owed door before → is_called door ≡ false
+    → Admits door (get_or records number []) now → Handles (get_or owed number false) now left
+    → Yields listener epoll number door (get_or records number []) left
+    → Turned listener epoll number (get_or records number [] ++ now) left
+    → Between listener epoll (set records number left) (set owed number false) door (before ++ now)
+turn_settles _ _ number records owed door before now left few it calm admits handles yields turned =
+    turn number records owed door before now left few it calm admits handles yields turned
+
+-- 待ち受けをやめ、32 個の slot が全部空けば、終わってよい
+done_when_empty : (listener epoll : ℕ) (records : List (List Exchange)) (owed : List Bool) (calls : List Exchange)
+    → Between listener epoll records owed shut calls → ((number : ℕ) → number < slots → get_or records number [] ≡ []) → IsDone calls
+done_when_empty listener epoll records owed _ it empty_all = (listener, epoll, records, owed, it, empty_all)

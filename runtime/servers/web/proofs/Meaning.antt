@@ -1,12 +1,17 @@
 -- `Talks WebRule` から言えること。`WebServing` の `Visit` は、どの接続の記録も `WebRule` に従うと約束しているので、これはどの接続にも当てはまる。
-from Prim.Native.Nat use zero, ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use file_response, is_ready, persists, request_timeout, respond, wanted
 from Rattle.driver.specs use
-    Fetched, FileStep, Opened, Outcome, Talk, Talks, Time, Timed, Wait, begins, closing, expires, handles, loading, moves, nothing, on_file, opening, outcome_of, reading, refused, shelved, waits, worked, writing
+    Fetched, FileStep, Opened, Outcome, Talk, Talks, Time, Timed, Wait, begins, closing, ended, expires, failed, going, handles, is_late, loading, moves, nothing, on_file, opening, outcome_of, reading, refused, shelved, waits, worked, writing
+from Rattle.driver.types use Each, Limit, Total
+from Rattle.files.specs use path_of
 from Rattle.std.specs.Lemmas.Io use take-drop
 from Rattle.std.specs.System.Io use bytes_read, count_of
-from Rattle.web.specs.Talking use Dialogue, Responds, WebRule, fresh, most_requests
-from native.List use drop, take
-from std.Bool use Bool
+from Rattle.web.specs.Talking use
+    Answers, Asks, Concluded, Dialogue, IsRead, IsReady, IsYoung, MayRead, OfHeld, Responds, WebEnds, WebRule, fixed, found, fresh, from_file, idle_limit, lifetime,
+    may_be_late, most_requests, read_limit, replied, time_limit, too_late, whole
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -74,3 +79,105 @@ in_turn (moves _ talk _ (writing bytes _) _ call _ _ (_, it, _) _ _) =
         append_assoc it.part (take count bytes) (drop count bytes ++ it.rest)
         ∙ ap (it.part ++◌) (sym (append_assoc (take count bytes) (drop count bytes) it.rest) ∙ ap (◌++ it.rest) (take-drop count bytes)));
     }
+
+-- ---- 規則の 1 つずつ（`tools/weaken_specs.py` が見つけたもの）
+
+-- 決めた上限。1 本の接続で 1000 個まで、1 時間まで。待つのは、それぞれ 10 秒まで
+limits_are : (most_requests ≡ 1000) × (lifetime ≡ 60 * 60) × (time_limit ≡ Total 10) × (idle_limit ≡ Each 10)
+limits_are = (refl, refl, refl, refl)
+
+-- まだ何も届いていなければ、待つ長さはそのたびに計り直す。届き始めたら、全体で 10 秒まで
+waits_differ : (byte : ℕ) (rest : List ℕ) → (read_limit [] ≡ Each 10) × (read_limit (byte ∷ rest) ≡ Total 10)
+waits_differ _ _ = (refl, refl)
+
+-- 応じてよいのは、リクエストがそろったか、4096 bytes 届いたとき
+ready_means : (input : List ℕ) → IsReady input → (is_ready input ≡ true) ⊎ (4096 ≤ length input)
+ready_means _ is = is
+
+full_is_ready : (input : List ℕ) → length input ≡ 4096 → IsReady input
+full_is_ready _ is = inr (omega only is)
+
+-- 2 個目からのリクエストを待てるのは、接続が 1 時間より新しいときだけ
+young_means : (served : ℕ) (talk : Talk) → IsYoung (suc served) talk → is_late 3600 talk.opened talk.heard ≡ false
+young_means _ _ is = is
+
+-- **読んでよいとき。** 前の応答を全部送り終えていて、今のリクエストはまだそろわず、4096 bytes より短く、file も開いていない
+when_to_read : (talk : Talk) (limit : Limit) → WebRule talk (reading limit)
+    → (past input : List ℕ) × (served : ℕ) × (past ++ input ≡ talk.received) × Dialogue served past talk.sent talk.files
+      × (limit ≡ read_limit input) × (is_ready input ≡ false) × (length input < 4096) × (talk.wrote ≡ true → input ≡ [])
+      × (talk.stopped ≡ false) × (talk.held ≡ none) × (served < 1000) × (input ≡ [] → IsYoung served talk)
+when_to_read _ _ it =
+    (it.past, it.input, it.served, it.received, it.before, it.limit_is, it.unready, it.short, it.after_write, it.goes, it.closed, it.few, it.young)
+
+-- **書いてよいとき。** そろったリクエストへの正しい応答の、まだ送っていない部分だけ。file は閉じてある
+when_to_write : (talk : Talk) (bytes : List ℕ) (limit : Limit) → WebRule talk (writing bytes limit)
+    → (limit ≡ Total 10) × (talk.held ≡ none)
+      × ((past input said part rest : List ℕ) × (stays : Bool) × (earlier used : List Fetched) × (served : ℕ) × (served < 1000)
+        × Dialogue served past said earlier × (past ++ input ≡ talk.received) × (said ++ part ≡ talk.sent) × (earlier ++ used ≡ talk.files)
+        × Responds stays (may_be_late part talk.late) input used (part ++ (bytes ++ rest)))
+when_to_write _ _ _ (limit_is, it, closed) =
+    (limit_is, closed, (it.past, it.input, it.said, it.part, it.rest, it.stays, it.earlier, it.used, it.served, it.few, it.before, it.received, it.sent, it.files, it.responds))
+
+-- **file を開いてよいとき。** そろったリクエストが、その名前を指しているときだけ
+when_to_open : (talk : Talk) (path : List ℕ) → WebRule talk (on_file (opening path))
+    → (name past input : List ℕ) × (with_body : Bool) × (served : ℕ) × (path ≡ path_of name) × (wanted input ≡ some (name, with_body))
+      × IsReady input × (past ++ input ≡ talk.received) × Dialogue served past talk.sent talk.files × (served < 1000)
+when_to_open _ _ (name, it, is) = (name, it.past, it.input, it.with_body, it.served, is, it.is_wanted, it.ready, it.received, it.before, it.few)
+
+held_is : {P : Fetched → Type 0} (held : Option Opened) → OfHeld held P → (it : Opened) × (held ≡ some it) × P it.got
+held_is none never = absurd never
+held_is (some it) facts = (it, refl, facts)
+
+-- file を読んでよいのは、まだ続きがあり、合わせて 64 KiB に収まるときだけ
+when_to_load : (talk : Talk) (file size : ℕ) → WebRule talk (on_file (loading file size))
+    → (it : Opened) × (talk.held ≡ some it) × ((it.got.progress ≡ going) × (length it.got.contents + size ≤ 65536))
+when_to_load talk _ _ may = held_is talk.held may
+
+may_fill_up : (talk : Talk) (file size : ℕ) (it : Opened) → talk.held ≡ some it → it.got.progress ≡ going
+    → length it.got.contents + size ≡ 65536 → WebRule talk (on_file (loading file size))
+may_fill_up _ _ _ _ held goes fills = rw held (goes, omega only fills)
+
+-- 閉じてよいのは、終わりまで読んだか、失敗したか、上限まで読んだとき
+when_to_close : (talk : Talk) (file : ℕ) → WebRule talk (on_file (closing file))
+    → (it : Opened) × (talk.held ≡ some it) × (it.got.progress ≡ going → 65536 ≤ length it.got.contents)
+when_to_close talk _ may = held_is talk.held may
+
+full_is_read : (it : Fetched) → length it.contents ≡ 65536 → IsRead it
+full_is_read _ full _ = omega only full
+
+-- **応答の理由。** file でないなら何も開かず、file なら、頼まれた名前で開いて、読めるだけ読んだもの
+answers_for_a_reason : (stays : Bool) (input : List ℕ) (used : List Fetched) (response : List ℕ) → Answers stays input used response
+    → ((wanted input ≡ none) × (used ≡ []) × (response ≡ respond stays input))
+      ⊎ ((name : List ℕ) × (with_body : Bool) × (got : Fetched) × (wanted input ≡ some (name, with_body)) × (got.path ≡ path_of name) × IsRead got
+        × (used ≡ [ got ]) × (response ≡ file_response stays input name with_body (found got)))
+answers_for_a_reason _ _ _ _ (fixed none_wanted) = inl (none_wanted, refl, refl)
+answers_for_a_reason _ _ _ _ (from_file name with_body got asks path_is all) = inr (name, with_body, got, asks, path_is, all, refl, refl)
+
+-- 応答し終えて続けているなら、どのリクエストも、続けてよいもので、正しく答えてある
+replied_well : (served : ℕ) (received sent : List ℕ) (files : List Fetched) → Dialogue (suc served) received sent files
+    → (past input said response : List ℕ) × (earlier used : List Fetched) × Dialogue served past said earlier × (persists input ≡ true)
+      × Answers true input used response × (received ≡ past ++ input) × (sent ≡ said ++ response) × (files ≡ earlier ++ used)
+replied_well _ _ _ _ (replied _ past said earlier input used response before stays answers) =
+    (past, input, said, response, earlier, used, before, stays, answers, refl, refl, refl)
+
+-- 返してよいのは、そろったリクエストへの正しい応答か、途中で時間切れになったときの 408 だけ
+responds_for_a_reason : (stays late : Bool) (input : List ℕ) (used : List Fetched) (response : List ℕ) → Responds stays late input used response
+    → (IsReady input × (stays ≡ true → persists input ≡ true) × Answers stays input used response)
+      ⊎ ((stays ≡ false) × (late ≡ true) × (input ≡ [] → ⊥) × (is_ready input ≡ false) × (used ≡ []) × (response ≡ request_timeout))
+responds_for_a_reason _ _ _ _ _ (whole _ _ ready stays_well answers) = inl (ready, stays_well, answers)
+responds_for_a_reason _ _ _ _ _ (too_late closes_it is_late_now some_came unready) = inr (closes_it, is_late_now, some_came, unready, refl, refl)
+
+-- **終えてよいのは、もう進まないか、「閉じる」と伝えた応答を全部送ったとき。** どちらでも、file は閉じてある
+when_to_end : (talk : Talk) → WebEnds talk
+    → (talk.held ≡ none)
+      × ((talk.stopped ≡ true)
+        ⊎ ((past input said response : List ℕ) × (earlier used : List Fetched) × (served : ℕ) × (late : Bool) × (served < 1000)
+          × Dialogue served past said earlier × (past ++ input ≡ talk.received) × (said ++ response ≡ talk.sent) × (earlier ++ used ≡ talk.files)
+          × Responds false late input used response))
+when_to_end _ (closed, inl stopped) = (closed, inl stopped)
+when_to_end _ (closed, inr it) =
+    (closed, inr (it.past, it.input, it.said, it.response, it.earlier, it.used, it.served, it.late, it.few, it.before, it.received, it.sent, it.files, it.responds))
+
+-- 書き始めた応答の残りは、直前の処理が時間切れだったかどうかによらず書ける
+goes_on_writing : (byte : ℕ) (rest : List ℕ) (late : Bool) → (may_be_late (byte ∷ rest) late ≡ true) × (may_be_late [] late ≡ late)
+goes_on_writing _ _ _ = (refl, refl)

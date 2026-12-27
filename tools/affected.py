@@ -16,7 +16,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 変わったら `all` と同じ範囲を検査し直すもの。検査の仕組みそのものも含む（壊れていれば、以後の検査が信用できない）
 COMMON = {"MODULE.bazel", "MODULE.bazel.lock", ".bazelrc", ".bazelversion", "check.sh", "ci/image", "ci/run.sh",
-          "tools/affected.py", "tools/bazel.sh", "tools/record_refusals.py", ".github/workflows/proofs.yml"}
+          "tools/affected.py", "tools/bazel.sh", "tools/record_refusals.py", "tools/refusal_place.py", ".github/workflows/proofs.yml"}
 
 
 def git(*words):

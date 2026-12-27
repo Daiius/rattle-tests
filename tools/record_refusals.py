@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""壊した版がすべて拒否されたかを out/broken.log から判定する。check.sh が呼ぶ。
+"""壊した版がすべて拒否されたかを out/broken.log から判定する。check.sh が呼ぶ。拒否の理由が壊した所を指しているかは、refusal_place.py が見る。
 
 「開始地点」と「結果」を broken/results.md に記録し、ビルドの中間生成物を消す。一部だけを検査したときは、その版の節だけを差し替える。
 
@@ -11,6 +11,8 @@ import re
 import shutil
 import subprocess
 import sys
+
+from refusal_place import complaint
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG = ROOT / "out/broken.log"
@@ -25,19 +27,25 @@ def digest(folder):
 
 
 def reasons():
-    """log から、パッケージごとの error と goal を集める。
+    """log から、パッケージごとの error と goal と、error の場所を集める。
 
     検査が「証明が正しくない」と答えて終わったもの（Exit 1）だけを数える。メモリ不足や timeout で止まったものは、拒否ではない。
     """
-    found, package = {}, None
+    found, places, package, waiting = {}, {}, None, False
     for line in LOG.read_text(errors="replace").splitlines():
         if it := re.search(r"Checking the (?:theorem|contracts) of //([^\s:]+):.* failed: \(Exit 1\)", line):
-            package = it[1]
+            package, waiting = it[1], False
         elif line.startswith("ERROR:"):
             package = None
+        elif package and waiting and (it := re.match(r"\s*--> (\S+?):(\d+):", line)):
+            places[package][-1] = (places[package][-1][0], (it[1], int(it[2])))
+            waiting = False
         elif package and re.match(r"\s*(error:|goal )", line):
             found.setdefault(package, {})[" ".join(line.split())[:160]] = None
-    return {name: list(lines) for name, lines in found.items()}
+            if line.startswith("error:"):
+                places.setdefault(package, []).append((line, None))
+                waiting = True
+    return {name: list(lines) for name, lines in found.items()}, places
 
 
 def drop_outputs(package):
@@ -50,11 +58,15 @@ def drop_outputs(package):
 
 
 packages = sys.argv[1:]
-why = reasons()
+why, places = reasons()
 missed = [package for package in packages if not why.get(package)]
 for package in missed:
     print(f"拒否されていない: {package}")
-print(f"正しく拒否された: {len(packages) - len(missed)} / {len(packages)} 件")
+# 拒否はされたが、壊した所が見つかったとは言えないもの
+doubtful = {package: it for package in packages if why.get(package) and (it := complaint(package, places.get(package, [])))}
+for package, it in doubtful.items():
+    print(f"理由が違う: {package}: {it}")
+print(f"正しく拒否された: {len(packages) - len(missed) - len(doubtful)} / {len(packages)} 件")
 
 # CI の image に入れた Rattle には git の履歴がない。記録は手元で付けるものなので、そのときは省く。
 if (ROOT.parent / "rattle/.git").exists():
@@ -76,4 +88,4 @@ if (ROOT.parent / "rattle/.git").exists():
                         + "".join(f"\n## {sections[name]}" for name in sorted(sections)))
 for package in packages:
     drop_outputs(package)
-sys.exit(bool(missed))
+sys.exit(bool(missed or doubtful))

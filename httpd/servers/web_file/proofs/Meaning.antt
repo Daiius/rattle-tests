@@ -4,22 +4,23 @@ from RattleGenerated.Prelude use ThisTarget
 mod Meaning ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.answers.specs use is_ready, persists, request_timeout, respond, wanted
-from Rattle.files.specs use largest, path_of
-from Rattle.request.specs use asks_range, lacks_tag, line, names_tag, text
+from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, request_timeout, respond, wanted
+from Rattle.files.specs use largest, located, outside, partial_page, path_of, tagged_page
+from Rattle.request.specs use Asked, asks_range, lacks_tag, line, names_tag, text
 from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
 from Rattle.std.specs.System.Fs.Control use IsClock, IsShutdown
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read
+from Rattle.std.specs.System.Sockets use address_bytes
 from Rattle.web_file.specs.Rules use
     Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Serving, Wants,
-    accept_flags, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, heard, hears, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
-    paused, ran_out, read, refused, reuses, said, says, sets_up, stale, shuts, skipped, tag_for, timed, timed_out, too_large, unread, waited, waits, watches, watches_again, whole, whole_request
+    accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, heard, hears, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
+    paused, ran_out, read, refused, reuses, said, says, sent, sets_up, stale, shuts, skipped, tag_for, timed, timed_out, too_large, too_large_answer, unread, waited, waits, watches, watches_again, whole, whole_request
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, a_start, history, then_call
 from RattleIntegers.Integer use negsuc, pos
-from native.Bool use leb
+from native.Bool use leb, ltb
 from native.List use length
 from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -511,6 +512,58 @@ from_this_log _ _ _ _ facts = facts
 every_call_is_next : (earlier : Log) (session : ℕ) (call : Exchange) → Serving (then_call earlier session call)
     → Serving earlier × IsNext earlier call session
 every_call_is_next _ _ _ facts = facts
+
+-- ---- 値の誤り（`tools/weaken_specs.py` が見つけたもの）
+
+-- 待ち受けるのは 127.0.0.1 の 18085 番だけ。bytes の並びは std の仕様に従う
+only_from_here : address ≡ address_bytes (inl (record { ip = 127 * 2 ^ 24 + 1; port = 18085 }))
+only_from_here = refl
+
+-- 上限より小さい file は、中身を送る
+small_is_sent : (stays : Bool) (input name tag contents : List ℕ) (with_body : Bool) → length contents < largest
+    → file_answer stays input name with_body (read tag contents) ≡ sent stays input tag name contents with_body
+small_is_sent _ _ _ _ contents _ small = let fits : ltb (length contents) largest ≡ true = grind only small in rw fits refl
+
+-- 上限に達した file は、途中までかもしれないので送らず、500 を返す
+full_is_refused : (stays : Bool) (input name tag contents : List ℕ) (with_body : Bool) → largest ≤ length contents
+    → file_answer stays input name with_body (read tag contents) ≡ too_large_answer stays with_body
+full_is_refused _ _ _ _ contents _ big = let over : ltb (length contents) largest ≡ false = grind only big in rw over refl
+
+-- その 500 も、HEAD には本文を付けない
+no_body_for_head : (stays : Bool) → (too_large_answer stays true ≡ file_too_large stays) × (too_large_answer stays false ≡ head_of (file_too_large stays))
+no_body_for_head _ = (refl, refl)
+
+-- HEAD と空の file では、範囲を頼まれても、全体への応答を返す
+head_is_whole : (stays : Bool) (input tag name contents : List ℕ) → sent stays input tag name contents false ≡ tagged_page tag name contents false stays
+head_is_whole _ _ _ _ _ = refl
+
+empty_is_whole : (stays : Bool) (input tag name : List ℕ) → sent stays input tag name [] true ≡ tagged_page tag name [] true stays
+empty_is_whole _ _ _ _ = refl
+
+-- 1 byte でも中身があれば、GET で頼まれた範囲に従う。範囲の中ならその部分を、外なら 416 を返す
+range_is_kept : (stays : Bool) (input tag name rest : List ℕ) (byte start stop : ℕ) (asked : Asked)
+    → asks_range input tag ≡ some asked → located (length (byte ∷ rest)) asked ≡ some (start, stop)
+    → sent stays input tag name (byte ∷ rest) true ≡ partial_page tag name (byte ∷ rest) start stop stays
+range_is_kept _ _ _ _ rest byte _ _ _ asks inside =
+    let some_bytes : ltb 0 (length (byte ∷ rest)) ≡ true = grind only in rw (some_bytes, asks, inside) refl
+
+range_outside : (stays : Bool) (input tag name rest : List ℕ) (byte : ℕ) (asked : Asked)
+    → asks_range input tag ≡ some asked → located (length (byte ∷ rest)) asked ≡ none
+    → sent stays input tag name (byte ∷ rest) true ≡ outside tag (length (byte ∷ rest)) stays
+range_outside _ _ _ _ rest byte _ asks beyond =
+    let some_bytes : ltb 0 (length (byte ∷ rest)) ≡ true = grind only in rw (some_bytes, asks, beyond) refl
+
+-- 1 byte だけ届いて時間切れになったときも、408 を返せる
+one_byte_can_time_out : (calls : List Exchange) (descriptor started now byte : ℕ)
+    → Hearing calls descriptor started (some now) [ byte ] → is_late started now ≡ true → HasHeard calls descriptor [ byte ] true
+one_byte_can_time_out calls descriptor started now byte hearing late = ran_out calls descriptor [ byte ] started now hearing late omega
+
+-- 読み捨てた大きさは、書き込み側を閉じたところから、0 で数え始める
+drains_from_zero : (late : Bool) (input response : List ℕ) (calls : List Exchange) (descriptor started code : ℕ) (last : Option ℕ) (call clock : Exchange)
+    → Saying false late input response calls descriptor started last response → IsShutdown descriptor 1 call → call.result ≡ pos code → Reads clock
+    → Draining ((calls ++ [ call ]) ++ [ clock ]) descriptor (reading clock) (some (reading clock)) 0
+drains_from_zero late input response calls descriptor started code last call clock over shut ok reads =
+    half_closed late input response calls descriptor started last call clock over shut (code, ok) reads
 
 -- ---- 前提を満たす例
 
