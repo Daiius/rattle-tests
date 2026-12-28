@@ -88,27 +88,36 @@ length_take _ zero _ = refl
 length_take [] (suc n) less = absurd (omega only less)
 length_take (x ∷ rest) (suc n) less = ap suc (length_take rest n (omega only less))
 
--- 1 行目を前へ写し、空いた 37 bytes に `line` を書くと、`line` が 1 行目の後ろに入る
-pub put_in : (place line : List ℕ) (size count : ℕ) → length line ≡ 37 → 37 + size ≤ length place → count ≤ size
-    → let response = take size (drop 37 place) in
-      let moved = take count (drop 37 place) ++ drop count place in
-      take (37 + size) (take count moved ++ (line ++ drop 37 (drop count moved)))
+-- 1 行目を前へ写し、空いた `width` bytes に `line` を書くと、`line` が 1 行目の後ろに入る
+pub put_in : (width : ℕ) (place line : List ℕ) (size count : ℕ) → length line ≡ width → width + size ≤ length place → count ≤ size
+    → let response = take size (drop width place) in
+      let moved = take count (drop width place) ++ drop count place in
+      take (width + size) (take count moved ++ (line ++ drop width (drop count moved)))
       ≡ take count response ++ (line ++ drop count response)
-put_in place line size count long fits within =
-    let front = take count (drop 37 place) in
-    let front_size : length front ≡ count = length_take (drop 37 place) count (omega only (length_drop 37 place, fits, within)) in
+put_in width place line size count long fits within =
+    let front = take count (drop width place) in
+    let front_size : length front ≡ count = length_take (drop width place) count (omega only (length_drop width place, fits, within)) in
     rw (take_same front (drop count place) count front_size, drop_front front (drop count place) count front_size,
-        drop_twice place count 37, take_less (drop 37 place) count size within, drop_less (drop 37 place) count size within,
-        drop_twice place 37 count)
-      (ap (λ k. take k (front ++ (line ++ drop (count + 37) place))) {y = count + (37 + (size - count))} (omega only within)
-        ∙ take_front front (line ++ drop (count + 37) place) count (37 + (size - count)) front_size
-        ∙ ap (λ k. front ++ k) (take_front line (drop (count + 37) place) 37 (size - count) long)
-        ∙ ap (λ k. front ++ (line ++ take (size - count) (drop k place))) {y = 37 + count} omega)
+        drop_twice place count width, take_less (drop width place) count size within, drop_less (drop width place) count size within,
+        drop_twice place width count)
+      (ap (λ k. take k (front ++ (line ++ drop (count + width) place))) {y = count + (width + (size - count))} (omega only within)
+        ∙ take_front front (line ++ drop (count + width) place) count (width + (size - count)) front_size
+        ∙ ap (λ k. front ++ k) (take_front line (drop (count + width) place) width (size - count) long)
+        ∙ ap (λ k. front ++ (line ++ take (size - count) (drop k place))) {y = width + count} omega)
 
 -- `copy_within` で前へ写したもの
-pub moved_to : (place : List ℕ) (count from until : ℕ) {after : List ℕ} → from ≡ 37 → until ≡ 37 + count
+pub moved_to : (width : ℕ) (place : List ℕ) (count from until : ℕ) {after : List ℕ} → from ≡ width → until ≡ width + count
     → after ≡ take (until - from) (drop from place) ++ drop (0 + (until - from)) place
-    → after ≡ take count (drop 37 place) ++ drop count place
-moved_to place count from until begins ends is =
+    → after ≡ take count (drop width place) ++ drop count place
+moved_to width place count from until begins ends is =
     let size : until - from ≡ count = omega only (begins, ends) in
-    is ∙ rw (size, begins) (ap (λ k. take count (drop 37 place) ++ drop k place) {x = 0 + count} omega)
+    is ∙ rw (size, begins) (ap (λ k. take count (drop width place) ++ drop k place) {x = 0 + count} omega)
+
+-- 行を入れないときは、全部を先頭へ移すだけ
+pub all_moved : (width : ℕ) (place : List ℕ) (size from until : ℕ) {after : List ℕ} → from ≡ width → until ≡ width + size
+    → width + size ≤ length place → after ≡ take (until - from) (drop from place) ++ drop (0 + (until - from)) place
+    → take size after ≡ take size (drop width place)
+all_moved width place size from until begins ends fits is =
+    ap (take size) (moved_to width place size from until begins ends is)
+    ∙ take_same (take size (drop width place)) (drop size place) size
+        (length_take (drop width place) size (omega only (length_drop width place, fits)))

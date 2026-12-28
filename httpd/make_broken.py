@@ -95,6 +95,9 @@ REQUEST = {
     "if_match_takes_weak": ("`If-Match` でも `W/` を外して比べる。中身が同じとは限らない印で、範囲の続きを渡してしまう。",
                             'if weak && it.starts_with(b"W/") {', 'if it.starts_with(b"W/") {'),
     "if_match_as_none": ("`If-Match` がなくても、求める印が違うとみなす。", "Some(found) => !found,\n        None => false,", "Some(found) => !found,\n        None => true,"),
+    "date_beats_tag": ("印で尋ねるヘッダーがあっても、日付の条件を読む。", "let Some(None) = lone(line.rest, over) else {", "let Some(None) = lone(line.rest, b\"\") else {"),
+    "keeps_front_blanks": ("日付の前の空白を除かない。", "Some(trim_end(skip_blanks(value)))", "Some(trim_end(value.split_at(0).1))"),
+    "cuts_last_letter": ("後ろの空白を除くつもりで、最後の 1 文字も落とす。", "return value.split_at(size).0;", "return value.split_at(size - 1).0;"),
     "last_row_only": ("`If-None-Match` がいくつかの行に分かれていると、最後の 1 行しか見ない。",
                       "found = noted(name, weak, tag, found, header);", "found = noted(name, weak, tag, None, header);"),
     # ---- `Range`
@@ -371,20 +374,26 @@ WEB_FILE = {
                          "linux::epoll_ctl_mod(epoll, 3, listener, Some(&ARRIVALS))", "linux::epoll_ctl_del(epoll, 2, listener)"),
     "follows_symlinks": ("O_NOFOLLOW を付けずに開く。`public/` の中の symlink から外の file を返してしまう。",
                          "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0x80900;"),
-    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(session, request, name, &mut tag);",
-                      "let found = fetch(session, request, b\"hello.html\", &mut tag);"),
+    "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(today, session, request, name, &mut tag, &mut written);",
+                      "let found = fetch(today, session, request, b\"hello.html\", &mut tag, &mut written);"),
     "sends_from_start": ("続きではなく、応答を最初から送り直す。", "let (_, rest) = response.split_at(start);",
                          "let (_, rest) = response.split_at(0);"),
     "always_unmodified": ("client が印を持っていると言っていなくても、304 を返す。client には見せるものがない。",
-                          "if names_tag(request, tag) {",
-                          'if names_tag(b"GET / HTTP/1.1\\r\\nHost: a\\r\\nIf-None-Match: *\\r\\n\\r\\n", tag) {'),
+                          "if has_it(today, request, tag, *changed) {",
+                          'if has_it(today, b"GET / HTTP/1.1\\r\\nHost: a\\r\\nIf-None-Match: *\\r\\n\\r\\n", tag, *changed) {'),
     "outside_as_whole": ("file の外を頼まれたときに、416 ではなく全体を 200 で返す。", "None => build_outside(page, tag, count, stays),",
                          "None => build_tagged(page, tag, name, contents, with_body, stays),"),
     "stays_after_cut": ("応答を送り終える前に時間切れになっても、次のリクエストを待つ。",
                         "            return false;\n        };\n        let (_, rest)", "            return true;\n        };\n        let (_, rest)"),
-    "guesses_date": ("時計を読めたのに、`Date` に別の時刻を書く。", "if seconds < END_OF_TIME { Some(seconds) } else { None }",
-                     "if seconds < END_OF_TIME { Some(seconds / 60 * 60) } else { None }"),
+    "guesses_date": ("時計を読めたのに、`Date` に別の時刻を書く。", "let seconds = passed.as_secs();\n    if seconds < END_OF_TIME { Some(seconds) } else { None }",
+                     "let seconds = passed.as_secs();\n    if seconds < END_OF_TIME { Some(seconds / 60 * 60) } else { None }"),
     "drops_date": ("時計を読めたのに、`Date` を付けない。", "stamp(&mut *whole, size, today)", "stamp(&mut *whole, size, None)"),
+    "other_change": ("`Last-Modified` に、更新時刻ではない数を書く。", "*changed = written_at(seconds);", "*changed = written_at(bytes);"),
+    "from_the_future": ("更新時刻が `Date` より後でも、そのまま伝える。", "Some(if seconds < now { seconds } else { now })",
+                        "Some(if seconds < now { seconds } else { seconds })"),
+    "refuses_same": ("`If-Unmodified-Since` が更新時刻と同じでも断る。", "Some(date), Some(changed)) => date < changed,", "Some(date), Some(changed)) => date <= changed,"),
+    "holds_older": ("更新時刻より前の `If-Modified-Since` にも、304 を返す。変わった file が client に届かない。",
+                    "Some(date), Some(changed)) => changed <= date,", "Some(date), Some(changed)) => date <= changed,"),
 }
 
 
@@ -439,6 +448,7 @@ DATES = {
     # ---- 応答に入れる
     "date_first": ("`Date` の行を、1 行目より前に入れる。", "first_size(place.split_at(LINE).1.split_at(size).0)",
                    "first_size(place.split_at(LINE).1.split_at(0).0)"),
+    "leaves_gap": ("`Last-Modified` を付けないとき、応答を先頭へ動かすのを忘れる。", "place.copy_within(NOTE..NOTE + size, 0);", "place.copy_within(NOTE..NOTE, 0);"),
     "copies_short": ("1 行目を 1 byte 短く写す。", "place.copy_within(LINE..LINE + count, 0);", "place.copy_within(LINE..LINE + count.saturating_sub(1), 0);"),
 }
 

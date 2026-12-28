@@ -7,9 +7,9 @@
 #![targets("x86_64-linux")]
 
 use answers::{file_too_large, is_ready, persists, respond, late_answer, wanted};
-use dates::{LINE, stamp};
+use dates::{LINE, NOTE, note, read_date, stamp};
 use files::{LARGEST, PAGE, TAG, append, build_not_the_same, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
-use request::{asks_range, lacks_tag, names_tag};
+use request::{asks_range, lacks_tag, modified_since, names_tag, unmodified_since};
 use std::cell::Cell;
 use std::fs::logged::{FileSession, Logged, file_session};
 use std::future::Future;
@@ -49,8 +49,8 @@ const ACCEPT_FLAGS: u32 = 0x80800;
 const OPEN_FLAGS: u32 = 0xa0900;
 /// 待ち受ける socket の登録。EPOLLIN + EPOLLET で、目印は 32（どの slot の番号でもない）
 const ARRIVALS: [u8; EVENT] = [1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0];
-/// 応答を組み立てる場所の大きさ。先頭は、`Date` の行を入れるために空けておく
-const WHOLE: usize = LINE + PAGE;
+/// 応答を組み立てる場所の大きさ。先頭は、`Date` と `Last-Modified` の行を入れるために空けておく
+const WHOLE: usize = LINE + NOTE + PAGE;
 /// 日付に書けるのは、この手前まで。10000 年の初め
 const END_OF_TIME: u64 = 253402300800;
 /// AF_INET、ポート 18085、127.0.0.1
@@ -151,7 +151,8 @@ fn is_late(connection: &mut Connection, started: Instant, limit: u128) -> Option
 /// いまの時刻（1970 年の初めからの秒数）。時計が読めないか、日付に書けない時刻なら `None`。
 fn read_today(connection: &mut Connection) -> Option<u64>
     requires claim { specs.IsClaim File-ghosts.allows }
-    ensures { specs.Tells connection.old.file connection.new.file result }
+    ensures tells { specs.Tells connection.old.file connection.new.file result }
+    ensures writable { specs.IsWritable result }
 {
     let Ok(now) = connection.system_now() else {
         return None;
@@ -161,6 +162,75 @@ fn read_today(connection: &mut Connection) -> Option<u64>
     };
     let seconds = passed.as_secs();
     if seconds < END_OF_TIME { Some(seconds) } else { None }
+}
+
+/// 日付に書ける更新時刻か。
+fn written_at(seconds: u64) -> Option<u64>
+    ensures { result ≡ specs.written_at seconds }
+{
+    if seconds < END_OF_TIME { Some(seconds) } else { None }
+}
+
+/// 応答で伝える更新時刻。いまの時刻より後なら、いまの時刻にする。
+fn told(today: Option<u64>, changed: Option<u64>) -> Option<u64>
+    requires { specs.IsWritable today }
+    ensures value { result ≡ specs.told today changed }
+    ensures writable { specs.IsWritable result }
+{
+    let (Some(now), Some(seconds)) = (today, changed) else {
+        return None;
+    };
+    Some(if seconds < now { seconds } else { now })
+}
+
+/// `found` の中身を返すなら、その更新時刻。
+fn changed_in(found: &Found, changed: Option<u64>, tag: &[u8]) -> Option<u64>
+    requires { specs.HasRoom found.now }
+    ensures { result ≡ specs.changed_in (specs.found_as found.now tag.now changed) }
+{
+    match found {
+        Found::Read(_, count) if *count < LARGEST => changed,
+        _ => None,
+    }
+}
+
+/// 頼まれた日付。読めなければ、条件がないのと同じに扱う。
+fn date_in(today: Option<u64>, value: Option<&[u8]>) -> Option<u64>
+    requires { specs.IsWritable today }
+    ensures { result ≡ specs.date_in today (elim value [ Some value ↦ Some value.now | None ↦ None ]) }
+{
+    let (Some(now), Some(value)) = (today, value) else {
+        return None;
+    };
+    read_date(now, value)
+}
+
+/// client が求めているのが、いまの file ではないか。
+fn refuses(today: Option<u64>, request: &[u8], tag: &[u8], changed: Option<u64>) -> bool
+    requires { specs.IsWritable today }
+    ensures { result ≡ specs.refuses today request.now tag.now changed }
+{
+    if lacks_tag(request, tag) {
+        return true;
+    }
+    match (date_in(today, unmodified_since(request)), changed) {
+        (Some(date), Some(changed)) => date < changed,
+        _ => false,
+    }
+}
+
+/// client が、いまの file をもう持っているか。
+fn has_it(today: Option<u64>, request: &[u8], tag: &[u8], changed: Option<u64>) -> bool
+    requires { specs.IsWritable today }
+    ensures { result ≡ specs.has_it today request.now tag.now changed }
+{
+    if names_tag(request, tag) {
+        return true;
+    }
+    match (date_in(today, modified_since(request)), changed) {
+        (Some(date), Some(changed)) => changed <= date,
+        _ => false,
+    }
 }
 
 /// リクエストを、応答できるだけ届くまで読み、`place` の先頭に置く。届いた大きさと、時間切れになったかを返す。
@@ -211,17 +281,18 @@ async fn receive(connection: &mut Connection, place: &mut [u8], yields: bool, cr
     Some((size, false))
 }
 
-/// `public/` の中の file を開き、印を `tag` に置き、読み、閉じる。client がその印を持っていれば、読まずに閉じる。
-fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8]) -> Found
+/// `public/` の中の file を開き、印を `tag` に、更新時刻を `changed` に置き、読み、閉じる。client がもう持っていれば、読まずに閉じる。
+fn fetch(today: Option<u64>, session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8], changed: &mut Option<u64>) -> Found
     requires claim { specs.IsClaim FileSession-ghosts.allows }
     requires begun { specs.HasBegun session }
     requires fits { specs.is_file_name name.now ≡ true }
     requires asked { specs.WantedFromNowOn session.run name.now }
+    requires today { specs.IsWritable today }
     requires tag_fits { length tag.old ≡ 50 }
     ensures room { specs.HasRoom result }
     ensures tag_room { length tag.new ≡ 50 }
-    ensures read { specs.FetchedFromNowOn session.run name.now (specs.found_as result tag.new) }
-    ensures right { specs.IsRight request.now (specs.found_as result tag.new) }
+    ensures read { specs.FetchedFromNowOn session.run name.now (specs.found_as result tag.new changed.new) }
+    ensures right { specs.IsRight today request.now (specs.found_as result tag.new changed.new) }
 {
     let mut path = [0; 128];
     let size = append(&mut path, 0, b"public/");
@@ -244,13 +315,15 @@ fn fetch(session: FileSession, request: &[u8], name: &[u8], tag: &mut [u8]) -> F
         let _ = file.close();
         return Found::TooLarge;
     }
-    write_tag(tag, bytes, status.mtime().cast_unsigned(), status.mtime_nsec().cast_unsigned());
-    // `If-Match` は、ほかの条件より先に見る（13.2.2 節）
-    if lacks_tag(request, tag) {
+    let seconds = status.mtime().cast_unsigned();
+    write_tag(tag, bytes, seconds, status.mtime_nsec().cast_unsigned());
+    *changed = written_at(seconds);
+    // 断る条件を、ほかの条件より先に見る（13.2.2 節）
+    if refuses(today, request, tag, *changed) {
         let _ = file.close();
         return Found::Stale;
     }
-    if names_tag(request, tag) {
+    if has_it(today, request, tag, *changed) {
         let _ = file.close();
         return Found::Unread;
     }
@@ -284,7 +357,7 @@ fn answer_file(
     requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) × specs.HasRoom found }
     ensures room { length page.new ≡ 66048 }
     ensures fits { result ≤ 66048 }
-    ensures value { take result page.new ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now) }
+    ensures value { (changed : Option ℕ) → take result page.new ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now changed) }
 {
     match found {
         Found::Missing => append(page, 0, respond(stays, request)),
@@ -393,19 +466,23 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
         let stays = !late && served < REQUESTS && !crowded.get() && persists(request);
         let today = read_today(&mut connection);
         let mut place = [0; 101];
-        let page = whole.split_at_mut(LINE).1;
+        let page = whole.split_at_mut(LINE + NOTE).1;
+        let mut changed = None;
         let size = if late {
             append(page, 0, late_answer(request))
         } else {
             match wanted(request, &mut place) {
                 Some((name, with_body)) => {
                     let mut tag = [0; TAG];
-                    let found = fetch(session, request, name, &mut tag);
+                    let mut written = None;
+                    let found = fetch(today, session, request, name, &mut tag, &mut written);
+                    changed = changed_in(&found, written, &tag);
                     answer_file(stays, page, request, name, &tag, found, with_body)
                 }
                 None => append(page, 0, respond(stays, request)),
             }
         };
+        let size = note(whole.split_at_mut(LINE).1, size, told(today, changed));
         let response = stamp(&mut *whole, size, today);
         if !send(&mut connection, response, stays).await {
             return;

@@ -58,3 +58,10 @@ drop_front_is [] ys zero _ = refl
 drop_front_is [] ys (suc n) size = absurd (omega only size)
 drop_front_is (x ∷ rest) ys zero size = absurd (omega only size)
 drop_front_is (x ∷ rest) ys (suc n) size = drop_front_is rest ys n (omega only size)
+
+-- 2 回に分けて落とす
+pub drop_on : (xs : List ℕ) (a b : ℕ) → drop b (drop a xs) ≡ drop (a + b) xs
+drop_on xs zero b = ap (λ k. drop k xs) {x = b} omega
+drop_on [] (suc a) zero = ap (λ k. drop {A = ℕ} k []) {x = suc a} omega
+drop_on [] (suc a) (suc b) = ap (λ k. drop {A = ℕ} k []) {x = suc (a + suc b)} omega
+drop_on (x ∷ rest) (suc a) b = drop_on rest a b ∙ ap (λ k. drop k (x ∷ rest)) {x = suc (a + b)} omega

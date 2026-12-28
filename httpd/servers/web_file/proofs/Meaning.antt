@@ -5,9 +5,9 @@ mod Meaning ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.answers.specs use file_too_large, head_of, is_ready, late_answer, persists, respond, wanted
-from Rattle.dates.specs use stamped
+from Rattle.dates.specs use noted, read_date, stamped
 from Rattle.files.specs use largest, located, outside, partial_page, path_of, tagged_page
-from Rattle.request.specs use Asked, asks_range, lacks_tag, line, names_tag, text
+from Rattle.request.specs use Asked, asks_range, lacks_tag, line, modified_since, names_tag, text, unmodified_since
 from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate, IsShutdown
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
@@ -15,15 +15,15 @@ from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read
 from Rattle.std.specs.System.Sockets use address_bytes
 from Rattle.web_file.specs.Rules use
-    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Says, Serving, Wants, dated, dates, today_at, today_of,
-    accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, heard, hears, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
-    paused, ran_out, read, refused, reuses, said, says, sent, sets_up, stale, shuts, skipped, tag_for, timed, timed_out, too_large, too_large_answer, unread, waited, waits, watches, watches_again, whole, whole_request
+    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Says, Serving, Wants, changed_for, changed_in, date_in, dated, dates, told, today_at, today_of, written_at,
+    accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, has_it, heard, hears, is_after, is_by, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
+    paused, ran_out, read, refused, refuses, reuses, said, says, sent, sets_up, stale, shuts, skipped, tag_for, timed, timed_out, too_large, too_large_answer, unread, waited, waits, watches, watches_again, whole, whole_request
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, a_start, history, then_call
 from RattleIntegers.Integer use negsuc, pos
 from native.Bool use leb, ltb
 from native.List use length
-from std.Bool use Bool, false, true
+from std.Bool use Bool, false, true, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -33,34 +33,103 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 below : (limit spent : ℕ) → leb limit spent ≡ false → spent < limit
 below _ _ is = grind only is
 
--- ---- 304 と 412（always_unmodified、ignores_tag、ignores_if_match、none_match_first）
+-- ---- 304 と 412（always_unmodified、ignores_tag、ignores_if_match、none_match_first、ignores_since など）
 
--- 印を持っていると言っていない client に、304 は返せない
-no_304_unasked : (input tag : List ℕ) → names_tag input tag ≡ false → IsRight input (unread tag) → ⊥
-no_304_unasked _ _ none_named (_, named) = absurd (cc only (none_named, named))
+-- 日付を読めたなら、時計も読めていて、ヘッダーに日付が書いてある
+date_is_read : (today : Option ℕ) (value : Option (List ℕ)) (date : ℕ) → date_in today value ≡ some date
+    → (now : ℕ) × (written : List ℕ) × (today ≡ some now) × (value ≡ some written) × (read_date now written ≡ some date)
+date_is_read (some now) (some written) _ is = (now, written, refl, refl, is)
+date_is_read (some _) none _ is = absurd (cc only is)
+date_is_read none _ _ is = absurd (cc only is)
+
+-- client がヘッダーに書いた日付 `date` と、file の更新時刻 `at`。どちらも本当に読めたもの
+abbrev Dated : (today : Option ℕ) (header : Option (List ℕ)) (changed : Option ℕ) (date at : ℕ) → Type 0
+Dated today header changed date at =
+    (now : ℕ) × (written : List ℕ) × (today ≡ some now) × (header ≡ some written) × (read_date now written ≡ some date) × (changed ≡ some at)
+
+by_date : (today : Option ℕ) (header : Option (List ℕ)) (changed : Option ℕ) → is_by (date_in today header) changed ≡ true
+    → (date at : ℕ) × Dated today header changed date at × (at ≤ date)
+by_date today header changed is = go (date_in today header) changed refl is
+  where
+    go : (date changed' : Option ℕ) → date_in today header ≡ date → is_by date changed' ≡ true
+        → (day at : ℕ) × Dated today header changed' day at × (at ≤ day)
+    go (some date) (some at) read_so is =
+        let (now, written, a, b, c) = date_is_read today header date read_so in (date, at, (now, written, a, b, c, refl), grind only is)
+    go (some _) none _ is = absurd (cc only is)
+    go none _ _ is = absurd (cc only is)
+
+after_date : (today : Option ℕ) (header : Option (List ℕ)) (changed : Option ℕ) → is_after (date_in today header) changed ≡ true
+    → (date at : ℕ) × Dated today header changed date at × (date < at)
+after_date today header changed is = go (date_in today header) changed refl is
+  where
+    go : (date changed' : Option ℕ) → date_in today header ≡ date → is_after date changed' ≡ true
+        → (day at : ℕ) × Dated today header changed' day at × (day < at)
+    go (some date) (some at) read_so is =
+        let (now, written, a, b, c) = date_is_read today header date read_so in (date, at, (now, written, a, b, c, refl), grind only is)
+    go (some _) none _ is = absurd (cc only is)
+    go none _ _ is = absurd (cc only is)
+
+either : (a b : Bool) → a || b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true _ _ = inl refl
+either false _ is = inr is
+
+-- **304 を返せるのは、client がいまの印を挙げたか、更新時刻以降の日付を `If-Modified-Since` に書いたときだけ**
+why_304 : (today : Option ℕ) (input tag : List ℕ) (changed : Option ℕ) → IsRight today input (unread tag changed)
+    → (names_tag input tag ≡ true) ⊎ ((date at : ℕ) × Dated today (modified_since input) changed date at × (at ≤ date))
+why_304 today input tag changed (_, has) = elim (either (names_tag input tag) _ has) [
+    | inl named ↦ inl named
+    | inr dated_so ↦ inr (by_date today (modified_since input) changed dated_so)
+  ]
+
+-- **412 を返せるのは、client が別の印を求めたか、更新時刻より前の日付を `If-Unmodified-Since` に書いたときだけ**
+why_412 : (today : Option ℕ) (input tag : List ℕ) (changed : Option ℕ) → IsRight today input (stale tag changed)
+    → (lacks_tag input tag ≡ true) ⊎ ((date at : ℕ) × Dated today (unmodified_since input) changed date at × (date < at))
+why_412 today input tag changed is = elim (either (lacks_tag input tag) _ is) [
+    | inl lacks ↦ inl lacks
+    | inr dated_so ↦ inr (after_date today (unmodified_since input) changed dated_so)
+  ]
 
 -- 同じ印を持っている client に、中身を送り直せない
-no_200_again : (input tag contents : List ℕ) → names_tag input tag ≡ true → IsRight input (read tag contents) → ⊥
-no_200_again _ _ _ named (_, none_named) = absurd (cc only (none_named, named))
+no_200_again : (today : Option ℕ) (input tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) → names_tag input tag ≡ true
+    → IsRight today input (read tag changed contents) → ⊥
+no_200_again today input tag changed _ named (_, none_named) =
+    absurd (cc only (ap (◌|| is_by (date_in today (modified_since input)) changed) named, none_named))
 
--- 別の印のものを求められたら、`If-None-Match` に何があっても、304 も中身も返せない
-only_412 : (input tag contents : List ℕ) → lacks_tag input tag ≡ true
-    → (IsRight input (unread tag) → ⊥) × (IsRight input (read tag contents) → ⊥)
-only_412 _ _ _ lacks = (λ (has, _). absurd (cc only (lacks, has)), λ (has, _). absurd (cc only (lacks, has)))
+-- 日付で「変わっていない」とわかるときも同じ
+no_200_by_date : (now date at : ℕ) (input tag written contents : List ℕ) → modified_since input ≡ some written → read_date now written ≡ some date
+    → at ≤ date → IsRight (some now) input (read tag (some at) contents) → ⊥
+no_200_by_date now date at input tag written _ asks reads_so before (_, not_held) =
+    let held : leb at date ≡ true = grind only before in
+    let by : is_by (date_in (some now) (modified_since input)) (some at) ≡ true =
+      ap (λ it. is_by (date_in (some now) it) (some at)) asks ∙ ap (λ it. is_by it (some at)) reads_so ∙ held in
+    absurd (cc only (ap (names_tag input tag ||◌) by ∙ always (names_tag input tag), not_held))
+  where
+    always : (a : Bool) → a || true ≡ true
+    always true = refl
+    always false = refl
+
+-- いまの file ではないものを求められたら、ほかの条件に何があっても、304 も中身も返せない
+only_412 : (today : Option ℕ) (input tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) → refuses today input tag changed ≡ true
+    → (IsRight today input (unread tag changed) → ⊥) × (IsRight today input (read tag changed contents) → ⊥)
+only_412 _ _ _ _ _ lacks = (λ (has, _). absurd (cc only (lacks, has)), λ (has, _). absurd (cc only (lacks, has)))
+
+-- 別の印を求められたときも、更新時刻より前の日付を書かれたときも、断る
+refuses_by_tag : (today : Option ℕ) (input tag : List ℕ) (changed : Option ℕ) → lacks_tag input tag ≡ true → refuses today input tag changed ≡ true
+refuses_by_tag today input _ changed lacks = ap (◌|| is_after (date_in today (unmodified_since input)) changed) lacks
 
 -- ---- 印と中身の順（reads_before_tag、tags_directory、tags_too_large、rounds_time、forgets_size）
 
--- **中身を読んでいるなら、開いた直後の call で印を調べてある。** 印はその答えのもので、調べたのは送れる file だった
-tag_comes_first : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ)
-    → Loading name calls descriptor tag contents
+-- **中身を読んでいるなら、開いた直後の call で印を調べてある。** 印も更新時刻もその答えのもので、調べたのは送れる file だった
+tag_comes_first : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ)
+    → Loading name calls descriptor tag changed contents
     → (opening status : Exchange) × (reads : List Exchange) × (calls ≡ a_start ∷ (opening ∷ (status ∷ reads)))
       × OpensFile name opening × IsStatus descriptor status × ((code : ℕ) × (status.result ≡ pos code))
-      × CanSend (status_in status) × (tag ≡ tag_for (status_in status))
-tag_comes_first _ _ _ _ _ (described opening status _ code opening_is _ asks answered_ok fits) =
-    (opening, status, [], refl, opening_is, asks, (code, answered_ok), fits, refl)
-tag_comes_first name _ descriptor tag _ (loaded calls _ _ contents _ _ call before _ _ _) =
-    let (opening, status, reads, is, opening_is, asks, answered_ok, fits, made) = tag_comes_first name calls descriptor tag contents before in
-    (opening, status, reads ++ [ call ], ap (◌++ [ call ]) is, opening_is, asks, answered_ok, fits, made)
+      × CanSend (status_in status) × (tag ≡ tag_for (status_in status)) × (changed ≡ changed_for (status_in status))
+tag_comes_first _ _ _ _ _ _ (described opening status _ code opening_is _ asks answered_ok fits) =
+    (opening, status, [], refl, opening_is, asks, (code, answered_ok), fits, refl, refl)
+tag_comes_first name _ descriptor tag changed _ (loaded calls _ _ _ contents _ _ call before _ _ _) =
+    let (opening, status, reads, is, opening_is, asks, answered_ok, fits, made, dated_so) = tag_comes_first name calls descriptor tag changed contents before in
+    (opening, status, reads ++ [ call ], ap (◌++ [ call ]) is, opening_is, asks, answered_ok, fits, made, dated_so)
 
 -- ---- 届いていないリクエスト（answers_silence）
 
@@ -71,13 +140,13 @@ silence_is_no_request _ _ (ran_out _ _ _ _ _ _ _ some_came) = absurd (omega only
 -- ---- 途中までの中身（trusts_failed_read、cuts_large_file、unread_as_read）
 
 -- **file の全体として返せるのは、最後の read が 0（終わり）を返したときか、上限まで読んだときだけ**
-all_or_full : (name : List ℕ) (calls : List Exchange) (tag contents : List ℕ) → Fetched name calls (read tag contents)
+all_or_full : (name : List ℕ) (calls : List Exchange) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) → Fetched name calls (read tag changed contents)
     → ((before : List Exchange) × (descriptor size : ℕ) × (last close : Exchange)
         × (calls ≡ before ++ [ last, close ]) × IsRead descriptor size last × (last.result ≡ pos 0))
       ⊎ (length contents ≡ largest)
-all_or_full _ _ _ _ (whole before descriptor _ _ size last close _ reads over _) =
+all_or_full _ _ _ _ _ (whole before descriptor _ _ _ size last close _ reads over _) =
     inl (before, descriptor, size, last, close, refl, reads, over)
-all_or_full _ _ _ _ (full _ _ _ _ _ _ is_full _) = inr is_full
+all_or_full _ _ _ _ _ (full _ _ _ _ _ _ _ is_full _) = inr is_full
 
 -- ---- 時計（reads_when_late、sends_when_late、ignores_clock、trusts_broken_clock、restarts_clock、retries_failed_read）
 
@@ -136,15 +205,15 @@ heard_all : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → Ha
 heard_all _ _ _ (whole_request _ _ _ started last hearing ready) = (ready, started, last, hearing)
 
 -- 時間切れなら、応答は 408 だけで、「閉じる」と伝える
-late_is_408 : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → Responds log input stays true response
-    → (stays ≡ false) × (response ≡ late_answer input)
-late_is_408 _ _ _ _ timed_out = (refl, refl)
+late_is_408 : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ) → Responds log today input stays true changed response
+    → (stays ≡ false) × (changed ≡ none) × (response ≡ late_answer input)
+late_is_408 _ _ _ _ _ _ timed_out = (refl, refl, refl)
 
 -- file でない応答に書いてある「続ける/閉じる」は、実際にそうするかと同じ
-says_what_it_does : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → wanted input ≡ none
-    → Responds log input stays false response → response ≡ respond stays input
-says_what_it_does _ _ _ _ _ (fixed _ _) = refl
-says_what_it_does _ _ _ _ nothing (from_file _ _ _ _ _ is _ _) = absurd (cc only (nothing, is))
+says_what_it_does : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ) → wanted input ≡ none
+    → Responds log today input stays false changed response → (response ≡ respond stays input) × (changed ≡ none)
+says_what_it_does _ _ _ _ _ _ _ (fixed _ _) = (refl, refl)
+says_what_it_does _ _ _ _ _ _ nothing (from_file _ _ _ _ _ is _ _) = absurd (cc only (nothing, is))
 
 -- 「続ける」と伝えたなら、時間切れではなく、届いたのはちょうど 1 リクエスト分で、client も閉じるよう頼んでいない
 stays_when_it_may : (late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ)
@@ -214,13 +283,14 @@ late_means_late _ _ _ (ran_out _ _ _ started now hearing is _) = (started, now, 
 -- ---- 応答と file のつながり（opens_unasked、always_unmodified など）
 
 -- 頼まれた file への応答は、**この process がその名前で開いて得た結果**から作られ、その結果は条件に合っている
-answers_the_file : (log : Log) (input : List ℕ) (stays : Bool) (response name : List ℕ) (with_body : Bool)
-    → wanted input ≡ some (name, with_body) → Responds log input stays false response
+answers_the_file : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response name : List ℕ) (with_body : Bool)
+    → wanted input ≡ some (name, with_body) → Responds log today input stays false changed response
     → (asked : List ℕ) × (body : Bool) × (file : ℕ) × (found : Found) × (wanted input ≡ some (asked, body))
-      × FetchedIn log file asked found × IsRight input found × (response ≡ file_answer stays input asked body found)
-answers_the_file _ _ _ _ _ _ is (fixed _ nothing) = absurd (cc only (is, nothing))
-answers_the_file _ _ _ _ _ _ _ (from_file _ asked body file found wants fetched right) =
-    (asked, body, file, found, wants, fetched, right, refl)
+      × FetchedIn log file asked found × IsRight today input found × (response ≡ file_answer stays input asked body found)
+      × (changed ≡ changed_in found)
+answers_the_file _ _ _ _ _ _ _ _ is (fixed _ nothing) = absurd (cc only (is, nothing))
+answers_the_file _ _ _ _ _ _ _ _ _ (from_file _ asked body file found wants fetched right) =
+    (asked, body, file, found, wants, fetched, right, refl, refl)
 
 -- ---- どの system call にも、許される理由がある（opens_unasked、shuts_after_cut、sends_when_late）
 
@@ -354,11 +424,11 @@ Opened name calls descriptor =
     (opening : Exchange) × (rest : List Exchange) × (calls ≡ a_start ∷ (opening ∷ rest))
     × OpensFile name opening × (opening.result ≡ pos descriptor)
 
-loading_opened : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ)
-    → Loading name calls descriptor tag contents → Opened name calls descriptor
-loading_opened _ _ _ _ _ (described opening status _ _ it began _ _ _) = (opening, [ status ], refl, it, began)
-loading_opened name _ descriptor tag _ (loaded calls _ _ contents _ _ call before _ _ _) =
-    let (opening, rest, is, it, began) = loading_opened name calls descriptor tag contents before in
+loading_opened : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ)
+    → Loading name calls descriptor tag changed contents → Opened name calls descriptor
+loading_opened _ _ _ _ _ _ (described opening status _ _ it began _ _ _) = (opening, [ status ], refl, it, began)
+loading_opened name _ descriptor tag changed _ (loaded calls _ _ _ contents _ _ call before _ _ _) =
+    let (opening, rest, is, it, began) = loading_opened name calls descriptor tag changed contents before in
     (opening, rest ++ [ call ], ap (◌++ [ call ]) is, it, began)
 
 -- **頼まれた名前を開けなかったか、開いたものを最後に閉じたか、のどちらか。** 開いたまま忘れることはない
@@ -374,18 +444,18 @@ closes_what_it_opens _ _ _ (not_file opening status close d _ it began _ _ _ clo
     inr ([ a_start, opening, status ], close, d, refl, (opening, [ status ], refl, it, began), closing)
 closes_what_it_opens _ _ _ (oversized opening status close d _ it began _ _ _ closing) =
     inr ([ a_start, opening, status ], close, d, refl, (opening, [ status ], refl, it, began), closing)
-closes_what_it_opens name _ _ (skipped calls d tag close before closing) =
-    inr (calls, close, d, refl, loading_opened name calls d tag [] before, closing)
-closes_what_it_opens name _ _ (refused calls d tag close before closing) =
-    inr (calls, close, d, refl, loading_opened name calls d tag [] before, closing)
-closes_what_it_opens name _ _ (whole calls d tag contents _ last close before _ _ closing) =
-    let (opening, rest, is, it, began) = loading_opened name calls d tag contents before in
+closes_what_it_opens name _ _ (skipped calls d tag changed close before closing) =
+    inr (calls, close, d, refl, loading_opened name calls d tag changed [] before, closing)
+closes_what_it_opens name _ _ (refused calls d tag changed close before closing) =
+    inr (calls, close, d, refl, loading_opened name calls d tag changed [] before, closing)
+closes_what_it_opens name _ _ (whole calls d tag changed contents _ last close before _ _ closing) =
+    let (opening, rest, is, it, began) = loading_opened name calls d tag changed contents before in
     inr (calls ++ [ last ], close, d, sym (append_assoc calls [ last ] [ close ]),
       (opening, rest ++ [ last ], ap (◌++ [ last ]) is, it, began), closing)
-closes_what_it_opens name _ _ (full calls d tag contents close before _ closing) =
-    inr (calls, close, d, refl, loading_opened name calls d tag contents before, closing)
-closes_what_it_opens name _ _ (failed calls d tag contents _ _ last close before _ _ closing) =
-    let (opening, rest, is, it, began) = loading_opened name calls d tag contents before in
+closes_what_it_opens name _ _ (full calls d tag changed contents close before _ closing) =
+    inr (calls, close, d, refl, loading_opened name calls d tag changed contents before, closing)
+closes_what_it_opens name _ _ (failed calls d tag changed contents _ _ last close before _ _ closing) =
+    let (opening, rest, is, it, began) = loading_opened name calls d tag changed contents before in
     inr (calls ++ [ last ], close, d, sym (append_assoc calls [ last ] [ close ]),
       (opening, rest ++ [ last ], ap (◌++ [ last ]) is, it, began), closing)
 
@@ -400,7 +470,7 @@ missing_for_a_reason _ _ (no_status opening status close d error _ _ asks broke 
     inl ([ a_start, opening ], [ close ], status, error, refl, broke, inr (d, inl asks))
 missing_for_a_reason _ _ (not_file opening status close d code _ _ asks answered_ok other _) =
     inr (opening, status, close, d, code, refl, asks, answered_ok, other)
-missing_for_a_reason _ _ (failed calls d _ _ size error last close _ reads broke _) =
+missing_for_a_reason _ _ (failed calls d _ _ _ size error last close _ reads broke _) =
     inl (calls, [ close ], last, error, refl, broke, inr (d, inr (size, reads)))
 
 -- 「大きすぎる」と答えるのは、`fstat` がそう答えたときだけ
@@ -411,14 +481,14 @@ too_large_when_it_is _ _ (oversized opening status close d code _ _ asks answere
     (opening, status, close, d, code, refl, asks, answered_ok, big)
 
 -- 最後の read が返したものは、中身の最後にそのまま付いている。1 byte 以上で、合わせて上限を超えない
-reads_what_it_has : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ)
-    → Loading name calls descriptor tag contents
+reads_what_it_has : (name : List ℕ) (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ)
+    → Loading name calls descriptor tag changed contents
     → (contents ≡ [])
       ⊎ ((earlier : List ℕ) × (before : List Exchange) × (call : Exchange) × (size count : ℕ) × (calls ≡ before ++ [ call ])
         × (contents ≡ earlier ++ bytes_read call) × IsRead descriptor size call × (call.result ≡ pos (suc count))
         × (length earlier + size ≤ largest))
-reads_what_it_has _ _ _ _ _ (described _ _ _ _ _ _ _ _ _) = inl refl
-reads_what_it_has _ _ _ _ _ (loaded calls _ _ earlier size count call _ reading_it some_came fits) =
+reads_what_it_has _ _ _ _ _ _ (described _ _ _ _ _ _ _ _ _) = inl refl
+reads_what_it_has _ _ _ _ _ _ (loaded calls _ _ _ earlier size count call _ reading_it some_came fits) =
     inr (earlier, calls, call, size, count, refl, refl, reading_it, some_came, fits)
 
 -- ---- 読み捨て（shuts_both、retries_failed_read）
@@ -452,11 +522,39 @@ says_after_hearing _ _ _ _ _ _ _ _ _ _ (said stays late input today response cal
 
 -- ---- 応答の `Date`（guesses_date、drops_date）
 
--- **送っている応答は、正しい応答の 1 行目の後ろに、この応答のために読んだ時計の値の `Date` を入れたもの**
+-- **送っている応答は、正しい応答の 1 行目の後ろに、この応答のために読んだ時計の値の `Date` と、file の更新時刻を入れたもの**
 answers_are_dated : (log : Log) (input : List ℕ) (today : Option ℕ) (stays late : Bool) (response : List ℕ)
     → Says log input today stays late response
-    → (plain : List ℕ) × Responds log input stays late plain × (response ≡ stamped today plain)
+    → (plain : List ℕ) × (changed : Option ℕ) × Responds log today input stays late changed plain
+      × (response ≡ stamped today (noted (told today changed) plain))
 answers_are_dated _ _ _ _ _ _ facts = facts
+
+-- **伝える更新時刻は、file の更新時刻そのものか、それが先の時刻なら `Date` の時刻。** 時計が読めないか、更新時刻がなければ、伝えない
+told_means : (now seconds : ℕ) → (seconds < now → told (some now) (some seconds) ≡ some seconds)
+    × (now ≤ seconds → told (some now) (some seconds) ≡ some now)
+told_means now seconds =
+    (λ before. let is : ltb seconds now ≡ true = grind only before in rw is refl,
+      λ after. let is : ltb seconds now ≡ false = grind only after in rw is refl)
+
+untold : (time : Option ℕ) → (told none time ≡ none) × (told time none ≡ none)
+untold none = (refl, refl)
+untold (some _) = (refl, refl)
+
+-- 更新時刻が、1970 年より前（符号なしの数で 2 ^ 63 以上）か 10000 年以降なら、日付に書けない
+writes_the_change : (written_at 0 ≡ some 0) × (written_at 253402300799 ≡ some 253402300799) × (written_at 253402300800 ≡ none)
+    × (written_at (2 ^ 64 - 1) ≡ none)
+writes_the_change = (refl, refl, refl, refl)
+
+-- 更新時刻を伝えるのは、読んだ中身を返すときだけ
+change_is_told_with_contents : (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) → length contents < largest
+    → changed_in (read tag changed contents) ≡ changed
+change_is_told_with_contents _ _ contents small = let fits : ltb (length contents) largest ≡ true = grind only small in rw fits refl
+
+change_is_not_told : (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) → largest ≤ length contents
+    → (changed_in (read tag changed contents) ≡ none) × (changed_in (unread tag changed) ≡ none) × (changed_in (stale tag changed) ≡ none)
+      × (changed_in missing ≡ none) × (changed_in too_large ≡ none)
+change_is_not_told _ _ contents big =
+    let over : ltb (length contents) largest ≡ false = grind only big in (rw over refl, refl, refl, refl, refl)
 
 -- 時計の答えの読み方。1970 年より前と 10000 年以降は、日付に書けない
 abbrev at_second : (seconds : ℕ) → ℕ
@@ -518,7 +616,7 @@ when_to_describe _ _ facts = facts
 
 -- file を読むのは、調べ終えたあとで、合わせて 64 KiB に収まるときだけ
 when_to_load : (calls : List Exchange) (descriptor size : ℕ) → MayLoad calls descriptor size
-    → (name tag contents : List ℕ) × Loading name calls descriptor tag contents × (length contents + size ≤ 65536)
+    → (name tag : List ℕ) × (changed : Option ℕ) × (contents : List ℕ) × Loading name calls descriptor tag changed contents × (length contents + size ≤ 65536)
 when_to_load _ _ _ facts = facts
 
 -- ---- 小さな定義の中身
@@ -535,10 +633,6 @@ reads_means _ is = is
 -- EAGAIN だけ。ほかの error は「まだ届いていない」ではない
 nothing_yet_means : (call : Exchange) → IsNothingYet call → call.result ≡ negsuc 10
 nothing_yet_means _ is = is
-
--- 412 は、別の印のものを求められたときだけ
-no_412_unasked : (input tag : List ℕ) → lacks_tag input tag ≡ false → IsRight input (stale tag) → ⊥
-no_412_unasked _ _ has lacks = absurd (cc only (has, lacks))
 
 -- 応答に使う file の中身は、この log にある session で実際に読んだもの
 from_this_log : (log : Log) (file : ℕ) (name : List ℕ) (found : Found) → FetchedIn log file name found
@@ -557,14 +651,14 @@ only_from_here : address ≡ address_bytes (inl (record { ip = 127 * 2 ^ 24 + 1;
 only_from_here = refl
 
 -- 上限より小さい file は、中身を送る
-small_is_sent : (stays : Bool) (input name tag contents : List ℕ) (with_body : Bool) → length contents < largest
-    → file_answer stays input name with_body (read tag contents) ≡ sent stays input tag name contents with_body
-small_is_sent _ _ _ _ contents _ small = let fits : ltb (length contents) largest ≡ true = grind only small in rw fits refl
+small_is_sent : (stays : Bool) (input name tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) (with_body : Bool) → length contents < largest
+    → file_answer stays input name with_body (read tag changed contents) ≡ sent stays input tag name contents with_body
+small_is_sent _ _ _ _ _ contents _ small = let fits : ltb (length contents) largest ≡ true = grind only small in rw fits refl
 
 -- 上限に達した file は、途中までかもしれないので送らず、500 を返す
-full_is_refused : (stays : Bool) (input name tag contents : List ℕ) (with_body : Bool) → largest ≤ length contents
-    → file_answer stays input name with_body (read tag contents) ≡ too_large_answer stays with_body
-full_is_refused _ _ _ _ contents _ big = let over : ltb (length contents) largest ≡ false = grind only big in rw over refl
+full_is_refused : (stays : Bool) (input name tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) (with_body : Bool) → largest ≤ length contents
+    → file_answer stays input name with_body (read tag changed contents) ≡ too_large_answer stays with_body
+full_is_refused _ _ _ _ _ contents _ big = let over : ltb (length contents) largest ≡ false = grind only big in rw over refl
 
 -- その 500 も、HEAD には本文を付けない
 no_body_for_head : (stays : Bool) → (too_large_answer stays true ≡ file_too_large stays) × (too_large_answer stays false ≡ head_of (file_too_large stays))
@@ -626,17 +720,33 @@ both_tags_happen : (names_tag (request_with (text "If-None-Match: " ++ (one ++ [
     × (lacks_tag (request_with (text "If-Match: " ++ (one ++ [ 13, 10 ]))) [ 34, 50, 34 ] ≡ true)
 both_tags_happen = (refl, refl, refl)
 
+-- 日付の条件。更新時刻が、その日付と同じか前なら 304、後なら 412。読めない日付と、時計が読めないときは、条件を無視する
+abbrev dated_header : (name : List ℕ) → List ℕ
+dated_header name = request_with (name ++ line ": Sun, 06 Nov 1994 08:49:37 GMT")
+
+dates_decide : (has_it (some 1000000000) (dated_header (text "If-Modified-Since")) one (some 784111777) ≡ true)
+    × (has_it (some 1000000000) (dated_header (text "If-Modified-Since")) one (some 784111778) ≡ false)
+    × (refuses (some 1000000000) (dated_header (text "If-Unmodified-Since")) one (some 784111777) ≡ false)
+    × (refuses (some 1000000000) (dated_header (text "If-Unmodified-Since")) one (some 784111778) ≡ true)
+dates_decide = (refl, refl, refl, refl)
+
+no_date_no_condition : (has_it none (dated_header (text "If-Modified-Since")) one (some 0) ≡ false)
+    × (has_it (some 1000000000) (dated_header (text "If-Modified-Since")) one none ≡ false)
+    × (has_it (some 1000000000) (request_with (line "If-Modified-Since: yesterday")) one (some 0) ≡ false)
+    × (refuses (some 1000000000) (request_with (line "If-Unmodified-Since: yesterday")) one (some 784111778) ≡ false)
+no_date_no_condition = (refl, refl, refl, refl)
+
 can_ask_to_close : persists (request_with (line "Connection: close")) ≡ false
 can_ask_to_close = refl
 
 -- **304 と 412 を返すのは、開いて調べた結果、送れる file だったときだけ。** 条件がなければ 404 や 500 になるものでは、条件を無視する（RFC 9110 13.2.1 節）
-conditions_only_when_sendable : (name : List ℕ) (calls : List Exchange) (tag : List ℕ)
-    → Fetched name calls (unread tag) ⊎ Fetched name calls (stale tag)
+conditions_only_when_sendable : (name : List ℕ) (calls : List Exchange) (tag : List ℕ) (changed : Option ℕ)
+    → Fetched name calls (unread tag changed) ⊎ Fetched name calls (stale tag changed)
     → (opening status : Exchange) × (rest : List Exchange) × (calls ≡ a_start ∷ (opening ∷ (status ∷ rest)))
       × OpensFile name opening × CanSend (status_in status)
-conditions_only_when_sendable name _ _ (inl (skipped calls d tag close before _)) =
-    let (opening, status, reads, is, opening_is, _, _, fits, _) = tag_comes_first name calls d tag [] before in
+conditions_only_when_sendable name _ _ _ (inl (skipped calls d tag changed close before _)) =
+    let (opening, status, reads, is, opening_is, _, _, fits, _, _) = tag_comes_first name calls d tag changed [] before in
     (opening, status, reads ++ [ close ], ap (◌++ [ close ]) is, opening_is, fits)
-conditions_only_when_sendable name _ _ (inr (refused calls d tag close before _)) =
-    let (opening, status, reads, is, opening_is, _, _, fits, _) = tag_comes_first name calls d tag [] before in
+conditions_only_when_sendable name _ _ _ (inr (refused calls d tag changed close before _)) =
+    let (opening, status, reads, is, opening_is, _, _, fits, _, _) = tag_comes_first name calls d tag changed [] before in
     (opening, status, reads ++ [ close ], ap (◌++ [ close ]) is, opening_is, fits)

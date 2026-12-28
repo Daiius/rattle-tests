@@ -1,4 +1,4 @@
--- 応答に `Date` の行を入れる（RFC 9110 6.6.1 節）。
+-- 応答に `Date`（RFC 9110 6.6.1 節）と `Last-Modified`（8.8.2 節）の行を入れる。
 
 from Prim.Native.Nat use suc, ℕ
 from Rattle.dates.specs.Spelling use date, text
@@ -16,8 +16,19 @@ abbrev pub first_size : List ℕ → ℕ
 first_size [] = 0
 first_size (byte ∷ rest) = suc (cond (eqb byte 10) 0 (first_size rest))
 
+abbrev pub changed_line : (seconds : ℕ) → List ℕ
+changed_line seconds = text "Last-Modified: " ++ (date seconds ++ [ 13, 10 ])
+
+-- 1 行目のすぐ後ろに `line` を入れたもの
+abbrev pub inserted : (line response : List ℕ) → List ℕ
+inserted line response = take (first_size response) response ++ (line ++ drop (first_size response) response)
+
 -- **1 行目のすぐ後ろに `Date` の行を入れたもの。** 時計が読めなければ、入れない
 abbrev pub stamped : (today : Option ℕ) (response : List ℕ) → List ℕ
 stamped none response = response
-stamped (some seconds) response =
-    take (first_size response) response ++ (date_line seconds ++ drop (first_size response) response)
+stamped (some seconds) response = inserted (date_line seconds) response
+
+-- **1 行目のすぐ後ろに `Last-Modified` の行を入れたもの。** 伝える時刻がなければ、入れない
+abbrev pub noted : (changed : Option ℕ) (response : List ℕ) → List ℕ
+noted none response = response
+noted (some seconds) response = inserted (changed_line seconds) response

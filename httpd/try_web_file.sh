@@ -69,6 +69,33 @@ def answers():
         s = connect(); s.sendall(f"GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n{more}\r\n".encode()); yield rest(s)
 since = time.time(); every = list(answers())
 check("どの応答にも Date がある", all(dated(got, since) for got in every), " ".join(got[9:12].decode() for got in every))
+
+# 更新時刻（Last-Modified）。中身を返す応答（200・206・416）にだけ付け、Date より後にはしない
+path = os.path.dirname(sys.argv[1]) + "/small"
+def stamps(got): return [[email.utils.parsedate_to_datetime(line.split(": ", 1)[1]).timestamp() for line in got.split(b"\r\n\r\n")[0].decode().split("\r\n") if line.startswith(name)] for name in ("Date: ", "Last-Modified: ")]
+def told(more="", method="GET"): s = connect(); s.sendall(f"{method} /small HTTP/1.1\r\nHost: a\r\nConnection: close\r\n{more}\r\n".encode()); return stamps(rest(s))
+os.utime(path, (784111777, 784111777.9))
+check("200・206・416・HEAD に Last-Modified", all(told(*it)[1] == [784111777] for it in ((), ("Range: bytes=1-2\r\n",), ("Range: bytes=9-\r\n",), ("", "HEAD"))))
+check("304・412・404 には付けない", told("If-None-Match: *\r\n")[1] == [] and told('If-Match: "x"\r\n')[1] == [] and stamps(ask("/nothing")[0])[1] == [])
+
+# 日付の条件（If-Modified-Since・If-Unmodified-Since）。印で尋ねるヘッダーがあれば、日付は見ない
+BEFORE, EXACT, AFTER = "Sun, 06 Nov 1994 08:49:36 GMT", "Sun, 06 Nov 1994 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:38 GMT"
+def status(more, method="GET", path="/small"):
+    s = connect(); s.sendall(f"{method} {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n".encode() + "".join(it + "\r\n" for it in more).encode() + b"\r\n"); got = rest(s)
+    return int(got[9:12]) if got.startswith(b"HTTP/1.1 200") or method == "HEAD" or path != "/small" or body(got) != b"hello\n" else "中身を送った"
+now_tag = tag_in(ask("/small")[0]); SINCE, UNTIL = "If-Modified-Since: ", "If-Unmodified-Since: "
+def statuses(name, want, *asked): got = [status(*it) for it in asked]; check(name, got == want, " ".join(map(str, got)))
+statuses("If-Modified-Since が更新時刻以降なら 304、前なら 200", [304, 304, 200, 304], ([SINCE + EXACT],), ([SINCE + AFTER],), ([SINCE + BEFORE],), ([SINCE + EXACT], "HEAD"))
+statuses("If-Unmodified-Since が更新時刻より前なら 412、以降なら 200", [412, 200, 200, 412], ([UNTIL + BEFORE],), ([UNTIL + EXACT],), ([UNTIL + AFTER],), ([UNTIL + BEFORE], "HEAD"))
+statuses("古い 2 つの書き方の日付も読む。両端の空白は除く", [304, 304, 304], ([SINCE + "Sunday, 06-Nov-94 08:49:37 GMT"],), ([SINCE + "Sun Nov  6 08:49:37 1994"],), ([SINCE + "\t " + EXACT + " \t"],))
+statuses("読めない日付と、2 つ以上あるときは無視する", [200, 200, 200, 200], ([SINCE + "yesterday"],), ([UNTIL + "yesterday"],), ([SINCE + EXACT] * 2,), ([UNTIL + BEFORE] * 2,))
+statuses("If-None-Match があれば If-Modified-Since を見ない", [200, 304], ([SINCE + EXACT, 'If-None-Match: "x"'],), ([SINCE + BEFORE, "If-None-Match: " + now_tag],))
+statuses("If-Match があれば If-Unmodified-Since を見ない", [200, 412], ([UNTIL + BEFORE, "If-Match: " + now_tag],), ([UNTIL + EXACT, 'If-Match: "x"'],))
+statuses("412 が 304 より先。範囲も、条件のあと", [412, 304, 206], ([UNTIL + BEFORE, SINCE + EXACT],), ([SINCE + EXACT, "Range: bytes=1-2"],), ([SINCE + BEFORE, "Range: bytes=1-2"],))
+statuses("ない file は、日付があっても 404", [404, 404], ([SINCE + AFTER], "GET", "/nothing"), ([UNTIL + BEFORE], "GET", "/nothing"))
+os.utime(path, (time.time() + 86400,) * 2); (date, changed) = told(); check("更新時刻が先なら、Date と同じ", date == changed, f"{date} {changed}")
+os.utime(path, (-5, -5)); check("1970 年より前なら付けず、中身は返す", stamps(ask("/small")[0])[1] == [] and body(ask("/small")[0]) == b"hello\n")
+os.utime(path)
 s = connect(); s.sendall(b"GET /small HTTP/1.1\r\nHost: a\r\n\r\n"); first = s.recv(65536); time.sleep(1.1); since = time.time(); s.sendall(request("/small"))
 check("同じ接続の次の応答では、時計を読み直す", dated(rest(s), since))
 # 範囲（Range）。big の中身と突き合わせる

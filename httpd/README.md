@@ -21,7 +21,7 @@
 | `request/` | リクエストの読み取り |
 | `files/` | file を 1 つ読んで応答を作る |
 | `answers/` | 読み取った結果から、どの応答を返すかを決める。system call は使わない |
-| `dates/` | HTTP の日付の書き方と読み方、応答に `Date` の行を入れるところ。`web_file/` が使う |
+| `dates/` | HTTP の日付の書き方と読み方、応答に `Date` と `Last-Modified` の行を入れるところ。`web_file/` が使う |
 | `clock/` | 時計の読み方と、時間切れの決め方 |
 | `talk/` | **接続 1 本の会話の約束**（実行するコードはない）。`listener/` も `epoll/` も、これを満たす |
 | `journal/` | アクセスログの 1 行を組み立てる |
@@ -51,7 +51,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
   `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
-  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`）。どれも 1 分以内に終わり、並べて実行できる
+  `try_stop.sh`（正常な終了）、`try_log.sh`（アクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）。どれも 1 分以内に終わり、並べて実行できる
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`epoll` はアクセスログを書く（捨て先は `/dev/null`）。
 
@@ -99,6 +99,8 @@ servers/web_file ─→ answers ─→ files ─→ request
 - どんな入力でもパニックせずに終わる。システムコールは呼ばない。
 - `names_tag` は、`If-None-Match` にその印（`ETag`）があるかを答える（`specs/Tags.antt`）。いくつかの行に分かれていても、`W/` が付いていても読む。`*` は、値の全体が `*` のときだけ「何でもよい」と読む。
 - `lacks_tag` は、`If-Match` があるのにその印がないかを答える。こちらは `W/` の付いた印を、どれとも同じとみなさない。
+- `modified_since`・`unmodified_since` は、`If-Modified-Since`・`If-Unmodified-Since` の値を返す（`specs/Dates.antt`）。日付として読むのは `parts/dates/`。
+  それぞれ `If-None-Match`・`If-Match` があれば、そちらが優先なので返さない。2 つ以上あるときも返さない。
 - `asks_range` は、リクエストが頼んでいる範囲を答える（`specs/Ranges.antt`）。扱うのは `bytes=5-9`・`bytes=5-`・`bytes=-5` の形の、1 つの範囲だけ。
   複数の範囲、形の崩れたもの、2 つある `Range`、`If-Range` がいまの印と違うものは、「頼まれていない」とみなす（全体を返してよいことになっている）。
 
@@ -120,7 +122,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
 - `HTTP/1.0`、`https://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
-`broken/request_*` は、読み取りをわざと壊した 46 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
+`broken/request_*` は、読み取りをわざと壊した 49 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`parts/dates/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
@@ -218,8 +220,9 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 - `date` は、いまの書き方（IMF-fixdate）で書く。約束は `specs/Calendar.antt`（暦）と `Spelling.antt`（文字）。
 - `read_date` は、古い 2 つの書き方（RFC 850・asctime）も読む（`specs/Reading.antt`）。**書き直して元と同じになるものだけを受け付ける**ので、ない日付や曜日の違う日付は読まない。
-  2 桁の年は、下 2 桁が同じ年のうち、50 年先までに入る最も遅い年とみなす。`If-Modified-Since` などのために用意したもので、まだどの server も使っていない。
+  2 桁の年は、下 2 桁が同じ年のうち、50 年先までに入る最も遅い年とみなす。`servers/web_file/` が、`If-Modified-Since` と `If-Unmodified-Since` を読むのに使う。
 - `stamp` は、応答の 1 行目のすぐ後ろに `Date` の行を入れる（`specs/Stamping.antt`）。前に 37 bytes 空けて組み立てておき、動かすのは 1 行目だけ。
+- `note` は、同じように `Last-Modified` の行を入れる。前に空けるのは 46 bytes。入れないときは、応答の全体を前へ動かす。
 - **書いたものを読むと、必ず元の時刻に戻る**（`proofs/Again.antt` の `again`）。曜日・毎月の末日・うるう年・年の境目は、`proofs/Meaning.antt` の具体例で確かめる。
 
 保証しないこと: うるう秒（`23:59:60`）は読まない。
@@ -460,14 +463,18 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - **「閉じる」と伝えた応答を送り終えたら、書き込み側だけを閉じ、残りを読み捨ててから閉じる**（lingering close、`Draining`）。断られた client が、RST で応答を失わずに済む。
   書き込み側を閉じるのは、応答を全部送り終えたあとだけ。そのあとは何も書かず、捨てたものに応答することもない。読み捨ては 2 秒・8 MiB に達していないときだけ。
 - **file の 200 には印（`ETag`）を付け、client が同じ印を持っていれば、中身を読まずに 304 を返す。** 304 を返すのは、リクエストの `If-None-Match` に
-  いまの印があるときだけで、200 を返すのはないときだけ（`IsRight`）。印は、中身と同じ descriptor への fstat の答えで決まり（`tag_for`）、必ず中身より先に調べる（`Loading`）。
+  いまの印があるか、下の日付の条件に合うときだけで、200 を返すのはどちらでもないときだけ（`IsRight`）。印は、中身と同じ descriptor への fstat の答えで決まり（`tag_for`）、必ず中身より先に調べる（`Loading`）。
   後から調べると、読んだあとに変わった file の印を、古い中身に付けてしまう。
 - **どの応答にも、`Date` を付ける**（`Says`）。値は、リクエストを受け終えたすぐあとに、この接続で日時の時計を読んだ答え（`Dated`）で、前の応答で読んだ値は使い回せない。
   時計が読めないか、日付に書けない時刻なら付けない。この読み取りには、fork した std の `Connection::system_now()` を使う。
+- **中身を返す応答（200・206・416）には、`Last-Modified` を付ける**（`changed_in`）。値は、印と同じ fstat の答えの更新時刻。`Date` より後なら、`Date` と同じ時刻にする（`told`）。
+  1970 年より前か 10000 年以降で日付に書けないときと、時計が読めないときは付けない。304 と 412 には付けない。
+- **`If-Modified-Since` の日付が更新時刻以降なら 304、`If-Unmodified-Since` の日付が更新時刻より前なら 412 を返す**（`has_it`・`refuses`）。
+  `If-None-Match`・`If-Match` があれば、それぞれの日付は見ない。読めない日付と、2 つ以上ある日付は無視する。
 - 印を付けるのは、普通の file で、上限より小さいものだけ（`CanSend`）。directory と FIFO は 404、大きすぎる file は 500 で、どれも読まずに決め、条件が付いていても 304 にしない。
 - **`Range` で頼まれたら、読んだ中身のその範囲だけを 206 で返す**（`sent`）。範囲が file の外なら 416。`If-Range` があれば、いまの印と完全に同じときだけ応じる。
   違うのに続きだけを送ると、client の手元で古い前半と新しい後半がつながってしまう。HEAD と空の file では範囲を見ない。
-- **`If-Match` で別の印のものを求められたら、中身を読まずに 412 を返す。** 判定の順は、`If-Match`（412）、`If-None-Match`（304）、`If-Range` と `Range`（206・416）。
+- **`If-Match` で別の印のものを求められたら、中身を読まずに 412 を返す。** 判定の順は、`If-Match` か `If-Unmodified-Since`（412）、`If-None-Match` か `If-Modified-Since`（304）、`If-Range` と `Range`（206・416）。
 - file 以外の応答は `parts/answers/` の `respond` で、epoll 版と同じ。file の応答は、印・`Accept-Ranges`・`Cache-Control: no-cache`（保存してよいが、使う前に毎回確かめる）が epoll 版と違う。
 
 保証しないこと（listener 版との違い）:
@@ -479,6 +486,10 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - **印が同じなら中身も同じこと。** 印は大きさとナノ秒の更新時刻で決まる。大きさも更新時刻も変えずに中身を変えれば、304 で古いものが見え続ける。
   Linux 6.13 以降の ext4・tmpfs などでは、fstat で見られたあとの書き換えに必ず新しい時刻が付く（[multigrain timestamps](https://docs.kernel.org/filesystems/multigrain-ts.html)）ので、
   ふつうに書き換えて同じ印になることはない。起きうるのは、`touch -d` などで時刻を元に戻したときと、時刻の粗い filesystem や古い kernel のとき。nginx（秒と大きさ）と同じく割り切り、再確認はしない。
+- **更新時刻の秒が同じなら中身も同じこと。** 日付は秒までなので、同じ 1 秒の中で 2 回書き換えると、`If-Modified-Since` だけを送る client には古いものが見え続ける。
+  `ETag` も送る client（ふつうの browser）では、印が優先なので起きない。
+- 更新時刻が未来の file に、日付の条件で 304 を返すこと。伝えた日付（`Date` と同じ）より更新時刻が後なので、毎回送り直す。
+- `If-Range` に日付が書いてあるとき、範囲で答えること。いつも全体を返す。
 - `Date` が正しい時刻であること。host の時計の答えをそのまま書く。
 - **読んでいる途中で書き換えられた file の中身が、印と合っていること。** fstat で印を決めたあと、読む前に上書きされると、古い印に新しい中身が付く。
   `If-Range` や `If-Match` が合っていても防げず、206 では client の手元で新旧がつながったまま残りうる。読み終えてからもう一度 fstat すれば見つけられるが、していない。
@@ -506,4 +517,4 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - 待ち受けるアドレスだけは、std の `address_bytes` と突き合わせる（`only_from_here`）。
 - 補題が気付いても、その値が望ましい値かどうかまでは分からない。10 秒や 64 KiB は、決めた値と同じだと言っているだけである。
 
-補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（7 件）で見る。
+補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（13 件）で見る。

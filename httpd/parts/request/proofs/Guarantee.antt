@@ -9,6 +9,7 @@ from Rattle.request.specs.Chunked use digit
 from Rattle.request.specs.Fields use framed, is_blank, is_digit, is_host_byte, one_host, values
 from Rattle.request.specs.Grammar use ends_host, is_method_byte, is_visible
 from Rattle.request.specs.Headers use all_good, header_lines, is_name_byte, is_value_byte, lower
+from Rattle.request.specs.Dates use modified_since, trimmed, unmodified_since
 from Rattle.request.specs.Ranges use Asked, asks_range
 from Rattle.request.specs.Tags use lacks_tag, names_tag
 from Rattle.request.types use Counted, InChunks
@@ -442,3 +443,24 @@ if_same : (asks (line "If-Range: \"a\"" ++ line "Range: bytes=5-9") ≡ some (so
     × (asks (line "If-Range: \"b\"" ++ line "Range: bytes=5-9") ≡ none) × (asks (line "If-Range: W/\"a\"" ++ line "Range: bytes=5-9") ≡ none)
     × (asks (line "If-Range: \"a\"" ++ line "If-Range: \"b\"" ++ line "Range: bytes=5-9") ≡ none)
 if_same = (refl, refl, refl, refl)
+
+-- ---- 日付の条件（`If-Modified-Since` と `If-Unmodified-Since`）
+
+-- 途中の空白は残し、両端だけを除く
+only_ends : (trimmed (text " \ta  b \t ") ≡ text "a  b") × (trimmed (text "  ") ≡ []) × (trimmed [] ≡ []) × (trimmed (text "ab") ≡ text "ab")
+only_ends = (refl, refl, refl, refl)
+
+-- 印で尋ねるヘッダーがあれば、値が何であっても、日付は見ない
+since : (modified_since (get (line "if-modified-since:  a b ")) ≡ some (text "a b")) × (modified_since (get (line "Host: a")) ≡ none)
+    × (modified_since (get (line "If-Modified-Since: a" ++ line "If-None-Match: \"b\"")) ≡ none)
+    × (modified_since (get (line "If-Modified-Since: a" ++ line "If-Match: \"b\"")) ≡ some (text "a"))
+    × (modified_since (get (line "If-Modified-Since: a" ++ line "If-Modified-Since: a")) ≡ none)
+    × (modified_since (get (line "If-Unmodified-Since: a")) ≡ none) × (modified_since (line "nonsense") ≡ none)
+since = (refl, refl, refl, refl, refl, refl, refl)
+
+not_since : (unmodified_since (get (line "If-Unmodified-Since: a b ")) ≡ some (text "a b"))
+    × (unmodified_since (get (line "If-Unmodified-Since: a" ++ line "If-Match: \"b\"")) ≡ none)
+    × (unmodified_since (get (line "If-Unmodified-Since: a" ++ line "If-None-Match: \"b\"")) ≡ some (text "a"))
+    × (unmodified_since (get (line "If-Unmodified-Since: a" ++ line "If-Unmodified-Since: b")) ≡ none)
+    × (unmodified_since (get (line "If-Modified-Since: a")) ≡ none)
+not_since = (refl, refl, refl, refl, refl)
