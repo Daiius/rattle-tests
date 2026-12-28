@@ -3,8 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.request.crate.given use
-    all_blank-given, before-given, chunked_size-given, expects-given, content_length-given, after_host-given, is_host-given, is_method-given, names_host-given, is_name-given, is_target-given, is_value-given, lists_tag-given, lone-given, tag_in-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given,
+    all_blank-given, before-given, chunked_size-given, expects-given, content_length-given, after_host-given, is_host-given, is_method-given, names_host-given, is_name-given, is_target-given, is_value-given, lists_tag-given, lone-given, tag_in-given, read_headers-given, same_name-given, skip_blanks-given, stays_open-given, trim_end-given,
     word_length-given
+from Rattle.request.specs.Dates use trim_end as trim_end_of
 from Rattle.request.specs.Ranges use lone_after, lone_in
 from Rattle.request.specs.Tags use any_is, items, tag_among
 from Rattle.request.specs.Fields use is_blank, is_digit, is_host_byte, largest, number, until_blank
@@ -162,4 +163,11 @@ lone = record {
       lone_in now.name.now (parse_headers now.headers.now)
       ≡ lone_after (elim now.found [ Some value ↦ some value.now | None ↦ none ]) now.name.now (parse_headers now.rest.now);
   rows-measure = λ now. length now.rest;
+}
+
+-- ここから後ろは、空白だけだった
+abbrev pub trim_end {𝓁} : trim_end-given {𝓁, _}
+trim_end = record {
+  loop-size = λ now. (now.size ≤ length now.value.now) × (trim_end_of now.value.now ≡ trim_end_of (take now.size now.value.now));
+  loop-size-measure = λ now. now.size;
 }

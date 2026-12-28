@@ -5,6 +5,7 @@
 --   Chunked.antt  本文を区切って送る形（chunked）
 --   Tags.antt     `If-None-Match` の読み方
 --   Ranges.antt   `Range` と `If-Range` の読み方
+--   Dates.antt    `If-Modified-Since` と `If-Unmodified-Since` の値の取り出し方
 --   Parse.antt・Walk.antt  読み取りの計算方法。文法と食い違わないことは `lemmas/` が証明するので、読まなくてよい
 
 pub mod Text
@@ -16,6 +17,7 @@ pub mod Grammar
 pub mod Parse
 pub mod Tags
 pub mod Ranges
+pub mod Dates
 pub mod Lemmas
 
 pub from Rattle.request.specs.Text use line, new_line, text
@@ -30,3 +32,4 @@ pub from Rattle.request.specs.Walk use Fits, add_to, after_byte, after_size, gro
 pub from Rattle.request.types use Counted, Start
 pub from Rattle.request.specs.Tags use is_this, items, lacks_tag, lists_tag, names_tag, noted, tag_in
 pub from Rattle.request.specs.Ranges use Asked, asks_range, byte_range, is_same_file, lone_in, range_of
+pub from Rattle.request.specs.Dates use modified_since, trim_end, trimmed, unless, unmodified_since, value_unless

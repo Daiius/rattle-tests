@@ -1,7 +1,7 @@
 -- 約束が意図どおりの意味になっているかの確認。
 
 from Prim.Native.Nat use ℕ
-from Rattle.dates.specs use date, end_of_time, read_date, stamped
+from Rattle.dates.specs use date, end_of_time, noted, read_date, stamped
 from Rattle.dates.specs.Spelling use text
 from std.Option use none, some
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -124,3 +124,9 @@ with_date : (stamped (some 784111777) plain ≡ text "HTTP/1.1 200 OK" ++ (crlf 
       ++ (crlf ++ (text "Content-Length: 1" ++ (crlf ++ (crlf ++ text "a")))))))
     × (stamped none plain ≡ plain)
 with_date = (refl, refl)
+
+-- `Last-Modified` を入れてから `Date` を入れると、この順に並ぶ。ほかの部分は変わらない
+with_both : (stamped (some 784111777) (noted (some 0) plain) ≡ text "HTTP/1.1 200 OK" ++ (crlf ++ (text "Date: Sun, 06 Nov 1994 08:49:37 GMT"
+        ++ (crlf ++ (text "Last-Modified: Thu, 01 Jan 1970 00:00:00 GMT" ++ (crlf ++ (text "Content-Length: 1" ++ (crlf ++ (crlf ++ text "a")))))))))
+    × (noted none plain ≡ plain)
+with_both = (refl, refl)

@@ -76,6 +76,8 @@ const CONNECTION: [u8; 10] = *b"Connection";
 const IF_MATCH: [u8; 8] = *b"If-Match";
 const IF_NONE_MATCH: [u8; 13] = *b"If-None-Match";
 const IF_RANGE: [u8; 8] = *b"If-Range";
+const IF_MODIFIED_SINCE: [u8; 17] = *b"If-Modified-Since";
+const IF_UNMODIFIED_SINCE: [u8; 19] = *b"If-Unmodified-Since";
 const RANGE: [u8; 5] = *b"Range";
 const CHUNKED: [u8; 7] = *b"chunked";
 const EXPECT: [u8; 6] = *b"Expect";
@@ -326,6 +328,20 @@ fn skip_blanks<'a>(value: &'a [u8]) -> &'a [u8]
         rest = rest.split_at(1).1;
     }
     rest
+}
+
+/// 後ろの空白を除く。
+fn trim_end<'a>(value: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.trim_end value.now }
+{
+    let mut size = value.len();
+    while size > 0 {
+        if !is_blank(value[size - 1]) {
+            return value.split_at(size).0;
+        }
+        size -= 1;
+    }
+    value.split_at(0).0
 }
 
 /// 最初の空白までの長さ。
@@ -914,4 +930,34 @@ pub fn asks_range(input: &[u8], tag: &[u8]) -> Option<(Option<usize>, Option<usi
         Some(Some(value)) => byte_range(value),
         _ => None,
     }
+}
+
+/// `name` の値を、両端の空白を除いて返す。`over` があるか、`name` が 1 つでなければ `None`。
+fn value_unless<'a>(over: &[u8], name: &[u8], input: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (elim result [ Some value ↦ Some value.now | None ↦ None ]) ≡ specs.value_unless over.now name.now input.now }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    let Some(None) = lone(line.rest, over) else {
+        return None;
+    };
+    match lone(line.rest, name) {
+        Some(Some(value)) => Some(trim_end(skip_blanks(value))),
+        _ => None,
+    }
+}
+
+/// `If-Modified-Since` の値。`If-None-Match` があれば、そちらが優先なので `None`。
+pub fn modified_since<'a>(input: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (elim result [ Some value ↦ Some value.now | None ↦ None ]) ≡ specs.modified_since input.now }
+{
+    value_unless(&IF_NONE_MATCH, &IF_MODIFIED_SINCE, input)
+}
+
+/// `If-Unmodified-Since` の値。`If-Match` があれば、そちらが優先なので `None`。
+pub fn unmodified_since<'a>(input: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (elim result [ Some value ↦ Some value.now | None ↦ None ]) ≡ specs.unmodified_since input.now }
+{
+    value_unless(&IF_MATCH, &IF_UNMODIFIED_SINCE, input)
 }

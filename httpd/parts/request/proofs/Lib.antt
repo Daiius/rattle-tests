@@ -7,11 +7,12 @@ pub mod Cutting
 pub mod Names
 pub mod Rows
 pub mod Tags
+pub mod Trims
 pub mod Words
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.request.crate.needs as needs
 from Rattle.request.crate.proofs.Cutting use behind, found_here, no_longer, nothing_behind, nowhere, one_more
 from Rattle.request.crate.proofs.Names use other_length, other_letter, same_letter
@@ -19,6 +20,8 @@ from Rattle.request.specs.Lemmas.Tools use both, clash, cut, inside, picked, sho
 from Rattle.request.crate.proofs.Rows use at_end, blank, continues, cut_off, ends, good_row, seen_other, unreadable
 from Rattle.request.crate.proofs.Tags use hit, missed, onward
 from Rattle.request.specs.Tags use any_is, is_this, items
+from Rattle.request.crate.proofs.Trims use all_of, drops_blank, keeps_letter
+from Rattle.request.specs.Dates use trim_end
 from Rattle.request.crate.proofs.Words use at_blank, at_letter, front_word, no_longer_word, too_large
 from Rattle.request.specs.Fields use content_length, filled, is_blank, is_digit, is_host, is_chunked, largest, number, until_blank, word
 from Rattle.request.specs.Grammar use Request
@@ -165,6 +168,34 @@ content_length-returns-then-number-gt1000000000000000 known =
     let over : largest < known.number.result = known.if-number-gt1000000000000000.is in
     let seen : (rest : List ℕ) × (number 0 digits ≡ number known.number.result rest) = (known.borrow-next.new, grind default_tactic) in
     too_large digits seen.0 known.number.result over seen.1 ∙ ap length_of known.word-digits.ensures.value
+
+-- ---- 後ろの空白を除く
+
+pub trim_end-loop-size-init {𝓁} : needs.trim_end-loop-size-init-goal {𝓁}
+trim_end-loop-size-init known =
+    (omega only known.len-size.ensures.value, ap trim_end (sym (all_of _ _ known.len-size.ensures.value)))
+
+one_back : (size : ℕ) → 0 < size → (size - 1) + 1 ≡ size
+one_back _ some_left = omega only some_left
+
+pub trim_end-returns-then-not-is_blank {𝓁} : needs.trim_end-returns-then-not-is_blank-goal {𝓁}
+trim_end-returns-then-not-is_blank known =
+    let l = known.args.value.now in
+    let back = one_back known.loop-size.size known.loop-size-test.is in
+    known.split_at.ensures.front
+    ∙ sym (known.loop-size.invariant.1
+      ∙ subst (λ n. trim_end (take n l) ≡ take n l) back
+          (keeps_letter l (known.loop-size.size - 1) _ known.element-value.is (sym known.is_blank.ensures.value ∙ known.if-not-is_blank.is)))
+
+pub trim_end-loop-size-preserved {𝓁} : needs.trim_end-loop-size-preserved-goal {𝓁}
+trim_end-loop-size-preserved known =
+    let l = known.args.value.now in
+    let back = one_back known.loop-size.size known.loop-size-test.is in
+    (omega only (known.size.is, known.loop-size.invariant.0),
+      known.loop-size.invariant.1
+      ∙ ap (λ n. trim_end (take n l)) (sym back)
+      ∙ drops_blank l (known.loop-size.size - 1) _ known.element-value.is (sym known.is_blank.ensures.value ∙ known.if-not-is_blank.is)
+      ∙ ap (λ n. trim_end (take n l)) (sym known.size.is))
 
 -- ---- ヘッダーを順に見る
 

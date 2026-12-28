@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.files.specs use largest, path_of, tag_of, text
-from Rattle.web_file.specs.Rules use CanSend, Fetched, Found, Loading, OpensFile, described, tag_for
+from Rattle.web_file.specs.Rules use CanSend, Fetched, Found, Loading, OpensFile, changed_for, described, tag_for, written_at
 from Rattle.web_file.specs.Steps use FetchedFromNowOn, HasBegun
 from RattleDenotation.Platform use Exchange
 from Rattle.std.specs.System.Fs.Clauses use IsClose, IsOpenWith, Made, OpenFile, after, file_for
@@ -108,15 +108,17 @@ mod _ {session : Session} {name : List ℕ} {call status : Exchange} {file new :
         run_kept over (ap (◌++ [ close ]) calls_now) (fetched (subst (λ d. IsClose d close) (sym same_file) is_close))
 
   -- fstat の答えから印を作った。まだ何も読んでいない
-  pub tagged : {it : Status} {size seconds nanoseconds : ℕ} {tag : List ℕ} → IsStatus file.descriptor status → answer status ≡ Ok it
+  pub tagged : {it : Status} {size seconds nanoseconds : ℕ} {tag : List ℕ} {changed : Option ℕ} → IsStatus file.descriptor status → answer status ≡ Ok it
       → is_file it ≡ true → size < largest
       → size ≡ it.size → seconds ≡ unsigned 64 it.modified.seconds → nanoseconds ≡ unsigned 64 it.modified.nanoseconds
-      → tag ≡ tag_of size seconds nanoseconds
-      → Loading name new.session.calls new.descriptor tag []
-  tagged {it} {tag = tag} asks answered plain few size_is seconds_is nanoseconds_is tag_is =
+      → tag ≡ tag_of size seconds nanoseconds → changed ≡ written_at seconds
+      → Loading name new.session.calls new.descriptor tag changed []
+  tagged {it} {tag = tag} {changed = changed} asks answered plain few size_is seconds_is nanoseconds_is tag_is changed_is =
       let (code, succeeded, inside) = was_status status answered in
       let sendable : CanSend (status_in status) = subst CanSend (sym inside) (plain, omega only (few, size_is)) in
       let same_tag : tag_for (status_in status) ≡ tag =
         ap tag_for inside ∙ (λ i. tag_of (sym size_is i) (sym seconds_is i) (sym nanoseconds_is i)) ∙ sym tag_is in
-      transport (λ i. Loading name (sym calls_now i) (same_file i) (same_tag i) [])
+      let same_time : changed_for (status_in status) ≡ changed =
+        ap changed_for inside ∙ ap written_at (sym seconds_is) ∙ sym changed_is in
+      transport (λ i. Loading name (sym calls_now i) (same_file i) (same_tag i) (same_time i) [])
         (described call status file.descriptor code start.opens start.answers asks succeeded sendable)

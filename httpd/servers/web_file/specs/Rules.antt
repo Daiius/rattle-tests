@@ -4,9 +4,9 @@ from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, 
 from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, respond, wanted
 from Rattle.answers.specs use late_answer
 from Rattle.core.specs.Numbers.Int use unsigned
-from Rattle.dates.specs use end_of_time, stamped
+from Rattle.dates.specs use end_of_time, noted, read_date, stamped
 from Rattle.files.specs use largest, located, not_modified, not_the_same, outside, partial_page, path_of, tag_of, tagged_page
-from Rattle.request.specs use asks_range, lacks_tag, names_tag
+from Rattle.request.specs use asks_range, lacks_tag, modified_since, names_tag, unmodified_since
 from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
@@ -19,7 +19,7 @@ from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_ca
 from RattleIntegers.Integer use negsuc, pos
 from native.Bool use leb, ltb
 from native.List use length
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -58,29 +58,36 @@ OpensFile name = IsOpenWith open_flags 0 (path_of name)
 abbrev pub tag_for : Status → List ℕ
 tag_for it = tag_of it.size (unsigned 64 it.modified.seconds) (unsigned 64 it.modified.nanoseconds)
 
+-- 更新時刻（1970 年の初めからの秒数）。日付に書けないものは `none`。1970 年より前は、符号なしの数として読むと 2 ^ 63 以上になる
+abbrev pub written_at : (seconds : ℕ) → Option ℕ
+written_at seconds = cond (ltb seconds end_of_time) (some seconds) none
+
+abbrev pub changed_for : Status → Option ℕ
+changed_for it = written_at (unsigned 64 it.modified.seconds)
+
 -- 中身を送れる file か。普通の file で（directory や FIFO ではなく）、上限より小さい
 abbrev pub CanSend : Status → Type 0
 CanSend it = (is_file it ≡ true) × it.size < largest
 
 -- 開いて印を作り、読んでいる途中。最初の `a_start` は system call ではなく、「この session は、このあと file を開く」という印。
 -- **印は、必ず中身より先に調べる。** 後から調べると、読んだ後に変わった file の印を、古い中身に付けてしまう。
--- `contents` はこれまでに読んだ全部。どの read も 1 byte 以上を返していて、合わせて `largest` bytes まで
-pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) → Type 0 where
+-- `changed` は更新時刻で、これも印と同じ fstat の答えである。`contents` はこれまでに読んだ全部。どの read も 1 byte 以上を返していて、合わせて `largest` bytes まで
+pub data Loading (name : List ℕ) : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) → Type 0 where
   described : (opening status : Exchange) (descriptor code : ℕ) → OpensFile name opening → opening.result ≡ pos descriptor
       → IsStatus descriptor status → status.result ≡ pos code → CanSend (status_in status)
-      → Loading name [ a_start, opening, status ] descriptor (tag_for (status_in status)) []
-  loaded : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) (size count : ℕ) (call : Exchange)
-      → Loading name calls descriptor tag contents
+      → Loading name [ a_start, opening, status ] descriptor (tag_for (status_in status)) (changed_for (status_in status)) []
+  loaded : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) (size count : ℕ) (call : Exchange)
+      → Loading name calls descriptor tag changed contents
       → IsRead descriptor size call → call.result ≡ pos (suc count) → length contents + size ≤ largest
-      → Loading name (calls ++ [ call ]) descriptor tag (contents ++ bytes_read call)
+      → Loading name (calls ++ [ call ]) descriptor tag changed (contents ++ bytes_read call)
 
 -- 探した結果。`unread` と `stale` は、印だけを調べて読まなかった。`stale` は、client が別の印のものを求めていた
 pub data Found : Type 0 where
   missing : Found
   too_large : Found
-  unread : (tag : List ℕ) → Found
-  stale : (tag : List ℕ) → Found
-  read : (tag contents : List ℕ) → Found
+  unread : (tag : List ℕ) (changed : Option ℕ) → Found
+  stale : (tag : List ℕ) (changed : Option ℕ) → Found
+  read : (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) → Found
 
 -- 読み終えて、閉じた。**`read` なら、file の終わり（read が 0 を返す）か、上限まで読んだ。** 途中までの中身を全体として返すことはない
 pub data Fetched (name : List ℕ) : (calls : List Exchange) (found : Found) → Type 0 where
@@ -95,21 +102,21 @@ pub data Fetched (name : List ℕ) : (calls : List Exchange) (found : Found) →
   oversized : (opening status close : Exchange) (descriptor code : ℕ) → OpensFile name opening → opening.result ≡ pos descriptor
       → IsStatus descriptor status → status.result ≡ pos code → largest ≤ (status_in status).size → IsClose descriptor close
       → Fetched name [ a_start, opening, status, close ] too_large
-  skipped : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (close : Exchange)
-      → Loading name calls descriptor tag [] → IsClose descriptor close
-      → Fetched name (calls ++ [ close ]) (unread tag)
-  refused : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (close : Exchange)
-      → Loading name calls descriptor tag [] → IsClose descriptor close
-      → Fetched name (calls ++ [ close ]) (stale tag)
-  whole : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) (size : ℕ) (last close : Exchange)
-      → Loading name calls descriptor tag contents
+  skipped : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (close : Exchange)
+      → Loading name calls descriptor tag changed [] → IsClose descriptor close
+      → Fetched name (calls ++ [ close ]) (unread tag changed)
+  refused : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (close : Exchange)
+      → Loading name calls descriptor tag changed [] → IsClose descriptor close
+      → Fetched name (calls ++ [ close ]) (stale tag changed)
+  whole : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) (size : ℕ) (last close : Exchange)
+      → Loading name calls descriptor tag changed contents
       → IsRead descriptor size last → last.result ≡ pos 0 → IsClose descriptor close
-      → Fetched name (calls ++ [ last, close ]) (read tag contents)
-  full : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) (close : Exchange)
-      → Loading name calls descriptor tag contents → length contents ≡ largest → IsClose descriptor close
-      → Fetched name (calls ++ [ close ]) (read tag contents)
-  failed : (calls : List Exchange) (descriptor : ℕ) (tag contents : List ℕ) (size error : ℕ) (last close : Exchange)
-      → Loading name calls descriptor tag contents
+      → Fetched name (calls ++ [ last, close ]) (read tag changed contents)
+  full : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) (close : Exchange)
+      → Loading name calls descriptor tag changed contents → length contents ≡ largest → IsClose descriptor close
+      → Fetched name (calls ++ [ close ]) (read tag changed contents)
+  failed : (calls : List Exchange) (descriptor : ℕ) (tag : List ℕ) (changed : Option ℕ) (contents : List ℕ) (size error : ℕ) (last close : Exchange)
+      → Loading name calls descriptor tag changed contents
       → IsRead descriptor size last → last.result ≡ negsuc error → IsClose descriptor close
       → Fetched name (calls ++ [ last, close ]) missing
 
@@ -118,15 +125,37 @@ abbrev pub FetchedIn : (log : Log) (file : ℕ) (name : List ℕ) (found : Found
 FetchedIn log file name found =
     (calls : List Exchange) × (later : List Exchange) × (calls ++ later ≡ history file log) × Fetched name calls found
 
--- **304 を返してよいのは、client がいまの印を持っていると言ったときだけ。そう言ったなら、中身は送らない**（RFC 9110 13.1.2 節）。
--- `If-Match` で別の印のものを求めていたら、ほかの条件より先に断る（412、13.2.2 節）。
+-- 頼まれた日付。読めなければ `none` で、その条件は無視する。`today` は、2 桁の年がどの世紀かを決めるときに使う。時計が読めなければ、日付も読まない
+abbrev pub date_in : (today : Option ℕ) (value : Option (List ℕ)) → Option ℕ
+date_in (some now) (some value) = read_date now value
+date_in _ _ = none
+
+-- 更新時刻が、その日付より後か。どちらかが分からなければ、後とも、後でないとも言わない
+abbrev pub is_after : (date changed : Option ℕ) → Bool
+is_after (some date) (some changed) = ltb date changed
+is_after _ _ = false
+
+abbrev pub is_by : (date changed : Option ℕ) → Bool
+is_by (some date) (some changed) = leb changed date
+is_by _ _ = false
+
+-- client が求めているのは、いまの file ではない。`If-Match` があれば印で、なければ `If-Unmodified-Since` の日付で決める（RFC 9110 13.2.2 節）
+abbrev pub refuses : (today : Option ℕ) (input tag : List ℕ) (changed : Option ℕ) → Bool
+refuses today input tag changed = lacks_tag input tag || is_after (date_in today (unmodified_since input)) changed
+
+-- client は、いまの file をもう持っている。`If-None-Match` があれば印で、なければ `If-Modified-Since` の日付で決める
+abbrev pub has_it : (today : Option ℕ) (input tag : List ℕ) (changed : Option ℕ) → Bool
+has_it today input tag changed = names_tag input tag || is_by (date_in today (modified_since input)) changed
+
+-- **304 を返してよいのは、client がいまの file を持っていると言ったときだけ。そう言ったなら、中身は送らない**（RFC 9110 13.1.2 節・13.1.3 節）。
+-- いまの file ではないものを求めていたら、ほかの条件より先に断る（412、13.2.2 節）。
 -- 印があるのは送れる file だけなので（`CanSend`）、条件がなければ 404 や 500 になるものに 304 や 412 は返さない（13.2.1 節）
-abbrev pub IsRight : (input : List ℕ) → Found → Type 0
-IsRight _ missing = Unit {0}
-IsRight _ too_large = Unit {0}
-IsRight input (stale tag) = lacks_tag input tag ≡ true
-IsRight input (unread tag) = (lacks_tag input tag ≡ false) × (names_tag input tag ≡ true)
-IsRight input (read tag _) = (lacks_tag input tag ≡ false) × (names_tag input tag ≡ false)
+abbrev pub IsRight : (today : Option ℕ) (input : List ℕ) → Found → Type 0
+IsRight _ _ missing = Unit {0}
+IsRight _ _ too_large = Unit {0}
+IsRight today input (stale tag changed) = refuses today input tag changed ≡ true
+IsRight today input (unread tag changed) = (refuses today input tag changed ≡ false) × (has_it today input tag changed ≡ true)
+IsRight today input (read tag changed _) = (refuses today input tag changed ≡ false) × (has_it today input tag changed ≡ false)
 
 abbrev pub too_large_answer : (stays with_body : Bool) → List ℕ
 too_large_answer stays with_body = cond with_body (file_too_large stays) (head_of (file_too_large stays))
@@ -147,11 +176,21 @@ sent stays input tag name contents with_body =
 abbrev pub file_answer : (stays : Bool) (input name : List ℕ) (with_body : Bool) → Found → List ℕ
 file_answer stays input _ _ missing = respond stays input
 file_answer stays _ _ with_body too_large = too_large_answer stays with_body
-file_answer stays _ _ _ (unread tag) = not_modified tag stays
-file_answer stays _ _ _ (stale tag) = not_the_same tag stays
-file_answer stays input name with_body (read tag contents) =
+file_answer stays _ _ _ (unread tag _) = not_modified tag stays
+file_answer stays _ _ _ (stale tag _) = not_the_same tag stays
+file_answer stays input name with_body (read tag _ contents) =
     cond (ltb (length contents) largest) (sent stays input tag name contents with_body)
       (too_large_answer stays with_body)
+
+-- 応答で更新時刻を伝えるのは、中身を返すとき（200・206・416）だけ。304 と 412 では、印だけで足りる
+abbrev pub changed_in : Found → Option ℕ
+changed_in (read _ changed contents) = cond (ltb (length contents) largest) changed none
+changed_in _ = none
+
+-- **伝える更新時刻は、`Date` の時刻より後にしない**（RFC 9110 8.8.2.1 節）。時計が読めないときは、比べられないので伝えない
+abbrev pub told : (today changed : Option ℕ) → Option ℕ
+told (some now) (some seconds) = some (cond (ltb seconds now) seconds now)
+told _ _ = none
 
 -- ---- 接続の session
 
@@ -281,17 +320,20 @@ pub data Draining : (calls : List Exchange) (descriptor started : ℕ) (last : O
       → Draining (calls ++ [ call ]) descriptor started none total
 
 -- `input` への正しい応答。時間切れなら 408 だけ。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの
-pub data Responds (log : Log) (input : List ℕ) : (stays late : Bool) (response : List ℕ) → Type 0 where
-  timed_out : Responds log input false true (late_answer input)
-  fixed : (stays : Bool) → wanted input ≡ none → Responds log input stays false (respond stays input)
+-- `today` は、条件の日付を読むときの時刻。`changed` は、応答で伝えてよい更新時刻
+pub data Responds (log : Log) (today : Option ℕ) (input : List ℕ) : (stays late : Bool) (changed : Option ℕ) (response : List ℕ) → Type 0 where
+  timed_out : Responds log today input false true none (late_answer input)
+  fixed : (stays : Bool) → wanted input ≡ none → Responds log today input stays false none (respond stays input)
   from_file : (stays : Bool) (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Found)
-      → wanted input ≡ some (name, with_body) → FetchedIn log file name found → IsRight input found
-      → Responds log input stays false (file_answer stays input name with_body found)
+      → wanted input ≡ some (name, with_body) → FetchedIn log file name found → IsRight today input found
+      → Responds log today input stays false (changed_in found) (file_answer stays input name with_body found)
 
--- 実際に送る応答。正しい応答に、いま読んだ時刻の `Date` を入れたもの（RFC 9110 6.6.1 節）。時計が読めなければ、`Date` は付けない
+-- 実際に送る応答。正しい応答に、いま読んだ時刻の `Date` を入れたもの（RFC 9110 6.6.1 節）。時計が読めなければ、`Date` は付けない。
+-- 中身を返すときは、`Last-Modified` も入れる（8.8.2 節）
 abbrev pub Says : (log : Log) (input : List ℕ) (today : Option ℕ) (stays late : Bool) (response : List ℕ) → Type 0
 Says log input today stays late response =
-    (plain : List ℕ) × Responds log input stays late plain × (response ≡ stamped today plain)
+    (plain : List ℕ) × (changed : Option ℕ) × Responds log today input stays late changed plain
+    × (response ≡ stamped today (noted (told today changed) plain))
 
 -- ---- 1 つの call が許されるか
 
@@ -316,7 +358,7 @@ MayDescribe calls descriptor =
 -- file から読んでよいのは、まだ続きがあるときだけ。合わせて `largest` bytes まで
 abbrev pub MayLoad : (calls : List Exchange) (descriptor size : ℕ) → Type 0
 MayLoad calls descriptor size =
-    (name tag contents : List ℕ) × Loading name calls descriptor tag contents × (length contents + size ≤ largest)
+    (name tag : List ℕ) × (changed : Option ℕ) × (contents : List ℕ) × Loading name calls descriptor tag changed contents × (length contents + size ≤ largest)
 
 -- **書いてよいのは、正しい応答の、まだ送っていない部分の先頭だけ。** それも、直前に読んだ時計で時間内のときだけ。
 -- どの応答を送るかは、書き始める前に決まっていて（`Saying` の `response`）、途中では変わらない

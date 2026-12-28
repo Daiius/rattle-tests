@@ -34,7 +34,7 @@
 | 要件 | いまの動き | 考え方 |
 |---|---|---|
 | 強い validator の条件を満たさない印には `W/` を付ける（9110 8.8.3 節） | `W/` のない印を付ける | nginx と同じ割り切り。印は大きさとナノ秒の更新時刻。Linux 6.13 以降の ext4・tmpfs などでは、fstat で見られたあとの書き換えには必ず新しい時刻が付く（[multigrain timestamps](https://docs.kernel.org/filesystems/multigrain-ts.html)）ので、ふつうに書き換えて同じ印になることはない。時刻を元に戻した場合と、時刻の粗い filesystem では、違う中身に同じ印が付きうる |
-| `If-Unmodified-Since` を評価する。更新日時が使えなければ無視する（9110 13.1.4 節） | 無視する | `Last-Modified` を送っていないので「使えない」と読める |
+| `If-Unmodified-Since` を評価する。更新日時が使えなければ無視する（9110 13.1.4 節） | `web_file` の file では評価する。`/`・`/health` と、`epoll`・`web` では無視する | 無視するほうは `Last-Modified` を送っていないので、「使えない」と読める |
 
 ## 満たしている MUST
 
@@ -74,8 +74,12 @@
 | 206 には `Content-Range` と、200 と同じヘッダー（9110 15.3.7 節） | `F` `whole_206`・`whole_200`・`range_is_inclusive` | 例 |
 | **条件と範囲** | | |
 | `If-Match` は強い比較、`If-None-Match` は弱い比較（9110 13.1 節） | `A` `weak_or_strong` | 例 |
-| `If-None-Match` に合えば GET・HEAD に 304、合わなければ 200（9110 13.1.2 節） | `W` `no_304_unasked`・`no_200_again` | 全 |
-| `If-Match` に合わなければ、頼まれたことをしない。ほかの条件より先に見る（9110 13.1.1 節・13.2.2 節） | `W` `only_412`・`no_412_unasked` | 全 |
+| `If-None-Match` に合えば GET・HEAD に 304、合わなければ 200（9110 13.1.2 節） | `W` `why_304`・`no_200_again` | 全 |
+| `If-Match` に合わなければ、頼まれたことをしない。ほかの条件より先に見る（9110 13.1.1 節・13.2.2 節） | `W` `only_412`・`refuses_by_tag`・`why_412` | 全 |
+| `If-None-Match` があれば `If-Modified-Since` を、`If-Match` があれば `If-Unmodified-Since` を無視する（9110 13.1.3 節・13.1.4 節） | `G` `since`・`not_since` | 例 |
+| 読めない日付と、2 つ以上ある `If-Modified-Since` を無視する（9110 13.1.3 節） | `W` `why_304`・`no_date_no_condition`、`G` `since` | 全・例 |
+| `If-Unmodified-Since` の日付より後に変わっていたら、頼まれたことをしない（9110 13.1.4 節） | `W` `why_412`・`dates_decide` | 全・例 |
+| `Last-Modified` を `Date` より後にしない（9110 8.8.2.1 節） | `W` `told_means`・`answers_are_dated` | 全 |
 | 条件がなければ 2xx 以外になる応答では、条件を無視する（9110 13.2.1 節） | `W` `conditions_only_when_sendable` | 全 |
 | `If-Range` が合わなければ `Range` を無視する（9110 13.1.5 節） | `A` `weak_or_strong` | 例 |
 | 知らない単位の範囲と、GET 以外の `Range` を無視する（9110 14.2 節） | `A` `ranges_ignored`、`W` `head_is_whole` | 例・全 |
@@ -87,7 +91,7 @@
 - request line は 8000 bytes まで受け付ける（9112 3 節）。リクエスト全体で 4096 bytes まで。
 - 知らないメソッドには 501（9110 9.1 節）。`/` では 405、file では 404 を返す。GET と HEAD 以外で file を指したときも、405 でなく 404 になる。
 - HTTP/1.2 のような新しい minor version は、1.1 として扱う（9110 6.2 節）。400 を返す。HTTP/1.0 も断る。
-- `Last-Modified` を送る（9110 8.8.2.1 節）。
+- `Last-Modified` を送る（9110 8.8.2.1 節）。`web_file` の file では送る。`epoll`・`web` では送らない。
 
 ## この表で分かること・分からないこと
 

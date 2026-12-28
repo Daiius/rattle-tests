@@ -1,0 +1,73 @@
+-- 後ろの空白を除くループのための補題。
+from RattleGenerated.Prelude use ThisTarget
+mod Trims ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.request.specs.Dates use trim_end
+from Rattle.request.specs.Fields use is_blank
+from Rattle.request.specs.Headers use every
+from native.List use get_elem?, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+same_head : (x y : ℕ) (rest : List ℕ) → get_elem? (x ∷ rest) 0 ≡ some y → is_blank x ≡ is_blank y
+same_head x y rest here = let same : x ≡ y = grind only here in ap is_blank same
+
+same_rest : (x y n : ℕ) (rest : List ℕ) → get_elem? (x ∷ rest) (suc n) ≡ some y → get_elem? rest n ≡ some y
+same_rest x y n rest here = grind only here
+
+shorter : (n : ℕ) (x : ℕ) (rest : List ℕ) → take (suc n + 1) (x ∷ rest) ≡ x ∷ take (n + 1) rest
+shorter n x rest = ap (λ k. take k (x ∷ rest)) {y = suc (n + 1)} omega
+
+-- 最後の 1 文字が全部の判定にどう効くか
+last_one : (l : List ℕ) (n x : ℕ) → get_elem? l n ≡ some x → every is_blank (take (n + 1) l) ≡ every is_blank (take n l) && is_blank x
+last_one [] n x here = absurd (grind only here)
+last_one (y ∷ rest) zero x here = right (is_blank y) ∙ same_head y x rest here
+  where
+    right : (a : Bool) → a && true ≡ a
+    right true = refl
+    right false = refl
+last_one (y ∷ rest) (suc n) x here =
+    ap (every is_blank) (shorter n y rest) ∙ ap (is_blank y &&◌) (last_one rest n x (same_rest y x n rest here))
+    ∙ regroup (is_blank y) (every is_blank (take n rest)) (is_blank x)
+  where
+    regroup : (a b c : Bool) → a && (b && c) ≡ (a && b) && c
+    regroup true _ _ = refl
+    regroup false _ _ = refl
+
+-- 空白なら、除いても同じ
+pub drops_blank : (l : List ℕ) (n x : ℕ) → get_elem? l n ≡ some x → is_blank x ≡ true → trim_end (take (n + 1) l) ≡ trim_end (take n l)
+drops_blank [] n x here _ = absurd (grind only here)
+drops_blank (y ∷ rest) zero x here blank = ap (λ it. cond (it && true) [] [ y ]) (same_head y x rest here ∙ blank)
+drops_blank (y ∷ rest) (suc n) x here blank =
+    let inner = same_rest y x n rest here in
+    ap trim_end (shorter n y rest)
+    ∙ ap (λ it. cond (is_blank y && it) [] (y ∷ trim_end (take (n + 1) rest))) (last_one rest n x inner ∙ ap (every is_blank (take n rest) &&◌) blank ∙ right (every is_blank (take n rest)))
+    ∙ ap (λ it. cond (is_blank y && every is_blank (take n rest)) [] (y ∷ it)) (drops_blank rest n x inner blank)
+  where
+    right : (a : Bool) → a && true ≡ a
+    right true = refl
+    right false = refl
+
+-- 空白でなければ、そこまでが答え
+pub keeps_letter : (l : List ℕ) (n x : ℕ) → get_elem? l n ≡ some x → is_blank x ≡ false → trim_end (take (n + 1) l) ≡ take (n + 1) l
+keeps_letter [] n x here _ = absurd (grind only here)
+keeps_letter (y ∷ rest) zero x here letter = ap (λ it. cond (it && true) [] [ y ]) (same_head y x rest here ∙ letter)
+keeps_letter (y ∷ rest) (suc n) x here letter =
+    let inner = same_rest y x n rest here in
+    ap trim_end (shorter n y rest)
+    ∙ ap (λ it. cond (is_blank y && it) [] (y ∷ trim_end (take (n + 1) rest))) (last_one rest n x inner ∙ ap (every is_blank (take n rest) &&◌) letter ∙ never (every is_blank (take n rest)))
+    ∙ ap (λ it. cond it [] (y ∷ trim_end (take (n + 1) rest))) (never (is_blank y))
+    ∙ ap (y ∷◌) (keeps_letter rest n x inner letter) ∙ sym (shorter n y rest)
+  where
+    never : (a : Bool) → a && false ≡ false
+    never true = refl
+    never false = refl
+
+pub all_of : (l : List ℕ) (n : ℕ) → n ≡ length l → take n l ≡ l
+all_of [] zero _ = refl
+all_of [] (suc _) is = absurd (omega only is)
+all_of (_ ∷ _) zero is = absurd (omega only is)
+all_of (x ∷ rest) (suc n) is = ap (x ∷◌) (all_of rest n (omega only is))

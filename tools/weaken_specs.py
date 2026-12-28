@@ -29,7 +29,7 @@ CRATES = {
     "dates": ("httpd/parts/dates", ["Calendar", "Spelling", "Reading", "Stamping"], "same"),
     "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
-    "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges"], "is_blank"),
+    "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges", "Dates"], "is_blank"),
     "web": ("runtime/servers/web", ["Talking"], "may_stay"),
     "web_file": ("httpd/servers/web_file", ["Rules"], "has_passed"),
 }
@@ -60,6 +60,7 @@ SAME = [
     ("dates", "fixed:", "«ltb» (claimed"),  # `end_of_time` は 10000 年
     ("dates", "from_850:", "% «100»"),  # 上の 2 桁は 99 まで
     ("dates", "first_size:", "«0»"),  # LF がなければ、全体の後ろに入るのは同じ
+    ("web_file", "changed_for:", "«64»"),  # 秒数は i64 なので、負の時刻はどちらの幅でも 10000 年より先になり、書けない
     ("web", "IsYoung: ⊤", ""),  # `⊤` と `Unit {0}`
 ]
 

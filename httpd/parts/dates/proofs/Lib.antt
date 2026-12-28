@@ -15,11 +15,11 @@ use Rattle.dates.crate.needs as needs
 from Rattle.dates.crate.proofs.Forms use as_850, as_asctime, as_new, last_22, length_drop, not_comma, not_new, too_short
 from Rattle.dates.crate.proofs.Pieces use cut_out, joined, of_three, of_two
 from Rattle.dates.crate.proofs.Reads use at_is, claims, is_pair, month_here, month_next, month_none, other_year, reads, too_late
-from Rattle.dates.crate.proofs.Stamps use all_line, length_take, line_ends, line_on, moved_to, put_in
+from Rattle.dates.crate.proofs.Stamps use all_line, all_moved, length_take, line_ends, line_on, moved_to, put_in
 from Rattle.dates.crate.proofs.Walking use
     day_fits, found, month_last, month_next as month_on_next, month_stays, short_month, year_last, year_next, year_stays
 from Rattle.dates.specs use
-    at, date_line, day_in, day_name, first_size, fixed, from_850, from_asctime, full_year, is_850, is_asctime, is_leap, month_name, pair, read_date, same, stamped, two
+    at, changed_line, date_line, day_in, day_name, first_size, fixed, from_850, from_asctime, full_year, is_850, is_asctime, is_leap, month_name, noted, pair, read_date, same, stamped, two
 from std.Bool use Bool, cond, false
 from std.List use List, ◌++◌
 from std.Option use none, some
@@ -298,6 +298,14 @@ date_line-returns known =
     ∙ rw (known.end-value-2.0, known.end-value-2.1.0, line.ensures.front, inner.ensures.writes_back, known.end-value.0,
         known.end-value.1.0, inner.ensures.rest, line.ensures.rest, known.copy_from_slice.ensures.value, known.date.ensures.value) refl
 
+pub changed_line-returns {𝓁} : needs.changed_line-returns-goal {𝓁}
+changed_line-returns known =
+    let inner = known.split_at_mut-2 in
+    let line = known.split_at_mut in
+    line.ensures.writes_back
+    ∙ rw (known.end-value-2.0, known.end-value-2.1.0, line.ensures.front, inner.ensures.writes_back, known.end-value.0,
+        known.end-value.1.0, inner.ensures.rest, line.ensures.rest, known.copy_from_slice.ensures.value, known.date.ensures.value) refl
+
 pub first_size-loop-count-preserved {𝓁} : needs.first_size-loop-count-preserved-goal {𝓁}
 first_size-loop-count-preserved known =
     (omega, line_on known.args.response.now known.loop-count.count known.count.result known.element-response.is known.count.is
@@ -341,7 +349,7 @@ stamp-returns known =
       omega only (known.first_size-count.ensures.within, ap length read,
         length_take (drop 37 place) size (omega only (length_drop 37 place, known.requires.room))) in
     let (first, last, begins, ends, _, _, (_, copied)) = known.copy_within.ensures.value in
-    let moved = moved_to place count (first_index first) (end_index (length place) last)
+    let moved = moved_to 37 place count (first_index first) (end_index (length place) last)
         (grind only begins) (grind only ends) copied in
     let outer = known.split_at_mut in
     let inner = known.split_at_mut-2 in
@@ -352,7 +360,57 @@ stamp-returns known =
           known.date_line.ensures.value, moved) refl in
     known.split_at-4.ensures.front
     ∙ ap (take (37 + size)) written
-    ∙ put_in place (date_line seconds) size count (sym (ap length known.date_line.ensures.value) ∙ known.date_line.range-length)
+    ∙ put_in 37 place (date_line seconds) size count (sym (ap length known.date_line.ensures.value) ∙ known.date_line.range-length)
         known.requires.room fits
     ∙ ap (λ k. take k response ++ (date_line seconds ++ drop k response)) counts
     ∙ ap (λ k. stamped k response) (sym known.in-Some.is)
+
+pub note-copy_from_slice-allowed {𝓁} : needs.note-copy_from_slice-allowed-goal {𝓁}
+note-copy_from_slice-allowed known differs =
+    absurd (differs (ap length known.split_at_mut-2.ensures.front
+      ∙ length_take known.split_at_mut.result.1.old 46
+          (omega only (ap length known.split_at_mut.ensures.rest, length_drop known.first_size-count.result known.borrow-copy_within-2.new,
+            known.borrow-copy_within-2.length, known.first_size-count.ensures.within, ap length known.split_at-2.ensures.front,
+            ap length known.split_at.ensures.rest, length_drop 46 known.args.place.old, known.requires.room,
+            length_take known.split_at.result.1.now known.args.size (omega only (ap length known.split_at.ensures.rest,
+              length_drop 46 known.args.place.old, known.requires.room))))
+      ∙ sym known.changed_line.range-length))
+
+pub note-returns-else-changed {𝓁} : needs.note-returns-else-changed-goal {𝓁}
+note-returns-else-changed known =
+    let place = known.args.place.old in
+    let size = known.args.size in
+    let (first, last, begins, ends, _, _, (_, copied)) = known.copy_within.ensures.value in
+    ap (take size) known.end-place
+    ∙ all_moved 46 place size (first_index first) (end_index (length place) last)
+        (grind only begins) (grind only ends) known.requires.room copied
+    ∙ ap (λ k. noted k (take size (drop 46 place))) (sym known.in-None.is)
+
+pub note-returns {𝓁} : needs.note-returns-goal {𝓁}
+note-returns known =
+    let place = known.args.place.old in
+    let size = known.args.size in
+    let count = known.first_size-count.result in
+    let seconds = known.in-Some.field-0 in
+    let response = take size (drop 46 place) in
+    let read : known.split_at-2.result.0.now ≡ response =
+      known.split_at-2.ensures.front ∙ ap (take size) known.split_at.ensures.rest in
+    let counts : count ≡ first_size response = known.first_size-count.ensures.value ∙ ap first_size read in
+    let fits : count ≤ size =
+      omega only (known.first_size-count.ensures.within, ap length read,
+        length_take (drop 46 place) size (omega only (length_drop 46 place, known.requires.room))) in
+    let (first, last, begins, ends, _, _, (_, copied)) = known.copy_within-2.ensures.value in
+    let moved = moved_to 46 place count (first_index first) (end_index (length place) last)
+        (grind only begins) (grind only ends) copied in
+    let outer = known.split_at_mut in
+    let inner = known.split_at_mut-2 in
+    let written =
+      outer.ensures.writes_back
+      ∙ rw (known.end-value-2.0, known.end-value-2.1.0, outer.ensures.front, inner.ensures.writes_back, known.end-value.0,
+          known.end-value.1.0, inner.ensures.rest, outer.ensures.rest, known.copy_from_slice.ensures.value,
+          known.changed_line.ensures.value, moved) refl in
+    ap (take (46 + size)) (known.end-place ∙ written)
+    ∙ put_in 46 place (changed_line seconds) size count (sym (ap length known.changed_line.ensures.value) ∙ known.changed_line.range-length)
+        known.requires.room fits
+    ∙ ap (λ k. take k response ++ (changed_line seconds ++ drop k response)) counts
+    ∙ ap (λ k. noted k response) (sym known.in-Some.is)

@@ -2,7 +2,7 @@
 --   Calendar.antt  暦。秒数と、年月日・時分秒の対応
 --   Spelling.antt  書き方。`Sun, 06 Nov 1994 08:49:37 GMT` の形
 --   Reading.antt   読み取り。古い 2 つの書き方も読む
---   Stamping.antt  応答に `Date` の行を入れる
+--   Stamping.antt  応答に `Date` と `Last-Modified` の行を入れる
 
 pub mod Calendar
 pub mod Spelling
@@ -15,4 +15,4 @@ pub from Rattle.dates.specs.Spelling use date, day_name, month_name, spelled, th
 pub from Rattle.dates.specs.Reading use
     at, claimed, fixed, from_850, from_asctime, full_year, is_850, is_asctime, is_long_day, month_after, month_of, pair, read_date,
     respelled, same, slice
-pub from Rattle.dates.specs.Stamping use date_line, first_size, stamped
+pub from Rattle.dates.specs.Stamping use changed_line, date_line, first_size, inserted, noted, stamped

@@ -48,7 +48,7 @@ fetch generics = record {
   File-ghosts = record { allows = generics.FileSession-ghosts.allows };
   loop-count = λ now.
       (now.count ≤ largest) × (now.file.session.run ≡ now.args.session.run)
-      × Loading now.args.name.now now.file.session.calls now.file.descriptor now.tag.old (take now.count now.contents)
+      × Loading now.args.name.now now.file.session.calls now.file.descriptor now.tag.old now.changed.old (take now.count now.contents)
       × (length now.contents ≡ largest);
 }
 
