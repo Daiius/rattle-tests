@@ -2,8 +2,8 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.dates.specs use end_of_time
 from Rattle.files.specs use largest
-from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, Dated, HasHeard, MayStay, Reads, Saying, Says, Wants, is_past, missing, most, read, stale, today_of, too_large, unread
-from Rattle.std.specs.System.Fs.Clauses use Made, OpenFile
+from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, Dated, HasHeard, HasLogged, IsLog, MayShut, MayStay, Reads, Saying, Says, Wants, is_past, log_of, missing, most, read, stale, today_of, too_large, unread
+from Rattle.std.specs.System.Fs.Clauses use Added, IsWrite, Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Time use reading
 from RattleDenotation.Platform use Exchange
@@ -31,9 +31,22 @@ IsSame before after =
     (after.descriptor ≡ before.descriptor) × (after.session.run ≡ before.session.run)
     × (after.session.id ≡ before.session.id) × HasMade after.session
 
--- リクエストを読み始めてよい
-abbrev pub IsBetween : OpenFile → Type 0
-IsBetween connection = Between connection.session.calls connection.descriptor
+-- このあとのどの時点でも
+abbrev pub FromNowOn : Run → (Fact : Log → Type 0) → Type 0
+FromNowOn run Fact = (now : Log) → MayBe run now → Fact now
+
+-- 接続と、そのログの session。ログには、`count` 個の応答の行を書き終えている
+pub record Beside (connection : OpenFile) (log : Session) (count : ℕ) : Type 0 where
+  pub same_run : log.run ≡ connection.session.run
+  pub is_next : log.id ≡ log_of connection.session.id
+  pub lines : IsLog log.calls count
+  pub kept : HasMade log
+
+-- リクエストを読み始めてよい。`served` 個の応答を送り終えて、どれもログに書いてある
+abbrev pub IsBetween : OpenFile → (served : ℕ) → Type 0
+IsBetween connection served =
+    Between connection.session.calls connection.descriptor served
+    × FromNowOn connection.session.run λ now. HasLogged now connection.session.id served
 
 -- 時計を読み、`started` から時間切れになったかを答える。`none` なら読めなかった
 abbrev pub Checks : (limit started : ℕ) (before after : OpenFile) → Option Bool → Type 0
@@ -45,15 +58,13 @@ Checks _ _ before after none = (clock : Exchange) × IsClock clock × Made befor
 abbrev pub Tells : (before after : OpenFile) (today : Option ℕ) → Type 0
 Tells before after today = (clock : Exchange) × IsDate clock × Made before clock after × (today ≡ today_of clock)
 
--- 受信の結果。`some` なら、`place` の先頭の `size` bytes が届いた全部で、`late` は時間切れになったか
-abbrev pub Came : Option (ℕ × Bool) → (connection : OpenFile) (place : List ℕ) → Type 0
-Came (some (size, late)) connection place =
-    (size ≤ room) × HasHeard connection.session.calls connection.descriptor (take size place) late
-Came none _ _ = Unit {0}
-
--- このあとのどの時点でも
-abbrev pub FromNowOn : Run → (Fact : Log → Type 0) → Type 0
-FromNowOn run Fact = (now : Log) → MayBe run now → Fact now
+-- 受信の結果。`some` なら、`place` の先頭の `size` bytes が届いた全部で、`late` は時間切れになったか。
+-- 何個目のリクエストかは、受信の前と変わらない
+abbrev pub Came : Option (ℕ × Bool) → (before after : OpenFile) (place : List ℕ) → Type 0
+Came (some (size, late)) before after place =
+    (size ≤ room)
+    × ((served : ℕ) → IsBetween before served → HasHeard after.session.calls after.descriptor (take size place) late served)
+Came none _ _ _ = Unit {0}
 
 abbrev pub WantedFromNowOn : Run → (name : List ℕ) → Type 0
 WantedFromNowOn run name = FromNowOn run λ now. Wants now name
@@ -88,15 +99,32 @@ abbrev pub AllBegun : Run → List Session → Type 0
 AllBegun _ [] = Unit {0}
 AllBegun run (session ∷ rest) = HasBegun session × (session.run ≡ run) × AllBegun run rest
 
--- 応答を全部送り終えた
-abbrev pub HasSaid : (stays : Bool) → OpenFile → Type 0
-HasSaid stays connection =
-    (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × (started : ℕ) × (last : Option ℕ)
-    × Saying stays late input today response connection.session.calls connection.descriptor started last response
-
 -- いま `response` を送り始めてよい
 abbrev pub Answers : (stays : Bool) (connection : OpenFile) (response : List ℕ) → Type 0
 Answers stays connection response =
-    (late : Bool) × (input : List ℕ) × (today : Option ℕ) × Dated connection.session.calls connection.descriptor input late today
-    × MayStay stays late input
+    (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (served : ℕ)
+    × Dated connection.session.calls connection.descriptor input late today served
+    × MayStay stays late input served
     × FromNowOn connection.session.run λ now. Says now input today stays late response
+
+-- `response` を全部送り終えた
+abbrev pub HasSaid : (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (served : ℕ) → OpenFile → Type 0
+HasSaid stays late input today response served connection =
+    (started : ℕ) × (last : Option ℕ)
+    × Saying stays late input today response connection.session.calls connection.descriptor started last response served
+
+-- どのリクエストへの、何個目の応答だったとしても、それを全部送り終えた
+abbrev pub SaidAll : (stays : Bool) (before after : OpenFile) (response : List ℕ) → Type 0
+SaidAll stays before after response =
+    (late : Bool) (input : List ℕ) (today : Option ℕ) (served : ℕ)
+    → Dated before.session.calls before.descriptor input late today served
+    → MayStay stays late input served
+    → HasSaid stays late input today response served after
+
+-- 書き込み側を閉じてよい
+abbrev pub IsDone : OpenFile → Type 0
+IsDone connection = MayShut connection.session.calls connection.descriptor
+
+-- ログに `bytes` を書こうとした。書けたかどうかは問わない
+abbrev pub Logs : (before : Session) (bytes : List ℕ) (after : Session) → Type 0
+Logs before bytes after = (call : Exchange) × IsWrite 1 bytes call × Added before call after

@@ -9,11 +9,12 @@
 use answers::{file_too_large, is_ready, persists, respond, late_answer, wanted};
 use dates::{LINE, NOTE, note, read_date, stamp};
 use files::{LARGEST, PAGE, TAG, append, build_not_the_same, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
+use journal::{LONGEST, line};
 use request::{asks_range, lacks_tag, modified_since, names_tag, unmodified_since};
 use std::cell::Cell;
 use std::fs::logged::{FileSession, Logged, file_session};
 use std::future::Future;
-use std::io::Error;
+use std::io::{Error, StdoutSession, stdout_session};
 use std::net::Shutdown;
 use std::net::logged::{Connection, accept};
 use std::os::linux;
@@ -238,12 +239,12 @@ fn has_it(today: Option<u64>, request: &[u8], tag: &[u8], changed: Option<u64>) 
 /// `yields` なら、まだ 1 byte も届いていないうちに `crowded` になったときも `None` で、接続を譲る。
 async fn receive(connection: &mut Connection, place: &mut [u8], yields: bool, crowded: &Cell<bool>) -> Option<(usize, bool)>
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires between { specs.IsBetween connection.old.file }
+    requires between { (served : ℕ) × specs.IsBetween connection.old.file served }
     requires made { specs.HasMade connection.old.file.session }
     requires room { length place.old ≡ specs.room }
     ensures same { specs.IsSame connection.old.file connection.new.file }
     ensures room { length place.new ≡ specs.room }
-    ensures came { specs.Came result connection.new.file place.new }
+    ensures came { specs.Came result connection.old.file connection.new.file place.new }
 {
     let Ok(started) = connection.now() else {
         return None;
@@ -388,7 +389,7 @@ async fn send(connection: &mut Connection, response: &[u8], stays: bool) -> bool
     requires claim { specs.IsClaim File-ghosts.allows }
     requires made { specs.HasMade connection.old.file.session }
     requires answers { specs.Answers stays connection.old.file response.now }
-    ensures { result ≡ true → specs.IsSame connection.old.file connection.new.file × specs.HasSaid stays connection.new.file }
+    ensures { result ≡ true → specs.IsSame connection.old.file connection.new.file × specs.SaidAll stays connection.old.file connection.new.file response.now }
 {
     let Ok(started) = connection.now() else {
         return false;
@@ -418,7 +419,7 @@ async fn send(connection: &mut Connection, response: &[u8], stays: bool) -> bool
 async fn linger(connection: &mut Connection, place: &mut [u8])
     requires claim { specs.IsClaim File-ghosts.allows }
     requires made { specs.HasMade connection.old.file.session }
-    requires said { specs.HasSaid false connection.old.file }
+    requires said { specs.IsDone connection.old.file }
     requires room { length place.old ≡ specs.room }
 {
     if connection.shutdown(Shutdown::Write).is_err() {
@@ -445,11 +446,30 @@ async fn linger(connection: &mut Connection, place: &mut [u8])
     }
 }
 
+/// 応答したあとも接続を続けると伝えてよいか。`served` は、これより前に終えた応答の数。混んでいるときは続けない。
+fn may_stay(request: &[u8], late: bool, served: usize, is_crowded: bool) -> bool
+    requires { served < 100 }
+    ensures { specs.MayStay result late request.now served }
+{
+    !late && !is_crowded && persists(request) && served + 1 < REQUESTS
+}
+
+/// アクセスログの 1 行を、標準出力に書く。書けなくても、応答はそのまま続ける。
+fn journal(log: &mut StdoutSession, request: &[u8], response: &[u8])
+    requires { specs.MayDo StdoutSession-ghosts.allows log.old (specs.IsWrite 1 (specs.line request.now response.now)) }
+    ensures { specs.Logs log.old (specs.line request.now response.now) log.new }
+{
+    let mut place = [0; LONGEST];
+    let size = line(request, response, &mut place);
+    let _ = log.write(place.split_at(size).0);
+}
+
 /// 接続 1 本に、続けて届くリクエストに応答する。`connection` の drop が、接続を閉じる。
-/// `sessions` は、リクエスト 1 つごとに、file を 1 つ開くためのもの。使い切ったら閉じる。
-async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowded: &Cell<bool>)
-    requires claim { specs.IsClaim File-ghosts.allows × specs.IsClaim FileSession-ghosts.allows }
-    requires between { specs.IsBetween connection.file }
+/// `log` は、この接続の応答を書くログ。`sessions` は、リクエスト 1 つごとに、file を 1 つ開くためのもの。使い切ったら閉じる。
+async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: Vec<FileSession>, crowded: &Cell<bool>)
+    requires claim { specs.IsClaim File-ghosts.allows × specs.IsClaim FileSession-ghosts.allows × specs.IsClaim StdoutSession-ghosts.allows }
+    requires between { specs.IsBetween connection.file 0 }
+    requires beside { specs.Beside connection.file log 0 }
     requires made { specs.HasMade connection.file.session }
     requires begun { specs.AllBegun connection.file.session.run sessions }
     requires few { length sessions ≤ 100 }
@@ -462,8 +482,7 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
             return;
         };
         let request = input.split_at(size).0;
-        served += 1;
-        let stays = !late && served < REQUESTS && !crowded.get() && persists(request);
+        let stays = may_stay(request, late, served, crowded.get());
         let today = read_today(&mut connection);
         let mut place = [0; 101];
         let page = whole.split_at_mut(LINE + NOTE).1;
@@ -487,6 +506,8 @@ async fn converse(mut connection: Connection, sessions: Vec<FileSession>, crowde
         if !send(&mut connection, response, stays).await {
             return;
         }
+        journal(&mut log, request, response);
+        served += 1;
         if !stays {
             // 1 リクエスト分がちょうど届いていたのでなければ、まだ届くかもしれない
             if late || !persists(request) {
@@ -559,13 +580,15 @@ fn main() -> u8
                 match accept(listener, ACCEPT_FLAGS) {
                     Ok(connection) => {
                         has_accepted = true;
+                        // 接続のすぐ次の session を、その接続のログにする
+                        let log = stdout_session();
                         let news = [5, 0, 0, 128, number as u8, 0, 0, 0, 0, 0, 0, 0];
                         if linux::epoll_ctl_add(epoll, 1, connection.descriptor(), Some(&news)) == 0 {
                             let mut sessions = Vec::new();
                             for _request in 0..REQUESTS {
                                 sessions.push(file_session());
                             }
-                            slots[number] = Some(Box::pin(converse(connection, sessions, &crowded)));
+                            slots[number] = Some(Box::pin(converse(connection, log, sessions, &crowded)));
                             has_news = true;
                         }
                     }

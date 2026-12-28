@@ -394,6 +394,16 @@ WEB_FILE = {
     "refuses_same": ("`If-Unmodified-Since` が更新時刻と同じでも断る。", "Some(date), Some(changed)) => date < changed,", "Some(date), Some(changed)) => date <= changed,"),
     "holds_older": ("更新時刻より前の `If-Modified-Since` にも、304 を返す。変わった file が client に届かない。",
                     "Some(date), Some(changed)) => changed <= date,", "Some(date), Some(changed)) => date <= changed,"),
+    # ---- アクセスログと、応答の数
+    "logs_twice": ("1 つの応答を 2 行書く。", "        journal(&mut log, request, response);\n",
+                   "        journal(&mut log, request, response);\n        journal(&mut log, request, response);\n"),
+    "logs_nothing": ("いつも成り立たない条件を付けて、ログを書かない。", "    let _ = log.write(place.split_at(size).0);",
+                     "    if size == 0 {\n        let _ = log.write(place.split_at(size).0);\n    }"),
+    "logs_cut": ("途中で切れた応答も、送り終えたとしてログに残す。", "stays).await {\n            return;", "stays).await {\n            journal(&mut log, request, response);\n            return;"),
+    "logs_other": ("届いたリクエストではなく、応答の 1 行目をログに書く。", "journal(&mut log, request, response);", "journal(&mut log, response, response);"),
+    "logs_too_little": ("ログには最初の 1 文字しか残さない。", "log.write(place.split_at(size).0)", "log.write(place.split_at(1).0)"),
+    "never_ends": ("応答の数の上限を見ない。100 個目にも「続ける」と伝えて、閉じてしまう。", " && served + 1 < REQUESTS", ""),
+    "forgets_to_count": ("応答を数えない。", "        served += 1;\n", ""),
 }
 
 

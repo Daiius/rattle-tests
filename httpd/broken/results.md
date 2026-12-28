@@ -1579,16 +1579,16 @@ goal returns, line 260 : ⟦result ≡ specs.is_value_byte byte⟧ where byte = 
 
 ## web_file_always_unmodified
 
-source: `94ffa20e1fb07115`、Rattle: `47981a8e6`
+source: `a57b0a0b64dd8c94`、Rattle: `47981a8e6`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
-goal returns-then-has_it-clause-right, line 331 : ⟦specs.IsRight today request.now (specs.found_as result tag.new changed.new)⟧ where today = args.today, reques
+goal returns-then-has_it-clause-right, line 332 : ⟦specs.IsRight today request.now (specs.found_as result tag.new changed.new)⟧ where today = args.today, reques
 ```
 
 ## web_file_drops_date
 
-source: `f2241274f2817735`、Rattle: `47981a8e6`
+source: `27ce039905f3fe21`、Rattle: `47981a8e6`
 
 ```
 error: as printed, the two types first differ where one has `(option-Option-make-None {𝓁} ℕ)` (expected), right after `stamped`, and the other has `known.read_t
@@ -1596,7 +1596,7 @@ error: as printed, the two types first differ where one has `(option-Option-make
 
 ## web_file_follows_symlinks
 
-source: `41fbcca1c6939541`、Rattle: `47981a8e6`
+source: `9f97b443125c5705`、Rattle: `47981a8e6`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
@@ -1606,46 +1606,111 @@ error: as printed, the two types first differ where one has `657664` (expected),
 
 ## web_file_forgets_listener
 
-source: `72bce681fa310848`、Rattle: `47981a8e6`
+source: `8dc2bd713d8899dc`、Rattle: `47981a8e6`
 
 ```
 error: `needs.main-epoll_ctl_mod-requires-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-requires-goal` that can be nam
 error: `needs.main-epoll_ctl_mod-always-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-always-goal` that can be named f
 error: `main` has goals that its tactic doesn't prove
-goal epoll_ctl_del-always, line 591 : AtEveryEvent (λ now. os-linux-epoll_ctl_del-io-always-as-written { } loop-number.io now this-call in-Some.field-0.1 2 in-S
+goal epoll_ctl_del-always, line 614 : AtEveryEvent (λ now. os-linux-epoll_ctl_del-io-always-as-written { } loop-number.io now this-call in-Some.field-0.1 2 in-S
+```
+
+## web_file_forgets_to_count
+
+source: `a061a1f0f2c64e5f`、Rattle: `47981a8e6`
+
+```
+error: `record {connection : net-logged-Connection-Value; log : io-session-StdoutSession-Value; input : ListOf ℕ; whole : boxed-Box-Value (ListOf ℕ) alloc-Globa
 ```
 
 ## web_file_from_the_future
 
-source: `bdd3a63e8fd95bd9`、Rattle: `47981a8e6`
+source: `f52f5d5e47099888`、Rattle: `47981a8e6`
 
 ```
 error: `told` has goals that its tactic doesn't prove
-goal returns, line 186 : ⟦result ≡ specs.told today changed⟧ where today = args.today, changed = args.changed, result = option-Option-make-Some ℕ in-Some-2.fiel
-goal returns-clause-writable, line 186 : ⟦specs.IsWritable result⟧ where result = option-Option-make-Some ℕ in-Some-2.field-0
+goal returns, line 187 : ⟦result ≡ specs.told today changed⟧ where today = args.today, changed = args.changed, result = option-Option-make-Some ℕ in-Some-2.fiel
+goal returns-clause-writable, line 187 : ⟦specs.IsWritable result⟧ where result = option-Option-make-Some ℕ in-Some-2.field-0
 ```
 
 ## web_file_guesses_date
 
-source: `855ec9a003d60d88`、Rattle: `47981a8e6`
+source: `215b5a87f3c7b866`、Rattle: `47981a8e6`
 
 ```
 error: `read_today` has goals that its tactic doesn't prove
-goal returns-clause-tells, line 167 : ⟦specs.Tells connection.old.file connection.new.file result⟧ where connection = args.connection, result = if-seconds-lt253
+goal returns-clause-tells, line 168 : ⟦specs.Tells connection.old.file connection.new.file result⟧ where connection = args.connection, result = if-seconds-lt253
 ```
 
 ## web_file_holds_older
 
-source: `c143ebe25fd5edf3`、Rattle: `47981a8e6`
+source: `99c29fd8704d9e68`、Rattle: `47981a8e6`
 
 ```
 error: `has_it` has goals that its tactic doesn't prove
-goal returns, line 236 : ⟦result ≡ specs.has_it today request.now tag.now changed⟧ where today = args.today, request = args.request, tag = args.tag, changed = a
+goal returns, line 237 : ⟦result ≡ specs.has_it today request.now tag.now changed⟧ where today = args.today, request = args.request, tag = args.tag, changed = a
+```
+
+## web_file_logs_cut
+
+source: `285f48d39ce48de0`、Rattle: `47981a8e6`
+
+```
+error: expected type `known.await-send.result ≡ true`, but this has type `Equal {𝓁} Bool known.await-send.result false`
+error: record `needs.converse-known-71` has no field `borrow-journal` (did you mean `borrow-journal-2`?)
+error: `converse` has goals that its tactic doesn't prove
+goal journal-2-requires, line 513 : ⟦specs.MayDo StdoutSession-ghosts.allows log.old (specs.IsWrite 1 (specs.line request.now response.now))⟧ where log = { old 
+```
+
+## web_file_logs_nothing
+
+source: `dd01ffb8a6aeeab1`、Rattle: `47981a8e6`
+
+```
+error: `journal` has goals that its tactic doesn't prove
+goal returns, line 469 : ⟦specs.Logs log.old (specs.line request.now response.now) log.new⟧ where log = args.log, request = args.request, response = args.respon
+```
+
+## web_file_logs_other
+
+source: `e6f4cb77fc793e1c`、Rattle: `47981a8e6`
+
+```
+error: computed as far as they go, the two types differ only where one has `known.stamp-response.result` (expected) and the other has `known.split_at-request.re
+```
+
+## web_file_logs_too_little
+
+source: `b2652f02ced76139`、Rattle: `47981a8e6`
+
+```
+error: `journal` has goals that its tactic doesn't prove
+goal write-requires-clause-allowed, line 467 : ⟦specs.fs.MayDo StdoutSession-ghosts.allows self.old (specs.fs.IsWrite 1 bytes.now)⟧ where self = args.log, bytes
+goal returns, line 467 : ⟦specs.Logs log.old (specs.line request.now response.now) log.new⟧ where log = args.log, request = args.request, response = args.respon
+```
+
+## web_file_logs_twice
+
+source: `015f9b9fd0370d47`、Rattle: `47981a8e6`
+
+```
+error: as printed, the two types differ only where one has `known.borrow-journal-2.new` (expected), right after `Beside known.borrow-send.new.file`, and the oth
+error: `converse` has goals that its tactic doesn't prove
+goal journal-2-requires, line 513 : ⟦specs.MayDo StdoutSession-ghosts.allows log.old (specs.IsWrite 1 (specs.line request.now response.now))⟧ where log = { old 
+```
+
+## web_file_never_ends
+
+source: `34b1e7d452fcd212`、Rattle: `47981a8e6`
+
+```
+error: `may_stay` has goals that its tactic doesn't prove
+goal returns, line 457 : ⟦specs.MayStay result late request.now served⟧ where request = args.request, late = args.late, served = args.served, result = after-if-
 ```
 
 ## web_file_opens_unasked
 
-source: `ecd2015d300bb96f`、Rattle: `47981a8e6`
+source: `6487d84c1d551037`、Rattle: `47981a8e6`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
@@ -1654,7 +1719,7 @@ error: as printed, the two types first differ where one has `way.in-Some-wanted.
 
 ## web_file_other_change
 
-source: `693a371d6956e9c3`、Rattle: `47981a8e6`
+source: `3b0d3d589ecd1d4c`、Rattle: `47981a8e6`
 
 ```
 error: as printed, the two types differ only where one has `known.cast_unsigned-seconds.result` (expected), right after `known.written_at-changed.result ≡ writt
@@ -1662,25 +1727,25 @@ error: as printed, the two types differ only where one has `known.cast_unsigned-
 
 ## web_file_outside_as_whole
 
-source: `9fd94591aa389e2e`、Rattle: `47981a8e6`
+source: `6367c1aaf5802d85`、Rattle: `47981a8e6`
 
 ```
 error: `answer_file` has goals that its tactic doesn't prove
-goal returns, line 385 : ⟦(changed : Option ℕ) → take result page.new ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now cha
+goal returns, line 386 : ⟦(changed : Option ℕ) → take result page.new ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now cha
 ```
 
 ## web_file_refuses_same
 
-source: `29d0095d3fc2a83e`、Rattle: `47981a8e6`
+source: `fe6096385f9acd46`、Rattle: `47981a8e6`
 
 ```
 error: `refuses` has goals that its tactic doesn't prove
-goal returns, line 222 : ⟦result ≡ specs.refuses today request.now tag.now changed⟧ where today = args.today, request = args.request, tag = args.tag, changed = 
+goal returns, line 223 : ⟦result ≡ specs.refuses today request.now tag.now changed⟧ where today = args.today, request = args.request, tag = args.tag, changed = 
 ```
 
 ## web_file_sends_from_start
 
-source: `8fc5ec2852274d28`、Rattle: `47981a8e6`
+source: `f406f439bbb658fa`、Rattle: `47981a8e6`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1690,11 +1755,11 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_stays_after_cut
 
-source: `869dafb7c30d24a0`、Rattle: `47981a8e6`
+source: `f751b94ca7f693a7`、Rattle: `47981a8e6`
 
 ```
 error: `send` has goals that its tactic doesn't prove
-goal returns-else-is_late, line 402 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
+goal returns-else-is_late, line 403 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
 ```
 
 ## wrong_length
