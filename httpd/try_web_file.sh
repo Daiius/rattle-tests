@@ -94,6 +94,7 @@ statuses("If-Match があれば If-Unmodified-Since を見ない", [200, 412], (
 statuses("412 が 304 より先。範囲も、条件のあと", [412, 304, 206], ([UNTIL + BEFORE, SINCE + EXACT],), ([SINCE + EXACT, "Range: bytes=1-2"],), ([SINCE + BEFORE, "Range: bytes=1-2"],))
 statuses("ない file は、日付があっても 404", [404, 404], ([SINCE + AFTER], "GET", "/nothing"), ([UNTIL + BEFORE], "GET", "/nothing"))
 os.utime(path, (time.time() + 86400,) * 2); (date, changed) = told(); check("更新時刻が先なら、Date と同じ", date == changed, f"{date} {changed}")
+given = email.utils.formatdate(changed[0], usegmt=True); statuses("その日付を送り返されても、変わっていないとは答えない", [200, 412], ([SINCE + given],), ([UNTIL + given],))
 os.utime(path, (-5, -5)); check("1970 年より前なら付けず、中身は返す", stamps(ask("/small")[0])[1] == [] and body(ask("/small")[0]) == b"hello\n")
 os.utime(path)
 s = connect(); s.sendall(b"GET /small HTTP/1.1\r\nHost: a\r\n\r\n"); first = s.recv(65536); time.sleep(1.1); since = time.time(); s.sendall(request("/small"))
