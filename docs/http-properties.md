@@ -57,7 +57,7 @@ RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-r
 |---|---|---|---|
 | 同時接続数の上限 | ✅ | ✅ | 32 本。開いている fd は 33 個まで（`at_most_33`） |
 | 1 本の接続で応じるリクエスト数の上限（nginx の `keepalive_requests`） | ✅ 100 | ✅ 1000 | 最後の応答で `Connection: close` を伝える |
-| 1 本の接続の長さの上限（nginx の `keepalive_time`） | ⬜ | ✅ | web は 1 時間（`starts_young`） |
+| 1 本の接続の長さの上限（nginx の `keepalive_time`） | ⬜ | ✅ | web は 1 時間（`starts_young`）。`servers/web_file/` は、応答を 100 個までに限り（`MayStay`）、受信と送信も 10 秒ずつなので、およそ 2,000 秒までになる |
 | 次のリクエストを待つ時間の上限（idle timeout） | 🟡 | 🟡 | 10 秒 |
 | keep-alive の接続で、ほかの client を締め出さない | ✅ | 🟡 | epoll は、並んでいる接続があれば遊んでいる接続を閉じる（`Yields`）。web は idle timeout で空くだけ |
 | 1 つの接続が、ほかの接続を待たせ続けない | 🧪 | ✅ | web は 1 つの番の system call が 67 回まで。epoll は、上限はあるが番は EAGAIN まで続く |
@@ -70,8 +70,8 @@ RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-r
 |---|---|---|---|
 | panic しない | ✅ | ✅ | |
 | SIGTERM で、処理中の接続を終えてから止まる | ✅ | ⬜ | `Wakes`・`IsDraining`・`leaves_nothing`。いつか終わることは証明していない |
-| アクセスログに偽の行や端末の制御文字を入れられない（log injection） | ✅ | ⬜ | `one_line`。表示できない文字は `?` にする |
-| ログに Cookie などの header を残さない | ✅ | ⬜ | 残すのは 1 行目だけ |
+| アクセスログに偽の行や端末の制御文字を入れられない（log injection） | ✅ | ⬜ | `one_line`。表示できない文字は `?` にする。`servers/web_file/` も同じ |
+| ログに Cookie などの header を残さない | ✅ | ⬜ | 残すのは 1 行目だけ。`servers/web_file/` も同じ |
 | ログの書き込みで server が止まらない | ⬜ | ⬜ | stdout の pipe が詰まると、全体が止まる |
 
 ## 証明の外にあるもの
