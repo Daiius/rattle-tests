@@ -53,7 +53,7 @@ servers/web_file ─→ answers ─→ files ─→ request
   `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
   `try_stop.sh`（正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）。どれも 1 分以内に終わり、並べて実行できる
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
-  応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`epoll` はアクセスログを書く（捨て先は `/dev/null`）。
+  応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`web_file` は `Date` を付ける。`epoll` と `web_file` はアクセスログを書く（捨て先は `/dev/null`）。
 
 `server/` が何を保証するかは `servers/server/specs/Lib.antt` にある。ほかは、下のそれぞれの節に書く。
 `server/` の保証に含まれないもの: 遅い接続や大量接続、TLS、処理時間、ランタイム自身のシステムコール
