@@ -6,8 +6,8 @@
 set -u; cd "$(dirname "$0")/.."
 case "${1:-both}" in
   both) "$0" epoll & "$0" web_file; second=$?; wait $!; exit $(($? | second)) ;;
-  epoll) export PORT=18082 ENDS=0 ;;
-  web_file) export PORT=18085 ENDS=-15 ;;  # 終わるように頼まれたときの処理は、まだない
+  epoll) export PORT=18082 ;;
+  web_file) export PORT=18085 ;;
   *) echo "epoll か web_file" >&2; exit 2 ;;
 esac
 export SERVER=$1 BIN=$PWD/bazel-bin/httpd/servers/$1/$1
@@ -22,7 +22,7 @@ echo '4096 4096 4096' > /proc/sys/net/ipv4/tcp_wmem
 site=$(mktemp -d); trap 'rm -r $site' EXIT; mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; cd $site
 python3 - <<'PY'
 import os, signal, socket, subprocess, sys, time
-failed = 0; PORT, ENDS, SERVER = int(os.environ["PORT"]), int(os.environ["ENDS"]), os.environ["SERVER"]
+failed = 0; PORT, SERVER = int(os.environ["PORT"]), os.environ["SERVER"]
 def check(name, good, value=""):
     global failed; failed |= not good; print("ok " if good else "NG ", SERVER, name, "|", value, flush=True)
 def start(out):
@@ -62,10 +62,10 @@ rest = lines[len(cases):]
 check("途中で切られた応答は、残らない", not any(b"/big" in l and l.startswith(b"200 GET") for l in lines))
 check("keep-alive の 3 つは、1 行ずつ順番に", rest[:3] == [b"404 GET /%d HTTP/1.1" % i for i in range(3)])
 check("時間切れの 408 も残る", late.startswith(b"HTTP/1.1 408") and rest[3] == b"408 GET /slow", rest[3].decode())
-check("行の数は、送り終えた応答の数と同じ", len(lines) == len(cases) + 5 and lines[-1] == b"" and status == ENDS, f"{len(lines) - 1} 行")
+check("行の数は、送り終えた応答の数と同じ", len(lines) == len(cases) + 5 and lines[-1] == b"" and status == 0, f"{len(lines) - 1} 行")
 def answers(out, name, after=lambda: None):
     p = start(out); after(); got = [talk(cases[0][1]) for _ in range(2)]
-    check(name, all(g.startswith(b"HTTP/1.1 200") for g in got) and stop(p) == ENDS)
+    check(name, all(g.startswith(b"HTTP/1.1 200") for g in got) and stop(p) == 0)
 answers(open("/dev/full", "wb"), "ログの書き込みが失敗しても（/dev/full）、応答は返る")
 r, w = os.pipe(); answers(w, "ログを読む側が終わっていても（pipe）、応答は返る", lambda: (os.close(r), os.close(w)))
 sys.exit(failed)

@@ -4,7 +4,7 @@
 
 ### 実行ファイル（`servers/`）
 
-作った順に並べてある。**本体は `web_file/`。** 新しい機能はここだけに足し、ほかの版にしかない機能（残りは正常な終了）も、ここへ移していく。
+作った順に並べてある。**本体は `web_file/`。** 新しい機能はここだけに足す。ほかの版にしかなかった機能も、ここへ移し終えた。
 
 | フォルダー | 待ち受け | 接続の扱い |
 |---|---|---|
@@ -12,7 +12,7 @@
 | `no_heap_parts/` | `server/` と同じ | `server/` の判定部分に、ヒープ禁止の制限を付けた版 |
 | `listener/` | 127.0.0.1:18081 | 1 本ずつ順番に処理し、応答のたびに閉じる |
 | `epoll/` | 127.0.0.1:18082 | 1 スレッドで 32 本まで並行して処理する。keep-alive、アクセスログ、正常な終了がある |
-| `web_file/` | 127.0.0.1:18085 | 1 スレッドで 32 本まで並行して処理する。keep-alive、timeout、アクセスログがある。接続 1 本の会話を `async fn` で書く。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
+| `web_file/` | 127.0.0.1:18085 | 1 スレッドで 32 本まで並行して処理する。keep-alive、timeout、アクセスログ、正常な終了がある。接続 1 本の会話を `async fn` で書く。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
 
 ### ライブラリ（`parts/`）
 
@@ -51,7 +51,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
   `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
-  `try_stop.sh`（正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）。どれも 1 分以内に終わり、並べて実行できる
+  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）。どれも 1 分以内に終わり、並べて実行できる
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`web_file` は `Date` を付ける。`epoll` と `web_file` はアクセスログを書く（捨て先は `/dev/null`）。
 
@@ -449,7 +449,7 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 
 保証すること:
 
-- 呼び出しは、準備（socket・bind・listen・epoll）と、accept・接続からの read・file の open と read・接続への write・close だけ。bind する address は固定。
+- 呼び出しは、準備（signal の block・socket・bind・listen・epoll・signalfd）と、accept・接続からの read・file の open と read・接続への write・close、待ち受ける socket の `shutdown` だけ。bind する address は固定。
 - 接続から読むのは、リクエストがそろう前（`is_ready` が false）で、4096 byte に届く前だけ。EAGAIN 以外の error のあとや、相手が閉じたあとは、もう読まない。
 - **受信全体の timeout は 10 秒。** どの read も、時計を読んだ直後で、受信の始めから 10 秒たっていないときだけ。10 秒に達していたら、読まずに 408 を返す。
   ただし 1 byte も届いていなければ、何も送らずに閉じる（1 つ目のリクエストでも同じ。epoll 版は 1 つ目なら 408 を返す）。
@@ -480,8 +480,18 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
   違うのに続きだけを送ると、client の手元で古い前半と新しい後半がつながってしまう。HEAD と空の file では範囲を見ない。
 - **`If-Match` で別の印のものを求められたら、中身を読まずに 412 を返す。** 判定の順は、`If-Match` か `If-Unmodified-Since`（412）、`If-None-Match` か `If-Modified-Since`（304）、`If-Range` と `Range`（206・416）。
 - file 以外の応答は `parts/answers/` の `respond` で、epoll 版と同じ。file の応答は、印・`Accept-Ranges`・`Cache-Control: no-cache`（保存してよいが、使う前に毎回確かめる）が epoll 版と違う。
+- **SIGTERM か SIGINT で終わるように頼まれたら、もう 1 本も受け付けない**（`Phase`）。`main` の呼び出しの並びから、いまの段階が決まる。
+  `epoll_wait` が signal の知らせを返すと `called` になり、そのあとに `accept` を呼ぶと `broken` になる。`broken` のままでは、次の `epoll_wait` も、終わることもできない。
+- **0 で終わるのは、頼まれたときだけ。** 1 で終わるのは、準備に失敗して、1 度も待たず、受け付けもしなかったときだけ（`Exits`）。
+- 待ち受けをやめる `shutdown` は、自分で作った socket に 1 度だけ（`MayStop`）。client の接続の受信側を閉じることはない。
 
 保証しないこと（listener 版との違い）:
+
+- 終わるときに、処理中の応答を全部送り終えていること。コードは、頼まれたら待ち受けをやめ、次のリクエストを待つだけの接続を閉じ、残りの会話が全部終わってから 0 で終わる。
+  しかし「全部終わってから」は約束に入っていない（`epoll` 版は `IsDraining` で約束している）。`try_stop.sh web_file` で動かして確かめる。
+- 頼まれたら必ず待ち受けをやめ、いつか終わること。`shutdown` が「頼まれたあとだけ」であることも、約束に入っていない。
+- signalfd を epoll に登録したこと。`epoll_ctl_add` に渡す目印は、約束で決めていない。
+- 受け付けたばかりで、まだ 1 byte も届いていない接続をすぐに閉じること。終わるように頼まれていても、時間切れ（10 秒）まで待つ。
 
 - 10 秒ちょうどに閉じること。会話が時計を読み直すのは `poll` されたときなので、2 秒ほど遅れうる。`main` が必ず `poll` することも、約束に入っていない。
 - 何も送らない接続が 32 本あれば、ほかはそれが時間切れになるまで待たされる。
@@ -525,4 +535,4 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - 待ち受けるアドレスだけは、std の `address_bytes` と突き合わせる（`only_from_here`）。
 - 補題が気付いても、その値が望ましい値かどうかまでは分からない。10 秒や 64 KiB は、決めた値と同じだと言っているだけである。
 
-補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（20 件）で見る。
+補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（26 件）で見る。

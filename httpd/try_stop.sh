@@ -1,29 +1,38 @@
 #!/usr/bin/env bash
-# epoll 版が、SIGTERM と SIGINT で、処理中のものを終えてから終わるかを確かめる。15 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
+# SIGTERM と SIGINT で、処理中のものを終えてから終わるかを確かめる。20 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
+#   httpd/try_stop.sh           epoll と web_file の両方を、並行して
+#   httpd/try_stop.sh web_file  片方だけ
 #   専用の network namespace の中で動かすので、ほかの試験と同時に実行してよい。
-set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/epoll/epoll
+set -u; cd "$(dirname "$0")/.."
+case "${1:-both}" in
+  both) "$0" epoll & "$0" web_file; second=$?; wait $!; exit $(($? | second)) ;;
+  epoll) export PORT=18082 LATEST=12 ;;
+  web_file) export PORT=18085 LATEST=14 ;;  # 408 のあとも、client が閉じるまで 2 秒まで読み捨てる
+  *) echo "epoll か web_file" >&2; exit 2 ;;
+esac
+export SERVER=$1 BIN=$PWD/bazel-bin/httpd/servers/$1/$1
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
-if [ "${1:-}" != inside ]; then
+if [ "${2:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }
-  exec timeout 60 unshare -rn "$PWD/httpd/try_stop.sh" inside
+  exec timeout 60 unshare -rn "$PWD/httpd/try_stop.sh" "$1" inside
 fi
 ip link set lo up; sysctl -qw net.ipv4.tcp_wmem="4096 4096 4096"  # 送信が途中で止まる状態を作る
 site=$(mktemp -d); trap 'rm -r $site' EXIT; mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; cd $site
 python3 - <<'PY'
 import os, signal, socket, subprocess, sys, time
-failed = 0; big = open("public/big", "rb").read()
+failed = 0; PORT, LATEST, SERVER = int(os.environ["PORT"]), int(os.environ["LATEST"]), os.environ["SERVER"]; big = open("public/big", "rb").read()
 def check(name, good, value=""):
-    global failed; failed |= not good; print("ok " if good else "NG ", name, "|", value, flush=True)
+    global failed; failed |= not good; print("ok " if good else "NG ", SERVER, name, "|", value, flush=True)
 def start():
     p = subprocess.Popen([os.environ["BIN"]], stdout=subprocess.DEVNULL)
     for _ in range(100):
-        try: socket.create_connection(("127.0.0.1", 18082)).close(); return p
+        try: socket.create_connection(("127.0.0.1", PORT)).close(); return p
         except ConnectionRefusedError: time.sleep(0.02)
     sys.exit("起動しない")
 def connect(small=False):
     s = socket.socket()
     if small: s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-    s.settimeout(20); s.connect(("127.0.0.1", 18082)); return s
+    s.settimeout(20); s.connect(("127.0.0.1", PORT)); return s
 REQUEST = b"GET /health HTTP/1.1\r\nHost: a\r\n\r\n"
 def rest(s):
     got = b""
@@ -55,7 +64,7 @@ last = time.time(); status, took = stops(p, 5, last); check("全部終わった�
 
 p = start(); stuck = connect(); stuck.sendall(REQUEST[:10]); time.sleep(0.3); begun = time.time(); p.send_signal(signal.SIGTERM)
 got = rest(stuck); status, took = stops(p, 5, begun)
-check("黙ったままの client がいても、時間切れ（10 秒）で終わる", got.startswith(b"HTTP/1.1 408") and status == 0 and 8 < took < 12, f"status {status}、{took:.1f} 秒")
+check("黙ったままの client がいても、時間切れ（10 秒）で終わる", got.startswith(b"HTTP/1.1 408") and status == 0 and 8 < took < LATEST, f"status {status}、{took:.1f} 秒")
 
 p = start(); full = [connect() for _ in range(32)]
 for s in full: s.sendall(REQUEST[:10])

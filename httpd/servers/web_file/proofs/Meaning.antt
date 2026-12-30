@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Meaning ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.answers.specs use file_too_large, head_of, is_ready, late_answer, persists, respond, wanted
 from Rattle.dates.specs use noted, read_date, stamped
 from Rattle.journal.specs use line as log_line
@@ -16,12 +16,15 @@ from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read
 from Rattle.std.specs.System.Sockets use address_bytes
 from Rattle.web_file.specs.Rules use
-    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, OpensFile, Reads, Responds, Saying, Says, Serving, Wants, changed_for, changed_in, date_in, dated, dates, told, today_at, today_of, written_at,
-    accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, has_it, heard, hears, is_after, is_by, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
-    HasLogged, IsLog, MayLog, are_writes, logs, paused, ran_out, read, refused, refuses, reuses, said, says, sent, sets_up, stale, shuts, skipped, tag_for, timed, timed_out, too_large, too_large_answer, unread, waited, waits, watches, watches_again, whole, whole_request
+    Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, MayStop, OpensFile, Reads, Responds, Saying, Says, Serving, Wants, changed_for, changed_in, date_in, dated, dates, told, today_at, today_of, written_at,
+    accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, blocks, catches, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, has_it, heard, hears, is_after, is_by, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
+    Exits, broken, called, is_broken, is_marked, is_told, phase, preparing, serving, stop_signals,
+    HasLogged, IsLog, MayLog, are_writes, logs, paused, ran_out, read, refused, refuses, reuses, said, says, sent, sets_up, stale, stops, shuts, skipped, tag_for, timed, timed_out, too_large, too_large_answer, unread, waited, waits, watches, watches_again, whole, whole_request
 from RattleDenotation.Platform use Exchange
-from RattleDescriptions.Io.Sessions use Log, a_start, history, then_call
-from RattleIntegers.Integer use negsuc, pos
+from RattleDescriptions.Io.Sessions use Log, a_start, history, own_calls, then_call
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from Rattle.std.specs.System.Signals use as_bytes, bits
+from Rattle.std.types use signal-Signal as Signal
 from RattleGuarantees.Calls use is_named
 from native.Bool use leb, ltb
 from native.List use length
@@ -299,7 +302,8 @@ answers_the_file _ _ _ _ _ _ _ _ _ (from_file _ asked body file found wants fetc
 -- file を開けるのは、頼まれた名前だけ。ほかのどの規則も、`openat` を許さない
 opens_only_wanted : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "openat" → IsNext earlier call session
     → (name : List ℕ) × OpensFile name call × Wants earlier name
-opens_only_wanted _ _ _ is (sets_up creates) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up blocks) = absurd (cc only is)
+opens_only_wanted _ _ _ is (sets_up catches) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (binds _)) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (listens _)) = absurd (cc only is)
@@ -307,7 +311,9 @@ opens_only_wanted _ _ _ is (sets_up watches) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up asks_clock) = absurd (cc only is)
-opens_only_wanted _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+opens_only_wanted _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
+opens_only_wanted _ _ _ is (creates it) = absurd (cc only (is, it))
+opens_only_wanted _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 opens_only_wanted _ _ _ is (begins it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ _ (opens name it wants) = (name, it, wants)
@@ -325,7 +331,8 @@ opens_only_wanted _ _ _ is (closes _ it) = absurd (cc only (is, it))
 writes_only_answers : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "write" → IsNext earlier call session
     → ((descriptor : ℕ) × (bytes : List ℕ) × IsWrite descriptor bytes call × MaySay earlier (history session earlier) descriptor bytes)
       ⊎ ((bytes : List ℕ) × IsWrite 1 bytes call × MayLog earlier session bytes)
-writes_only_answers _ _ _ is (sets_up creates) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up blocks) = absurd (cc only is)
+writes_only_answers _ _ _ is (sets_up catches) = absurd (cc only is)
 writes_only_answers _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
 writes_only_answers _ _ _ is (sets_up (binds _)) = absurd (cc only is)
 writes_only_answers _ _ _ is (sets_up (listens _)) = absurd (cc only is)
@@ -333,7 +340,9 @@ writes_only_answers _ _ _ is (sets_up watches) = absurd (cc only is)
 writes_only_answers _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
 writes_only_answers _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
 writes_only_answers _ _ _ is (sets_up asks_clock) = absurd (cc only is)
-writes_only_answers _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+writes_only_answers _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (creates it) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 writes_only_answers _ _ _ is (begins it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (opens _ it _) = absurd (cc only (is, it))
@@ -347,10 +356,12 @@ writes_only_answers _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request
 writes_only_answers _ _ _ is (dates it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (closes _ it) = absurd (cc only (is, it))
 
--- 片側を閉じられるのは書き込み側だけで、「閉じる」と伝えた応答を全部送り終えたあとだけ
+-- 片側を閉じられるのは、「閉じる」と伝えた応答を全部送り終えたあとの書き込み側か、待ち受ける socket の受信側だけ
 shuts_only_after_all : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "shutdown" → IsNext earlier call session
-    → (descriptor : ℕ) × IsShutdown descriptor 1 call × MayShut (history session earlier) descriptor
-shuts_only_after_all _ _ _ is (sets_up creates) = absurd (cc only is)
+    → (descriptor : ℕ) × ((IsShutdown descriptor 1 call × MayShut (history session earlier) descriptor)
+      ⊎ (IsShutdown descriptor 0 call × MayStop (history session earlier)))
+shuts_only_after_all _ _ _ is (sets_up blocks) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (sets_up catches) = absurd (cc only is)
 shuts_only_after_all _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
 shuts_only_after_all _ _ _ is (sets_up (binds _)) = absurd (cc only is)
 shuts_only_after_all _ _ _ is (sets_up (listens _)) = absurd (cc only is)
@@ -358,7 +369,9 @@ shuts_only_after_all _ _ _ is (sets_up watches) = absurd (cc only is)
 shuts_only_after_all _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
 shuts_only_after_all _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
 shuts_only_after_all _ _ _ is (sets_up asks_clock) = absurd (cc only is)
-shuts_only_after_all _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+shuts_only_after_all _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (creates it) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ _ (stops descriptor it may) = (descriptor, inr (it, may))
 shuts_only_after_all _ _ _ is (begins it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (opens _ it _) = absurd (cc only (is, it))
@@ -367,7 +380,7 @@ shuts_only_after_all _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (logs _ it _) = absurd (cc only (is, it.request))
-shuts_only_after_all _ _ _ _ (shuts descriptor it may) = (descriptor, it, may)
+shuts_only_after_all _ _ _ _ (shuts descriptor it may) = (descriptor, inl (it, may))
 shuts_only_after_all _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (dates it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (closes _ it) = absurd (cc only (is, it))
@@ -375,7 +388,8 @@ shuts_only_after_all _ _ _ is (closes _ it) = absurd (cc only (is, it))
 -- 大きさと更新時刻を調べられるのは、開いた直後の file だけ
 describes_only_opened : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "fstat" → IsNext earlier call session
     → (descriptor : ℕ) × IsStatus descriptor call × MayDescribe (history session earlier) descriptor
-describes_only_opened _ _ _ is (sets_up creates) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up blocks) = absurd (cc only is)
+describes_only_opened _ _ _ is (sets_up catches) = absurd (cc only is)
 describes_only_opened _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
 describes_only_opened _ _ _ is (sets_up (binds _)) = absurd (cc only is)
 describes_only_opened _ _ _ is (sets_up (listens _)) = absurd (cc only is)
@@ -383,7 +397,9 @@ describes_only_opened _ _ _ is (sets_up watches) = absurd (cc only is)
 describes_only_opened _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
 describes_only_opened _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
 describes_only_opened _ _ _ is (sets_up asks_clock) = absurd (cc only is)
-describes_only_opened _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+describes_only_opened _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (creates it) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 describes_only_opened _ _ _ is (begins it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (opens _ it _) = absurd (cc only (is, it))
@@ -402,7 +418,8 @@ reads_for_a_reason : (earlier : Log) (call : Exchange) (session : ℕ) → call.
     → (descriptor size : ℕ) × IsRead descriptor size call
       × (MayHear earlier session descriptor ⊎ (MayLoad (history session earlier) descriptor size
         ⊎ MayDrain (history session earlier) descriptor))
-reads_for_a_reason _ _ _ is (sets_up creates) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up blocks) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (sets_up catches) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (binds _)) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (listens _)) = absurd (cc only is)
@@ -410,7 +427,9 @@ reads_for_a_reason _ _ _ is (sets_up watches) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up asks_clock) = absurd (cc only is)
-reads_for_a_reason _ _ _ is (sets_up (waits _ _)) = absurd (cc only is)
+reads_for_a_reason _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ is (creates it) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 reads_for_a_reason _ _ _ is (begins it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (opens _ it _) = absurd (cc only (is, it))
@@ -792,3 +811,90 @@ conditions_only_when_sendable name _ _ _ (inl (skipped calls d tag changed close
 conditions_only_when_sendable name _ _ _ (inr (refused calls d tag changed close before _)) =
     let (opening, status, reads, is, opening_is, _, _, fits, _, _) = tag_comes_first name calls d tag changed [] before in
     (opening, status, reads ++ [ close ], ap (◌++ [ close ]) is, opening_is, fits)
+
+-- ---- 終わり方（accepts_when_stopping、ignores_stop、leaves_unasked、blames_itself）
+
+-- 待てるのは、頼まれたあとに受け付けていないときだけ。1 度に受け取る知らせは 34 個まで
+waits_only_when_sound : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "epoll_wait" → IsNext earlier call session
+    → (is_broken (phase (own_calls earlier)) ≡ false)
+      × ((epoll limit : ℕ) × (call.request ≡ record { name = "epoll_wait"; arguments = [ epoll, 34, limit ]; sent = [] }))
+waits_only_when_sound _ _ _ is (sets_up blocks) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up catches) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up (binds _)) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up (listens _)) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up watches) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up (adds _ _ _)) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up (watches_again _ _ _)) = absurd (cc only is)
+waits_only_when_sound _ _ _ is (sets_up asks_clock) = absurd (cc only is)
+waits_only_when_sound _ _ _ _ (waits epoll limit it sound) = (sound, (epoll, limit, it))
+waits_only_when_sound _ _ _ is (creates it) = absurd (cc only (is, it))
+waits_only_when_sound _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
+waits_only_when_sound _ _ _ is (begins it) = absurd (cc only (is, it))
+waits_only_when_sound _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+waits_only_when_sound _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+waits_only_when_sound _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
+waits_only_when_sound _ _ _ is (describes _ it _) = absurd (cc only (is, it))
+waits_only_when_sound _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
+waits_only_when_sound _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
+waits_only_when_sound _ _ _ is (logs _ it _) = absurd (cc only (is, it.request))
+waits_only_when_sound _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
+waits_only_when_sound _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
+waits_only_when_sound _ _ _ is (dates it) = absurd (cc only (is, it))
+waits_only_when_sound _ _ _ is (closes _ it) = absurd (cc only (is, it))
+
+-- 目印だけを決めた、`epoll_wait` の答え
+abbrev an_event : (mark : ℕ) → List ℕ
+an_event mark = [ 1, 0, 0, 0, mark, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev after_others : ℕ → List ℕ → List ℕ
+after_others zero last = last
+after_others (suc more) last = an_event 0 ++ after_others more last
+
+abbrev a_wait : ℤ → List ℕ → Exchange
+a_wait count events = record { request = record { name = "epoll_wait"; arguments = [ 5, 34, 1000 ]; sent = [] }; received = [ events ]; result = count }
+
+abbrev an_accept : Exchange
+an_accept = record { request = record { name = "accept4_no_address"; arguments = [ 3, 0, 0, accept_flags ]; sent = [] }; received = []; result = pos 7 }
+
+abbrev asked_to_stop : Exchange
+asked_to_stop = a_wait (pos 1) (an_event 33)
+
+abbrev an_arrival : Exchange
+an_arrival = a_wait (pos 1) (an_event 32)
+
+-- 頼まれたと言えるのは、kernel が答えた数の中に、目印が 33 の知らせがあるときだけ。最後の 34 個目も見る
+knows_when_told : (is_told asked_to_stop ≡ true) × (is_told an_arrival ≡ false)
+    × (is_told (a_wait (pos 2) (an_event 0 ++ an_event 33)) ≡ true) × (is_told (a_wait (pos 1) (an_event 0 ++ an_event 33)) ≡ false)
+    × (is_told (a_wait (pos 0) (an_event 33)) ≡ false) × (is_told (a_wait (negsuc 3) (an_event 33)) ≡ false)
+    × (is_marked (after_others 33 (an_event 33)) (pos 34) 34 ≡ true)
+    × (is_told (a_wait (pos 35) (after_others 34 (an_event 33))) ≡ false)
+knows_when_told = (refl, refl, refl, refl, refl, refl, refl, refl)
+
+-- 受け付けてよいのは、待ったあとで、まだ頼まれていない間だけ。1 度破ると、もう戻らない
+where_it_stands : (phase [] ≡ preparing) × (phase [ an_accept ] ≡ broken) × (phase [ an_arrival, an_accept ] ≡ serving)
+    × (phase [ asked_to_stop ] ≡ called) × (phase [ an_arrival, asked_to_stop ] ≡ called) × (phase [ asked_to_stop, an_accept ] ≡ broken)
+    × (phase [ asked_to_stop, an_arrival ] ≡ called) × (phase [ asked_to_stop, an_accept, asked_to_stop ] ≡ broken)
+    × (phase [ a_start ] ≡ preparing) × (phase [ an_arrival, a_start ] ≡ serving) × (phase [ asked_to_stop, a_start ] ≡ called)
+where_it_stands = (refl, refl, refl, refl, refl, refl, refl, refl, refl, refl, refl)
+
+only_broken_is_broken : (is_broken preparing ≡ false) × (is_broken serving ≡ false) × (is_broken called ≡ false) × (is_broken broken ≡ true)
+only_broken_is_broken = (refl, refl, refl, refl)
+
+-- 0 は頼まれたとき、1 は準備に失敗したとき。ほかの status では終わらない
+how_it_ends : (status : ℕ) (calls : List Exchange) → Exits status calls
+    → (status ≡ 0 → phase calls ≡ called) × (status ≡ 1 → phase calls ≡ preparing) × (status ≤ 1)
+how_it_ends _ _ (inl (is, at)) = ((λ other. absurd (cc only (is, other))), (λ _. at), omega only is)
+how_it_ends _ _ (inr (is, at)) = ((λ _. at), (λ other. absurd (cc only (is, other))), omega only is)
+
+both_ways_happen : Exits 1 [] × Exits 0 [ asked_to_stop ]
+both_ways_happen = (inl (refl, refl), inr (refl, refl))
+
+-- 待ち受けをやめるのは、まだ作っただけの socket で、受け付けた接続ではない
+when_to_stop : (calls : List Exchange) → MayStop calls
+    → (making : Exchange) × (making.request ≡ record { name = "socket"; arguments = [ 2, 0x80801, 0 ]; sent = [] }) × (calls ≡ [ making ])
+when_to_stop _ (making, is, only_that) = (making, sym is, only_that)
+
+-- 止める signal は、SIGTERM と SIGINT
+stops_on_these : stop_signals ≡ as_bytes (bits [ Signal.Terminate, Signal.Interrupt ])
+stops_on_these = refl

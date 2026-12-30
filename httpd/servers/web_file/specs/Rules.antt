@@ -1,6 +1,6 @@
 -- 約束の本体。どの call が許されるか
 
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌
 from Rattle.answers.specs use file_too_large, head_of, is_ready, persists, respond, wanted
 from Rattle.answers.specs use late_answer
 from Rattle.core.specs.Numbers.Int use unsigned
@@ -12,15 +12,17 @@ from Rattle.std.specs.Lemmas.Fs use Means
 pub from Rattle.std.specs.System.Files use Kept
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate, IsShutdown, clock
+from Rattle.std.specs.System.Fs.Clauses use IsSocket
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use reading
-from Rattle.std.specs.System.Io use bytes_read, bytes_written
+from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of
 from RattleDenotation.Platform use Exchange, SystemRequest
+pub from RattleDescriptions.Io.Sessions use own_calls
 from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
-from RattleIntegers.Integer use negsuc, pos
+from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleGuarantees.Calls use is_named
-from native.Bool use leb, ltb
-from native.List use length
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
@@ -32,6 +34,10 @@ from std.Path use ◌≡◌
 -- 待ち受ける場所は 127.0.0.1:18085 に固定。外からは届かない
 abbrev pub address : List ℕ
 address = [ 2, 0, 18085 / 256, 18085 % 256, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+-- SIGTERM（15）と SIGINT（2）。signal n は、n - 1 番目の bit にあたる
+abbrev pub stop_signals : List ℕ
+stop_signals = [ 2, 64, 0, 0, 0, 0, 0, 0 ]
 
 -- 接続を受け付けるときの flags。SOCK_CLOEXEC + SOCK_NONBLOCK
 abbrev pub accept_flags : ℕ
@@ -419,9 +425,67 @@ MayDrain calls descriptor =
     (started now total : ℕ) × Draining calls descriptor started (some now) total
     × (is_past linger_limit started now ≡ false) × (total < leftover)
 
+-- ---- 終わり方
+
+-- `epoll_wait` の答えのうち、最初の `upto` 個に、目印が 33 の知らせがあるか。33 は、SIGTERM と SIGINT を読む signalfd に付けた目印である。
+-- 知らせは 1 つ 12 bytes で、登録のときに渡した目印が、4 byte 目からそのまま返ってくる
+abbrev pub is_within : (index : ℕ) (count : ℤ) → Bool
+is_within index (pos count) = ltb index count
+is_within _ (negsuc _) = false
+
+abbrev pub is_marked : (events : List ℕ) (count : ℤ) (upto : ℕ) → Bool
+is_marked _ _ zero = false
+is_marked events count (suc index) =
+    is_marked events count index || (is_within index count && eqb (get_or events (index * 12 + 4) 0) 33)
+
+abbrev pub is_told : Exchange → Bool
+is_told call = is_marked (get_or call.received 0 []) call.result 34
+
+-- どこまで進んだか。`preparing` は最初の `epoll_wait` の前、`called` は、終わるように頼まれたあと。
+-- **受け付けてよいのは `serving` の間だけ。** ほかで `accept` を呼ぶと `broken` になり、もう戻らない
+pub data Phase : Type 0 where
+  preparing : Phase
+  serving : Phase
+  called : Phase
+  broken : Phase
+
+abbrev pub is_wait : Exchange → Bool
+is_wait call = is_named "epoll_wait" call.request.name
+
+abbrev pub is_accept : Exchange → Bool
+is_accept call = is_named "accept4_no_address" call.request.name
+
+abbrev pub next_phase : Phase → Exchange → Phase
+next_phase preparing call = cond (is_wait call) (cond (is_told call) called serving) (cond (is_accept call) broken preparing)
+next_phase serving call = cond (is_wait call) (cond (is_told call) called serving) serving
+next_phase called call = cond (is_accept call) broken called
+next_phase broken _ = broken
+
+abbrev pub phase_from : Phase → List Exchange → Phase
+phase_from phase [] = phase
+phase_from phase (call ∷ rest) = phase_from (next_phase phase call) rest
+
+abbrev pub phase : (calls : List Exchange) → Phase
+phase = phase_from preparing
+
+abbrev pub is_broken : Phase → Bool
+is_broken broken = true
+is_broken _ = false
+
+-- 終わり方。**0 で終わるのは、頼まれたときだけ。1 で終わるのは、準備に失敗して、1 度も待たず、受け付けもしなかったときだけ。**
+-- `calls` は、`main` が自分で呼んだものと、各 session の最初の呼び出しを、順に並べたもの（`own_calls`）。`accept` は必ずここに入る
+abbrev pub Exits : (status : ℕ) (calls : List Exchange) → Type 0
+Exits status calls = ((status ≡ 1) × (phase calls ≡ preparing)) ⊎ ((status ≡ 0) × (phase calls ≡ called))
+
+-- 待ち受けをやめてよいのは、作ってからまだ 1 度もやめていない socket だけ。client の接続の受信側を閉じることはない
+abbrev pub MayStop : (calls : List Exchange) → Type 0
+MayStop calls = (making : Exchange) × IsSocket 2 0x80801 making × (calls ≡ [ making ])
+
 -- 接続にも file にも触れない call。待ち受けるのは `address` だけ
 pub data IsSetup : SystemRequest → Type 0 where
-  creates : IsSetup (record { name = "socket"; arguments = [ 2, 0x80801, 0 ]; sent = [] })
+  -- SIGTERM と SIGINT を止め、epoll の知らせとして受け取る
+  blocks : IsSetup (record { name = "rt_sigprocmask_block"; arguments = [ 0, 1, 0, 8 ]; sent = [ stop_signals ] })
+  catches : IsSetup (record { name = "signalfd4"; arguments = [ 0xffff_ffff, 1, 8, 0x80800 ]; sent = [ stop_signals ] })
   reuses : (listener : ℕ)
       → IsSetup (record { name = "setsockopt_reuseaddr"; arguments = [ listener, 1, 2, 1, 4 ]; sent = [ [ 1, 0, 0, 0 ] ] })
   binds : (listener : ℕ) → IsSetup (record { name = "bind"; arguments = [ listener, 1, 16 ]; sent = [ address ] })
@@ -433,10 +497,16 @@ pub data IsSetup : SystemRequest → Type 0 where
   watches_again : (epoll file : ℕ) (event : List ℕ)
       → IsSetup (record { name = "epoll_ctl_mod"; arguments = [ epoll, 3, file, 1 ]; sent = [ event ] })
   asks_clock : IsSetup (clock true)
-  waits : (epoll limit : ℕ) → IsSetup (record { name = "epoll_wait"; arguments = [ epoll, 33, limit ]; sent = [] })
 
 pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
   sets_up : IsSetup call.request → IsNext earlier call session
+  -- **待つのは、頼まれたあとに受け付けていないときだけ**（`Phase`）
+  waits : (epoll limit : ℕ) → call.request ≡ record { name = "epoll_wait"; arguments = [ epoll, 34, limit ]; sent = [] }
+      → is_broken (phase (own_calls earlier)) ≡ false → IsNext earlier call session
+  -- 待ち受ける socket を作る
+  creates : IsSocket 2 0x80801 call → IsNext earlier call session
+  -- 待ち受けをやめる
+  stops : (descriptor : ℕ) → IsShutdown descriptor 0 call → MayStop (history session earlier) → IsNext earlier call session
   begins : IsStart call → IsNext earlier call session
   accepts : (listener : ℕ) → IsAccept listener accept_flags call → IsNext earlier call session
   opens : (name : List ℕ) → OpensFile name call → Wants earlier name → IsNext earlier call session

@@ -371,7 +371,7 @@ LISTENER_MANY = {
 # 条件で書いた約束は `servers/web_file/proofs/Meaning.antt` の補題が試す。ここには、約束が実際のコードに付いているかを見る代表だけを置く
 WEB_FILE = {
     "forgets_listener": ("待ち受ける socket を登録し直すつもりで、登録を消す。そのあとに来た client に気づかなくなる。",
-                         "linux::epoll_ctl_mod(epoll, 3, listener, Some(&ARRIVALS))", "linux::epoll_ctl_del(epoll, 2, listener)"),
+                         "linux::epoll_ctl_mod(epoll, 3, listener.descriptor(), Some(&ARRIVALS))", "linux::epoll_ctl_del(epoll, 2, listener.descriptor())"),
     "follows_symlinks": ("O_NOFOLLOW を付けずに開く。`public/` の中の symlink から外の file を返してしまう。",
                          "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0x80900;"),
     "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(today, session, request, name, &mut tag, &mut written);",
@@ -404,6 +404,14 @@ WEB_FILE = {
     "logs_too_little": ("ログには最初の 1 文字しか残さない。", "log.write(place.split_at(size).0)", "log.write(place.split_at(1).0)"),
     "never_ends": ("応答の数の上限を見ない。100 個目にも「続ける」と伝えて、閉じてしまう。", " && served + 1 < REQUESTS", ""),
     "forgets_to_count": ("応答を数えない。", "        served += 1;\n", ""),
+    # ---- 終わり方
+    "accepts_when_stopping": ("終わるように頼まれたあとも、新しい接続を受け付ける。", "pending = !stopping && (pending || news.arrived);",
+                              "pending = {\n            let stopping = false;\n            !stopping && (pending || news.arrived)\n        };"),
+    "ignores_stop": ("待ち受けはやめるが、頼まれたことを忘れて受け付け続け、終わらない。", "            stopping = true;\n", "            stopping = false;\n"),
+    "leaves_unasked": ("頼まれていないのに、頼まれたつもりで始めて、すぐに 0 で終わる。", "let mut stopping = false;", "let mut stopping = true;"),
+    "blames_itself": ("頼まれて終わるのに、失敗したと伝える。", "            return 0;\n", "            return 1;\n"),
+    "mistakes_arrival": ("新しい接続の知らせを、終わるように頼まれたと読み違える。", "                arrived = true;\n", "                arrived = true;\n                called = true;\n"),
+    "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]"),
 }
 
 
