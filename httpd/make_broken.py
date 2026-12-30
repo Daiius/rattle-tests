@@ -211,31 +211,6 @@ CLOCK = {
                    "clock_gettime(1, ", "clock_gettime(0, "),
 }
 
-LISTENER = {
-    "closes_twice": ("同じ file descriptor を 2 回閉じる。", "        unsafe { linux::close(descriptor) };\n",
-                     "        unsafe { linux::close(descriptor) };\n        unsafe { linux::close(descriptor) };\n"),
-    "leaks_fd": ("`close` が、値を捨てるだけでシステムコールを呼ばない。型の検査では見つからない。",
-                 "let Connection { descriptor } = self;\n        unsafe { linux::close(descriptor) };",
-                 "let Connection { descriptor: _ } = self;"),
-    "no_deadline": ("timeout として 0 を渡す。Linux では「無期限」の意味になり、何も送らない client が 1 つあるだけで全体が止まる。",
-                    "const FIVE_SECONDS: [u8; 16] = [5,", "const FIVE_SECONDS: [u8; 16] = [0,"),
-    "reads_on": ("もう足りているのに、バッファーがいっぱいになるまで読み続ける。",
-                 "count == buffer.len() || is_ready(input)", "count == buffer.len()"),
-    "no_time_limit": ("読んだ時計を使わず、始めの時刻どうしを比べる。決して時間切れにならず、少しずつ送る client がいつまでも居座れる。",
-                      "if is_late(started, now) {\n                return Some((count, true));",
-                      "if is_late(started, started) {\n                return Some((count, true));"),
-    "silent_timeout": ("時間切れのとき、408 を返さずに閉じる。",
-                       "return Some((count, true));", "return None;"),
-    "send_no_time_limit": ("送信で、始めの時刻どうしを比べる。少しずつ受け取る client が、いつまでも居座れる。",
-                           "if is_late(started, now) {\n                return;",
-                           "if is_late(started, started) {\n                return;"),
-    "send_starts_over": ("write が途中までしか受け取らなかったとき、続きではなく先頭から送り直す。",
-                         "let rest = response.split_at(count).1;", "let rest = response.split_at(0).1;"),
-    "send_gives_up": ("write が 1 回で全部を受け取らなければ、時間があっても残りを送らずに閉じる。",
-                      "            count += added;\n        }\n",
-                      "            count += added;\n            if count < response.len() {\n                return;\n            }\n        }\n"),
-}
-
 CONNECTION = {
     # ---- 待ちと終わりの見分け
     "waits_after_error": ("write の EAGAIN とほかのエラーを取り違える。切断なのに待ち続ける。epoll はもう何も知らせない。",
@@ -321,50 +296,6 @@ EPOLL = {
     "forgets_sigterm": ("SIGINT だけを受け取る。SIGTERM は block したまま、誰も読まない。", "&[2, 64, 0, 0, 0, 0, 0, 0]", "&[2, 0, 0, 0, 0, 0, 0, 0]"),
     "stops_uncalled": ("新しい接続の知らせを、終わるように頼まれたと取り違える。", "News { ready, arrived, called }", "News { ready, arrived, called: arrived }"),
     "misses_first_slot": ("最初の slot を見ずに、全部空いたとみなす。", "    for number in 0..SLOTS {\n        if slots[number].is_open {\n            return", "    for number in 1..SLOTS {\n        if slots[number].is_open {\n            return"),
-}
-
-# 何か所も変えるもの。(説明, コードの置き換え, 証明の置き換え)
-LISTENER_MANY = {
-    "writes_listener": ("受け付けた file descriptor ではなく、待ち受け用の file descriptor へ書く。", [
-        ("fn talk(&self)", "fn talk(&self, other: u32)"),
-        ("fn send(&self,", "fn send(&self, other: u32,"),
-        ("fn send_file(&self,", "fn send_file(&self, other: u32,"),
-        ("self.send(response)", "self.send(other, response)"),
-        ("self.send(late_answer(input))", "self.send(other, late_answer(input))"),
-        ("self.send(respond(false, input))", "self.send(other, respond(false, input))"),
-        ("self.send_file(input,", "self.send_file(other, input,"),
-        ("io::write(self.descriptor, rest)", "io::write(other, rest)"),
-        ("connection.talk();", "connection.talk(listener);"),
-    ], []),
-    "restarts_clock": ("read のたびに計り直す。1 バイトでも届き続ければ、時間切れにならない。", [
-        ("let started = seconds();\n        let mut count = 0;\n        loop {",
-         "let mut started = seconds();\n        let mut count = 0;\n        loop {"),
-        ("            count += added;\n            let input", "            count += added;\n            started = now;\n            let input"),
-    ], []),
-    "send_restarts_clock": ("write のたびに計り直す。1 バイトでも受け取り続ければ、時間切れにならない。", [
-        ("let started = seconds();\n        let mut count = 0;\n        while",
-         "let mut started = seconds();\n        let mut count = 0;\n        while"),
-        ("            count += added;\n        }\n", "            count += added;\n            started = now;\n        }\n"),
-    ], []),
-    "mixes": ("前の接続の入力への応答を、今の接続へ返す。", [
-        ("fn talk(&self)", "fn talk(&self, previous: &'static [u8]) -> &'static [u8]"),
-        ("receive(&mut buffer) else {\n            return;", "receive(&mut buffer) else {\n            return previous;"),
-        ("self.send(late_answer(input));\n            return;", "self.send(late_answer(input));\n            return previous;"),
-        ("self.send(respond(false, input));\n            return;", "self.send(previous);\n            return respond(false, input);"),
-        ("self.send_file(input, name, with_body);", "self.send_file(input, name, with_body);\n        previous"),
-        ("fn serve(listener: u32)", "fn serve(listener: u32, previous: &'static [u8]) -> &'static [u8]"),
-        ("0x80000);\n    if answer < 0 {\n        return;", "0x80000);\n    if answer < 0 {\n        return previous;"),
-        ("    if connection.limit() {\n        connection.talk();\n    }\n    connection.close();\n",
-         "    let response = if connection.limit() { connection.talk(previous) } else { previous };\n"
-         "    connection.close();\n    response\n"),
-        ("    loop {\n        serve(listener);", "    let mut response: &'static [u8] = &pages::HOME;\n"
-         "    loop {\n        response = serve(listener, response);"),
-    ], [
-        ("serve-talk-always", "serve-talk-response-always"),
-        ("way.talk.", "way.talk-response."),
-        ("main-loop-init", "main-loop-response-init"),
-        ("main = record { loop = ", "main = record { loop-response = "),
-    ]),
 }
 
 # std の File で接続と file を扱う版。約束は session をまたいで書いてある
@@ -471,7 +402,7 @@ DATES = {
 }
 
 
-TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK, "listener": LISTENER,
+TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
           "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
@@ -480,8 +411,6 @@ def files_of(folder):
 for kind, table in TABLES.items():
     for short, (why, old, new, *dropped) in table.items():
         make(kind, short, why, [(old, new)], dropped=dropped[0] if dropped else ())
-for short, (why, changes, proof_changes) in LISTENER_MANY.items():
-    make("listener", short, why, changes, proof_changes)
 # 定義が消えた版の folder も片付ける。残っていると check.sh が検査してしまう。消すのは、ここで作ったものだけ
 for folder in TARGET.iterdir():
     main = next((folder / "src" / file for file in ("main.rt", "lib.rt") if (folder / "src" / file).exists()), None)
@@ -496,4 +425,4 @@ if ONLY_CHECK:
     if old:
         sys.exit(f"broken/ が古い（{len(old)} 件。{old[0]} など）。httpd/make_broken.py で作り直す")
     sys.exit()
-print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、listener（何か所も変えるもの）{len(LISTENER_MANY)} 件、web_file（証明も合わせるもの）3 件")
+print("作り直した: " + "、".join(f"{kind} {len(table)} 件" for kind, table in TABLES.items()) + f"、web_file（証明も合わせるもの）3 件")

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 証明済みの server を起動し、curl などで確かめて止める。1 分以内に終わる。
-#   ./httpd/try_listener.sh         listener（18081）
-#   ./httpd/try_listener.sh epoll   epoll 版（18082）。同じ項目を確かめる
+#   ./httpd/try_requests.sh         web_file（18085）
+#   ./httpd/try_requests.sh epoll   epoll 版（18082）。同じ項目を確かめる
 #   先に ./check.sh httpd でビルドしておく。止めるのは、ここで起動したプロセスだけ。
-set -u; cd "$(dirname "$0")/.."; N=${1:-listener}
-case $N in listener) P=18081 ;; epoll) P=18082 ;; *) echo "知らない名前: $N" >&2; exit 2 ;; esac
+set -u; cd "$(dirname "$0")/.."; N=${1:-web_file}
+case $N in web_file) P=18085; pipe="404 10B" ;; epoll) P=18082; pipe="200 0B" ;; *) echo "知らない名前: $N" >&2; exit 2 ;; esac
 U=http://127.0.0.1:$P; failed=0; bin=$PWD/bazel-bin/httpd/servers/$N/$N
 [ -x $bin ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ -n "$(ss -Hltn "sport = :$P")" ]; then echo "ポート $P は使用中なので、何もせずに終わる" >&2; exit 2; fi
@@ -98,9 +98,10 @@ check "本文: 大きければ待たずに断る" "すぐ $large" "$(wait_for "$
 # ヘッダーは 1 行目 17、Host 9、長さ 22、空行 2 の 50 バイト。本文 4046 でちょうど 4096 になる
 check "本文: 全部で 4096 バイト" "すぐ $no" "$(wait_for "${post}4046\r\n\r\n$(printf 'a%.0s' {1..4046})" "")"
 check "本文: 全部で 4097 バイト" "すぐ $large" "$(wait_for "${post}4047\r\n\r\n" "")"
-# HEAD。GET のヘッダーと 1 バイトも違わず、本文がない
+# HEAD。GET のヘッダーと 1 バイトも違わず、本文がない。`Date` だけは、間に秒が変わると違うので除く（付くことは try_web_file.sh で見る）
+undated() { grep -av '^Date: ' | md5sum; }
 for path in / /health /nothing; do
-  get_head=$(curl -s -m 10 -D - -o /dev/null $U$path | md5sum); head=$(printf "HEAD $path HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | md5sum)
+  get_head=$(curl -s -m 10 -D - -o /dev/null $U$path | undated); head=$(printf "HEAD $path HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | undated)
   check "HEAD $path は GET のヘッダーと同じ" "$get_head" "$head"
 done
 # file
@@ -123,12 +124,13 @@ check "file: a%20b.html は空白入りの名前" "200 6B" "$(code $U/a%20b.html
 check "file: 日本.css を UTF-8 で" "200 6B" "$(code $U/%E6%97%A5%e6%9c%ac.css)"
 check "/%68ealth は /health と同じ" "200 3B" "$(code $U/%68ealth)"
 check "file: 65536 以上は 500" "500 15B 500 15B" "$(code $U/size65536) $(code $U/size70000)"
-check "file: FIFO でも止まらない" "200 0B" "$(code $U/pipe)"
+# web_file は、普通の file でないものを返さない
+check "file: FIFO でも止まらない" "$pipe" "$(code $U/pipe)"
 check "file: /health は隠されない" "200 3B" "$(code $U/health)"
 check "file: POST は 404" "$nothing" "$(code -d a=1 $U/style.css)"
 check "file: Host がなければ 400" "$bad" "$(raw "GET /style.css HTTP/1.1\r\n\r\n")"
 for f in style.css size65535 size70000 nothing.css; do
-  get_head=$(curl -s -m 10 -D - -o /dev/null $U/$f | md5sum); head=$(printf "HEAD /$f HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | md5sum)
+  get_head=$(curl -s -m 10 -D - -o /dev/null $U/$f | undated); head=$(printf "HEAD /$f HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | undated)
   check "file: HEAD $f は GET のヘッダーと同じ" "$get_head" "$head"
 done
 echo 'body { color: navy }' > $pub/style.css
@@ -148,12 +150,11 @@ check "file を続けて 300 回" 300 $ok
 for _ in $(seq 100); do head -c $((RANDOM % 6000)) /dev/urandom | nc -q 0 -w 1 127.0.0.1 $P > /dev/null; done
 check "乱数を 100 回送ったあと" "200 3B" "$(code $U/health)"
 check "開いている fd の数（はじめは $before）" "$before" "$(fds)"
-# 何も送らない client が先に並ぶ。listener では、次の client は timeout の 5 秒ほど待つ。epoll 版では待たない
+# 何も送らない client が先に並ぶ。1 本ずつ処理する作りなら、次の client も待たされる
 exec 9<> /dev/tcp/127.0.0.1/$P; sleep 0.3
 start=$(date +%s); answer=$(code $U/health); waited=$(($(date +%s) - start))
 check "黙った接続の次の接続" "200 3B" "$answer"
-if [ $N = listener ]; then check "待った秒数が 3〜7" yes "$([ $waited -ge 3 ] && [ $waited -le 7 ] && echo yes || echo "$waited 秒")"
-else check "待たされない（1 秒以下）" yes "$([ $waited -le 1 ] && echo yes || echo "$waited 秒")"; fi
+check "待たされない（1 秒以下）" yes "$([ $waited -le 1 ] && echo yes || echo "$waited 秒")"
 exec 9>&-; sleep 0.2
 check "黙った接続のあとの fd の数" "$before" "$(fds)"
 # 1 秒に 1 バイトずつ送り続ける client。5 秒の timeout には当たらないが、全体の 10 秒で 408 になる
