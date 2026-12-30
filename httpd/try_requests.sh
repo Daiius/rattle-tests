@@ -98,9 +98,10 @@ check "本文: 大きければ待たずに断る" "すぐ $large" "$(wait_for "$
 # ヘッダーは 1 行目 17、Host 9、長さ 22、空行 2 の 50 バイト。本文 4046 でちょうど 4096 になる
 check "本文: 全部で 4096 バイト" "すぐ $no" "$(wait_for "${post}4046\r\n\r\n$(printf 'a%.0s' {1..4046})" "")"
 check "本文: 全部で 4097 バイト" "すぐ $large" "$(wait_for "${post}4047\r\n\r\n" "")"
-# HEAD。GET のヘッダーと 1 バイトも違わず、本文がない
+# HEAD。GET のヘッダーと 1 バイトも違わず、本文がない。`Date` だけは、間に秒が変わると違うので除く（付くことは try_web_file.sh で見る）
+undated() { grep -av '^Date: ' | md5sum; }
 for path in / /health /nothing; do
-  get_head=$(curl -s -m 10 -D - -o /dev/null $U$path | md5sum); head=$(printf "HEAD $path HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | md5sum)
+  get_head=$(curl -s -m 10 -D - -o /dev/null $U$path | undated); head=$(printf "HEAD $path HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | undated)
   check "HEAD $path は GET のヘッダーと同じ" "$get_head" "$head"
 done
 # file
@@ -129,7 +130,7 @@ check "file: /health は隠されない" "200 3B" "$(code $U/health)"
 check "file: POST は 404" "$nothing" "$(code -d a=1 $U/style.css)"
 check "file: Host がなければ 400" "$bad" "$(raw "GET /style.css HTTP/1.1\r\n\r\n")"
 for f in style.css size65535 size70000 nothing.css; do
-  get_head=$(curl -s -m 10 -D - -o /dev/null $U/$f | md5sum); head=$(printf "HEAD /$f HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | md5sum)
+  get_head=$(curl -s -m 10 -D - -o /dev/null $U/$f | undated); head=$(printf "HEAD /$f HTTP/1.1\r\n$host" | nc -q 1 -w 2 127.0.0.1 $P | undated)
   check "file: HEAD $f は GET のヘッダーと同じ" "$get_head" "$head"
 done
 echo 'body { color: navy }' > $pub/style.css
