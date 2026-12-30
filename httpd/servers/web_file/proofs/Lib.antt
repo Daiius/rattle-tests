@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Ending
 pub mod Files
 pub mod Meaning
 pub mod Naming
@@ -8,17 +9,18 @@ pub mod Pieces
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web_file.crate.needs as needs
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.answers.specs use is_ready, late_answer, persists, respond, wanted
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some
 from Rattle.web_file.crate.proofs.Pieces use drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
+from Rattle.web_file.crate.proofs.Ending use IsAt, after_wait, beyond, is_there, moves, not_broken, quiet, rests_at, same_end, settled, told_is, within
 from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, opened_ok, path_built, run_kept, tagged, was_no_status, was_opened, was_status
 from Rattle.journal.specs use line
 from RattleGuarantees.Calls use is_named
 from Rattle.web_file.specs.Rules use
     IsLog, are_writes, log_of, logs, Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, HasLogged, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Says, Dated, dated, dates, today_of, told, Serving, accepted, answered, listening,
-    accepts, adds, answering, asks_clock, begins, binds, checked, closes, creates, fixed, from_file, full, heard, hears,
-    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, timed, timed_out,
+    accepts, adds, answering, asks_clock, begins, binds, blocks, catches, checked, closes, creates, fixed, from_file, full, heard, hears,
+    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, stops, is_broken, is_marked, is_told, is_wait, is_accept, is_within, phase, next_phase, own_calls, serving, called, preparing, Phase, MayStop, timed, timed_out,
     waited, waits, watches, watches_again, whole, whole_request
 from Rattle.web_file.specs.Steps use AllBegun, Came, Beside, Checks, IsBetween, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs, WantedFromNowOn, found_as
 from Rattle.web_file.specs use date_in, instant
@@ -34,7 +36,7 @@ from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.dates.specs use noted, stamped
 from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.System.Fs.Clauses use
-    Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok, next, progress
+    Starts, IsAccept, Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok, next, progress
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start, history
@@ -43,9 +45,11 @@ from Rattle.std.specs.System.Files use WithFiles, is_standard
 from Rattle.std.specs.System.Linux use Appends
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
-from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take
+from native.Bool use eqb
+from RattleLanguage.Target use address_space
+from native.List use drop, get_elem?, get_or, length, length-append, length-drop, length-replicate, take
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
-from std.Bool use Bool, beq, false, true, ◌&&◌
+from std.Bool use Bool, beq, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
@@ -55,14 +59,14 @@ from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
 on_no_file : {asked : SystemRequest} → IsSetup asked
     → (call : Exchange) → is_standard (record call { request = asked }) ≡ true
-on_no_file creates _ = refl
+on_no_file blocks _ = refl
+on_no_file catches _ = refl
 on_no_file (reuses _) _ = refl
 on_no_file (binds _) _ = refl
 on_no_file (listens _) _ = refl
 on_no_file watches _ = refl
 on_no_file (adds _ _ _) _ = refl
 on_no_file (watches_again _ _ _) _ = refl
-on_no_file (waits _ _) _ = refl
 on_no_file asks_clock _ = refl
 
 may_set_up : {asked : SystemRequest} {old : List Exchange} → IsSetup asked
@@ -71,24 +75,55 @@ may_set_up {asked} {old} setup =
     may_ask Serving asked old (on_no_file setup) tt
       λ _ _ is kept. (kept, sets_up (subst IsSetup (sym is.0) setup))
 
+-- 待ってよいのは、それまでの自分の呼び出しが `broken` でないとき
+may_wait : (epoll limit : ℕ) (old : List Exchange) → is_broken (phase old) ≡ false
+    → (step : Step) → OwnStep (Appends (record { name = "epoll_wait"; arguments = [ epoll, 34, limit ]; sent = [] }) old) step
+    → Preserves (WithFiles Serving) step
+may_wait epoll limit old fine step own =
+    let files = may_ask (λ _. Unit {0}) _ old (λ _. refl) tt (λ _ _ _ _. tt) step own in
+    let (is_old, is_call) = same_end old (own_calls step.before) own.holds.call step.call own.holds.is_next in
+    record {
+      at_first = (files.at_first.0, tt);
+      keeps = λ kept.
+          ((files.keeps (kept.0, tt)).0, (kept.1,
+            waits epoll limit (ap (λ call. call.request) (sym is_call) ∙ own.holds.is_call.0) (ap (λ calls. is_broken (phase calls)) (sym is_old) ∙ fine)));
+    }
+
 mod _ {𝓁} where
-  pub prepare-socket-answer-always : needs.prepare-socket-answer-always-goal {𝓁}
-  prepare-socket-answer-always _ = may_set_up creates
+  pub prepare-block-always : needs.prepare-block-always-goal {𝓁}
+  prepare-block-always _ _ = may_set_up blocks
+
+  pub prepare-signalfd4-answer-always : needs.prepare-signalfd4-answer-always-goal {𝓁}
+  prepare-signalfd4-answer-always _ _ = may_set_up catches
+
+  pub prepare-epoll_ctl_add-2-always : needs.prepare-epoll_ctl_add-2-always-goal {𝓁}
+  prepare-epoll_ctl_add-2-always _ _ = may_set_up (adds _ _ _)
+
+  pub prepare-new-listener-requires : needs.prepare-new-listener-requires-goal {𝓁}
+  prepare-new-listener-requires generics known = record {
+    plain = record { may_pass = refl };
+    io = (may_start generics.File-ghosts.allows Serving known.requires.plain.claim tt (λ _ _ descriptor _ kept _ is. (kept.1, closes descriptor (sym is))),
+      may_do generics.File-ghosts.allows Serving known.requires.plain.claim (next (progress known.this-call.ends known.block.io)) _
+        λ call it now _ kept _. (kept.1, creates it));
+  }
+
+  pub prepare-new-listener-always : needs.prepare-new-listener-always-goal {𝓁}
+  prepare-new-listener-always generics known = within_claim generics.File-ghosts.allows Serving known.requires.plain.claim
 
   pub prepare-setsockopt_reuseaddr-always : needs.prepare-setsockopt_reuseaddr-always-goal {𝓁}
-  prepare-setsockopt_reuseaddr-always _ = may_set_up (reuses _)
+  prepare-setsockopt_reuseaddr-always _ _ = may_set_up (reuses _)
 
   pub prepare-bind-always : needs.prepare-bind-always-goal {𝓁}
-  prepare-bind-always _ = may_set_up (binds _)
+  prepare-bind-always _ _ = may_set_up (binds _)
 
   pub prepare-listen-always : needs.prepare-listen-always-goal {𝓁}
-  prepare-listen-always _ = may_set_up (listens _)
+  prepare-listen-always _ _ = may_set_up (listens _)
 
   pub prepare-epoll_create1-answer-always : needs.prepare-epoll_create1-answer-always-goal {𝓁}
-  prepare-epoll_create1-answer-always _ = may_set_up watches
+  prepare-epoll_create1-answer-always _ _ = may_set_up watches
 
   pub prepare-epoll_ctl_add-always : needs.prepare-epoll_ctl_add-always-goal {𝓁}
-  prepare-epoll_ctl_add-always _ = may_set_up (adds _ _ _)
+  prepare-epoll_ctl_add-always _ _ = may_set_up (adds _ _ _)
 
 -- ---- keep
 
@@ -1177,8 +1212,113 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
       may_do (ghost_for Serving) Serving (means_it Serving) session Is
         λ call it now _ kept _. (kept.1, each now call it)
 
+  or_false : (it : Bool) → it || false ≡ it
+  or_false true = refl
+  or_false false = refl
+
+  still_open : {stopping pending : Bool} → (stopping ≡ true → pending ≡ false) → pending ≡ true → stopping ≡ false
+  still_open {stopping = true} closed is = absurd (cc only (closed refl, is))
+  still_open {stopping = false} _ _ = refl
+
+  -- 受け付けても、`serving` のまま
+  took_one : {listener flags : ℕ} {old new : List Exchange} (call : Exchange) → IsAccept listener flags call → old ++ [ call ] ≡ new
+      → phase old ≡ serving → phase new ≡ serving
+  took_one call isaccept appended was =
+      moves call appended ∙ ap (λ at. next_phase at call) was
+      ∙ ap (λ asked. cond (is_named "epoll_wait" asked.name) (cond (is_told call) called serving) serving) (sym isaccept)
+
+  -- 始めただけの session は、進み方を変えない
+  begins_one : {run : Run} {old new : List Exchange} {session : Session} → Starts run old new session → phase new ≡ phase old
+  begins_one (_, appended) = rests_at a_start appended refl refl
+
   pub main-epoll_wait-count-always : needs.main-epoll_wait-count-always-goal {𝓁}
-  main-epoll_wait-count-always _ = may_set_up (waits _ _)
+  main-epoll_wait-count-always known =
+      may_wait _ _ known.loop-stopping.io (not_broken known.loop-stopping.stopping _ known.loop-stopping.invariant.0)
+
+  pub main-prepare-listener-requires : needs.main-prepare-listener-requires-goal {𝓁}
+  main-prepare-listener-requires _ = record { plain = record { claim = means_it Serving }; io = refl }
+
+  pub main-loop-stopping-init : needs.main-loop-stopping-init-goal {𝓁}
+  main-loop-stopping-init known =
+      (inl known.prepare-listener.ensures.io,
+        λ _. subst (λ it. elim it as (λ _. Type 0) [ Some it ↦ MayStop it.0.file.session.calls | None ↦ Unit {0} ]) known.in-Some.is known.prepare-listener.ensures.plain.value)
+
+  -- まだやめていない listener なので、待ち受けをやめてよい
+  pub main-shutdown-requires : needs.main-shutdown-requires-goal {𝓁}
+  main-shutdown-requires known =
+      let listener = known.loop-stopping.listener.file in
+      may_do (ghost_for Serving) Serving (means_it Serving) listener.session _
+        λ call it now _ kept so_far.
+          (kept.1, stops listener.descriptor it (subst MayStop (sym so_far) (known.loop-stopping.invariant.1 known.if-not-stopping.is)))
+
+  pub main-loop-number-init : needs.main-loop-number-init-goal {𝓁}
+  main-loop-number-init known =
+      let (wait, gave) = known.epoll_wait-count.ensures.io in
+      let before = known.loop-stopping.stopping in
+      let after = known.after-if-called in
+      let told : is_told wait.call ≡ known.read_news-news.result.called = sym (known.read_news-news.ensures.value ∙ told_is {call = wait.call} 408 gave) in
+      let phase_is : phase known.epoll_wait-count.io ≡ cond (before || is_told wait.call) called serving =
+        moves wait.call wait.is_next
+        ∙ after_wait before _ wait.call known.loop-stopping.invariant.0 (ap (λ asked. is_named "epoll_wait" asked.name) wait.is_call.0)
+            (ap (λ asked. is_named "accept4_no_address" asked.name) wait.is_call.0) in
+      let stopping_is : before || known.read_news-news.result.called ≡ after.stopping =
+        elim after.branch [
+          | inl way ↦ (λ i. way.if-not-stopping.is i || way.if-called.is i) ∙ sym way.stopping-is
+          | inr way ↦ elim way.not-then-called.branch [
+              | inl arm ↦ ap (before ||◌) arm.if-called.is ∙ or_false before ∙ sym way.stopping-is
+              | inr arm ↦ ap (◌|| known.read_news-news.result.called) arm.if-not-stopping.is ∙ sym (way.stopping-is ∙ arm.if-not-stopping.is)
+            ]
+        ] in
+      (quiet known.try_now.ensures.io.0 refl refl ∙ phase_is ∙ ap (λ it. cond (before || it) called serving) told
+          ∙ ap (λ it. cond it called serving) stopping_is,
+        λ surely. elim known.after-if-not-stopping.branch [
+          | inl way ↦ absurd (cc only (way.if-not-stopping-2.is, surely))
+          | inr way ↦ way.value-is
+        ])
+
+  pub main-loop-stopping-preserved : needs.main-loop-stopping-preserved-goal {𝓁}
+  main-loop-stopping-preserved known =
+      let phase_is : phase known.after-if-is_full-2.io ≡ phase known.loop-number.io =
+        elim known.after-if-is_full-2.branch [
+          | inl way ↦ ap phase way.io-is ∙ quiet way.epoll_ctl_mod.ensures.io.0 refl refl
+          | inr way ↦ ap phase way.io-is
+        ] in
+      (settled known.after-if-called.stopping _ (phase_is ∙ known.loop-number.invariant.0),
+        λ open_yet. elim known.after-if-called.branch [
+          | inl way ↦ absurd (cc only (way.stopping-is, open_yet))
+          | inr way ↦ subst (λ listener. MayStop listener.file.session.calls) (sym way.listener-is) (known.loop-stopping.invariant.1 (sym way.stopping-is ∙ open_yet))
+        ])
+
+  -- `pending` なので、まだ頼まれていない。だから受け付けてよく、進み方も変わらない
+  pub main-loop-_request-init : needs.main-loop-_request-init-goal {𝓁}
+  main-loop-_request-init known =
+      (subst (AllBegun known.this-call.ends) (sym known.new-sessions.ensures.value) tt, ap length known.new-sessions.ensures.value,
+        let ((call, isaccept, _, _, _), appended) = known.accept.ensures.io in
+        quiet known.epoll_ctl_add.ensures.io.0 refl refl
+        ∙ begins_one known.stdout_session-log.ensures.io ∙ took_one call isaccept appended
+            (known.loop-number.invariant.0 ∙ ap (λ it. cond it called serving) (still_open known.loop-number.invariant.1 known.if-pending-2.is)))
+
+  pub main-loop-number-preserved : needs.main-loop-number-preserved-goal {𝓁}
+  main-loop-number-preserved known =
+      let inv = known.loop-number.invariant in
+      let end = known.after-if-pending-2 in
+      elim end.branch [
+        | inr way ↦ (ap phase way.io-is ∙ inv.0, λ surely. way.pending-is ∙ inv.1 surely)
+        | inl way ↦
+            let open_yet = still_open inv.1 way.if-pending-2.is in
+            let is_serving : cond known.after-if-called.stopping called serving ≡ serving = ap (λ it. cond it called serving) open_yet in
+            let ((call, isaccept, _, _, _), appended) = way.accept.ensures.io in
+            let accepted_one = took_one call isaccept appended (inv.0 ∙ is_serving) in
+            let still : phase way.match-accept.io ≡ serving =
+              elim way.match-accept.branch [
+                | inr arm ↦ ap phase arm.io-is ∙ accepted_one
+                | inl arm ↦ ap phase arm.io-is ∙ elim arm.if-epoll_ctl_add-eq0.branch [
+                    | inl it ↦ ap phase it.io-is ∙ it.loop-_request.invariant.2
+                    | inr it ↦ ap phase it.io-is ∙ quiet arm.epoll_ctl_add.ensures.io.0 refl refl ∙ begins_one arm.stdout_session-log.ensures.io ∙ accepted_one
+                  ]
+              ] in
+            (ap phase way.io-is ∙ still ∙ sym is_serving, λ surely. absurd (cc only (surely, open_yet)))
+      ]
 
   pub main-try_now-always : needs.main-try_now-always-goal {𝓁}
   main-try_now-always _ = may_set_up asks_clock
@@ -1220,6 +1360,7 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
 
   pub main-loop-_request-preserved : needs.main-loop-_request-preserved-goal {𝓁}
   main-loop-_request-preserved known =
+      let begun = begins_one known.file_session.ensures.io in
       let inv = known.loop-_request.invariant in
       let old = known.loop-_request.sessions in
       let ((is, _), _) = known.file_session.ensures.io in
@@ -1229,7 +1370,8 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
           (all_begun_and old inv.0 (ap (λ it. it.calls) (sym is)) (ap (λ it. it.run) (sym is))),
         ap length known.push.ensures.value ∙ longer
           ∙ subst (λ size. length old + 1 ≡ (known.loop-_request._request + 1) % size) (sym known.wide_words.address_space)
-              (omega (inv.1, known.loop-_request-test.is)))
+              (omega (inv.1, known.loop-_request-test.is)),
+        begun ∙ inv.2)
 
   pub main-stdout_session-log-requires : needs.main-stdout_session-log-requires-goal {𝓁}
   main-stdout_session-log-requires known = record {
@@ -1273,3 +1415,41 @@ pub date_in-returns {𝓁} : needs.date_in-returns-goal {𝓁}
 date_in-returns known =
     known.read_date.ensures.value ∙ sym (ap (λ it. date_in it (elim known.args.value [ Some value ↦ some value.now | None ↦ none ])) known.in-Some.is
       ∙ ap (λ it. date_in (some known.in-Some.field-0) (elim it [ Some value ↦ some value.now | None ↦ none ])) known.in-Some-2.is)
+
+-- ---- 知らせの読み取り
+
+pub read_news-loop-index-preserved {𝓁} : needs.read_news-loop-index-preserved-goal {𝓁}
+read_news-loop-index-preserved known =
+    let index = known.loop-index.index in
+    let events = known.args.events.now in
+    let count = known.args.count in
+    let next : suc index ≡ (index + 1) % address_space known.target =
+      subst (λ size. suc index ≡ (index + 1) % size) (sym known.wide_words.address_space) (omega only (known.loop-index-test.is)) in
+    let go : known.if-index-count.called ≡ is_marked events count (suc index) =
+      elim known.if-index-count.branch [
+        | inr way ↦
+            way.called-is ∙ known.loop-index.invariant
+            ∙ sym (or_no (ap (◌&& eqb (get_or events (index * 12 + 4) 0) 33) (beyond index count way.if-index-count.is)))
+        | inl way ↦
+            let value_is : get_or events (index * 12 + 4) 0 ≡ way.number.result =
+              is_there events (index * 12 + 4) way.element-events.value way.element-events.is ∙ sym way.number.is in
+            let mark : (is_within index count && eqb (get_or events (index * 12 + 4) 0) 33) ≡ eqb way.number.result 33 =
+              λ i. within index count way.if-index-count.is i && eqb (value_is i) 33 in
+            way.called-is ∙ elim way.if-number-lt32.branch [
+              | inl arm ↦ arm.called-is ∙ known.loop-index.invariant ∙ sym (or_no (mark ∙ differs (λ same. absurd (omega only (same, arm.if-number-lt32.is)))))
+              | inr arm ↦ arm.called-is ∙ elim arm.if-number-eq33.branch [
+                  | inl it ↦ it.called-is ∙ sym (or_yes (mark ∙ ap (λ n. eqb n 33) it.if-number-eq33.is))
+                  | inr it ↦ it.called-is ∙ known.loop-index.invariant ∙ sym (or_no (mark ∙ differs it.if-number-eq33.is))
+                ]
+            ]
+      ] in
+    subst (λ upto. known.if-index-count.called ≡ is_marked events count upto) next go
+  where
+    or_no : {a b : Bool} → b ≡ false → (a || b) ≡ a
+    or_no {a = true} _ = refl
+    or_no {a = false} is = is
+    or_yes : {a b : Bool} → b ≡ true → (a || b) ≡ true
+    or_yes {a = true} _ = refl
+    or_yes {a = false} is = is
+    differs : {n : ℕ} → (n ≡ 33 → ⊥) → eqb n 33 ≡ false
+    differs {n} other = grind only other

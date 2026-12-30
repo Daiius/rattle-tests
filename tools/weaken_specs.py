@@ -41,7 +41,7 @@ ONLY_GRAMMAR = {"Grammar", "Chunked"}
 SHARED = {"digit", "is_method_byte", "is_visible", "is_method", "is_target", "is_absolute", "names_host", "ends_host"}
 # 値を変えない定義。`socket` の引数など Linux に渡す番号で、補題にしても同じ数を書き写すだけになる。
 # 正しいかどうかは、動かす試験（`try*.sh`）で見る。`SOCK_CLOEXEC` のように、動きに現れにくいものは残る
-FOR_LINUX = {("web_file", "IsSetup"), ("web_file", "accept_flags")}
+FOR_LINUX = {("web_file", "IsSetup"), ("web_file", "accept_flags"), ("web_file", "IsNext.creates")}
 # 変えても意味が同じになる所
 SAME = [
     ("answers", "no_tag:", "«0»"),  # 1 もヘッダーの値に書けない文字
@@ -61,6 +61,7 @@ SAME = [
     ("dates", "from_850:", "% «100»"),  # 上の 2 桁は 99 まで
     ("dates", "first_size:", "«0»"),  # LF がなければ、全体の後ろに入るのは同じ
     ("web_file", "changed_for:", "«64»"),  # 秒数は i64 なので、負の時刻はどちらの幅でも 10000 年より先になり、書けない
+    ("web_file", "is_marked:", "4) «0»"),  # 答えの外を見たときの値。33 でなければ同じ
     ("web", "IsYoung: ⊤", ""),  # `⊤` と `Unit {0}`
 ]
 
@@ -212,7 +213,7 @@ def changes_of(crate, whole):
     """(名前, 始まり, 終わり, 代わりの文字列の候補)"""
     # 引数を省いて書いた定義では、`Unit {0}` は型が合わない。そのときは関数にする
     found = [(*it, ("Unit {0}", "(λ _. Unit {0})")) for it in conditions(whole)]
-    found += [(*it[:3], it[3:]) for it in values(whole) if (crate, re.split("[.:]", it[0])[0]) not in FOR_LINUX]
+    found += [(*it[:3], it[3:]) for it in values(whole) if not {(crate, re.split("[.:]", it[0])[0]), (crate, it[0].split(":")[0])} & FOR_LINUX]
     return [it for it in found if not any((crate, it[0][:len(name)]) == (of, name) and place in it[0] for of, name, place in SAME)]
 
 

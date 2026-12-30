@@ -1,11 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
-from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, receive-given, send-given
+from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, read_news-given, receive-given, send-given
 from Rattle.web_file.specs use instant, room
-from std.Bool use Bool
+from std.Bool use Bool, cond, false, true
 from std.Option use Option
-from Rattle.web_file.specs.Rules use Between, Dated, Draining, Hearing, Loading, MayStay, Saying, Serving
+from Rattle.web_file.specs.Rules use Between, Dated, Draining, Hearing, Loading, MayStay, MayStop, Saying, Serving, called, is_marked, phase, serving
+from Rattle.web_file.crate.proofs.Ending use IsAt
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
 from Rattle.web_file.specs.Steps use AllBegun, Beside, IsBetween, IsSame
@@ -66,12 +67,18 @@ converse _ = record {
       × Beside now.connection.file now.log now.served;
 }
 
+-- 見た分に signal の知らせがあったかどうかが、`called` に入っている
+abbrev pub read_news {𝓁} : read_news-given {𝓁, _}
+read_news = record {
+  loop-index = λ now. now.called ≡ is_marked now.events.now now.count now.index;
+}
+
 abbrev pub main {𝓁} : ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ → main-given {𝓁, _}
 main = record {
   File-ghosts = record { allows = ghost_for Serving };
   FileSession-ghosts = record { allows = ghost_for Serving };
   StdoutSession-ghosts = record { allows = ghost_for Serving };
-  loop-in_a_hurry = λ _. Unit {0};
-  loop-number = λ _. Unit {0};
-  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request);
+  loop-stopping = λ now. IsAt now.stopping (phase now.io.now) × (now.stopping ≡ false → MayStop now.listener.file.session.calls);
+  loop-number = λ now. (phase now.io.now ≡ cond now.stopping called serving) × (now.stopping ≡ true → now.pending ≡ false);
+  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request) × (phase now.io.now ≡ serving);
 }
