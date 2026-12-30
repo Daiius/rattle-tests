@@ -1,4 +1,4 @@
--- system call の記録と、buffer への読み足しについての補題。listener も使う。
+-- system call の記録と、buffer への読み足しについての補題。ほかの crate も使う。
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.std.specs.Lemmas.Io use count_is, length_joined, read_transfers, take-drop

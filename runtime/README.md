@@ -7,7 +7,7 @@
 | `servers/echo/` | 実行ファイル（127.0.0.1:18083） | 受け取ったものをそのまま返す |
 | `servers/web/` | 実行ファイル（127.0.0.1:18084） | HTTP で応答する。**いま読むならこれ** |
 | `parts/driver/` | ライブラリ | `async fn` から頼まれた system call を行う。接続 1 本分 |
-| `parts/server/` | ライブラリ | 複数の接続を epoll で並行に進める。会話の中身は知らない（`../httpd/servers/server` とは別のもの） |
+| `parts/server/` | ライブラリ | 複数の接続を epoll で並行に進める。会話の中身は知らない |
 | `parts/pieces/` | ライブラリ | 中断をはさむ `async fn` の約束を確かめた試作。ほかからは使わない |
 
 ```

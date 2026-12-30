@@ -4,13 +4,12 @@
 
 ### 実行ファイル（`servers/`）
 
-作った順に並べてある。**本体は `web_file/`。** 新しい機能はここだけに足す。ほかの版にしかなかった機能も、ここへ移し終えた。
+**本体は `web_file/`。** 新しい機能はここだけに足す。`epoll/` は、`web_file/` でまだ証明していないこと（下の `web_file/` の「保証しないこと」の、終わり方と
+会話の進め方）を証明してあるので、手本として残している。それを `web_file/` に移したら消す。
+その前に作った 3 つ（1 リクエストで終わる `server/` と `no_heap_parts/`、1 本ずつ処理する `listener/`）は、2026-12-30 に消した。git の履歴にある。
 
 | フォルダー | 待ち受け | 接続の扱い |
 |---|---|---|
-| `server/` | systemd に任せる（`try.sh` では 18080） | 標準入力から 1 リクエストを読み、標準出力へ応答して終わる。下の部品は使わず、単独で完結している |
-| `no_heap_parts/` | `server/` と同じ | `server/` の判定部分に、ヒープ禁止の制限を付けた版 |
-| `listener/` | 127.0.0.1:18081 | 1 本ずつ順番に処理し、応答のたびに閉じる |
 | `epoll/` | 127.0.0.1:18082 | 1 スレッドで 32 本まで並行して処理する。keep-alive、アクセスログ、正常な終了がある |
 | `web_file/` | 127.0.0.1:18085 | 1 スレッドで 32 本まで並行して処理する。keep-alive、timeout、アクセスログ、正常な終了がある。接続 1 本の会話を `async fn` で書く。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
 
@@ -23,16 +22,15 @@
 | `answers/` | 読み取った結果から、どの応答を返すかを決める。system call は使わない |
 | `dates/` | HTTP の日付の書き方と読み方、応答に `Date` と `Last-Modified` の行を入れるところ。`web_file/` が使う |
 | `clock/` | 時計の読み方と、時間切れの決め方 |
-| `talk/` | **接続 1 本の会話の約束**（実行するコードはない）。`listener/` も `epoll/` も、これを満たす |
+| `talk/` | **接続 1 本の会話の約束**（実行するコードはない）。`epoll/` がこれを満たす |
 | `journal/` | アクセスログの 1 行を組み立てる。`epoll/` と `web_file/` が使う |
 | `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
 
 依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
 
 ```
-servers/listener ───────────────────┐
-                                    ├→ talk ─→ answers ─→ files ─→ request
-servers/epoll ─→ connection ────────┘    └───→ clock
+servers/epoll ─→ connection ─→ talk ─→ answers ─→ files ─→ request
+                     │          └───→ clock
                      └────→ journal ─→ request
 servers/web_file ─→ answers ─→ files ─→ request
                 └─→ dates
@@ -49,14 +47,13 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `broken/` わざと壊した版。`../check.sh httpd` が、すべて拒否されることも確かめる
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
-- `./try*.sh` ビルドしたものを動かして確かめる。`try.sh`（server）、`try_listener.sh`（listener）、`try_listener.sh epoll`（epoll 版で同じ 109 項目）、
-  `try_slow_client.sh`（listener の送信 timeout）、`try_epoll.sh`（並行動作）、`try_keepalive.sh`（keep-alive。引数に `web_file` を付けると、その版を試す）、
-  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）。どれも 1 分以内に終わり、並べて実行できる
+- `./try*.sh` ビルドしたものを動かして確かめる。`try_requests.sh`（リクエストごとの応答。111 項目）、`try_slow_client.sh`（送信の timeout）、`try_epoll.sh`（`epoll` の並行動作）、`try_keepalive.sh`（keep-alive）、
+  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）。どれも 1 分以内に終わり、並べて実行できる。
+  `try_requests.sh` と `try_slow_client.sh` は `web_file` を試し、引数に `epoll` を付けるとその版を試す。`try_keepalive.sh` は逆で、`web_file` を付ける
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`web_file` は `Date` を付ける。`epoll` と `web_file` はアクセスログを書く（捨て先は `/dev/null`）。
 
-`server/` が何を保証するかは `servers/server/specs/Lib.antt` にある。ほかは、下のそれぞれの節に書く。
-`server/` の保証に含まれないもの: 遅い接続や大量接続、TLS、処理時間、ランタイム自身のシステムコール
+何を保証するかは、下のそれぞれの節に書く。どの版にも含まれないもの: TLS、処理時間、Linux の正しさ、ランタイム自身のシステムコール
 （メモリ・スレッド・起動と終了）、仕様に書いていない性質。どの版も、公開環境では使わない。
 
 ## 標準ライブラリの部品と、証明できる性質
@@ -86,7 +83,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 ## `parts/request/`: リクエストの読み取り（ライブラリ）
 
 1 行目（`GET /path?query HTTP/1.1`）とヘッダーを読み、メソッドと request target、リクエスト全体の長さ（本文を含む）を返す。
-`servers/listener/` が使う。**約束を知るには `parts/request/specs/Grammar.antt` を読む。** 結論は一番下の `Request` にある。
+`servers/` の版が使う。**約束を知るには `parts/request/specs/Grammar.antt` を読む。** 結論は一番下の `Request` にある。
 言葉の定義は、ヘッダーの形が `Headers.antt`、`Host`・`Content-Length`・`Transfer-Encoding` の値が `Fields.antt`、chunked の本文が `Chunked.antt`。
 
 保証すること:
@@ -117,13 +114,13 @@ servers/web_file ─→ answers ─→ files ─→ request
 保証しないこと・しないと決めたこと:
 
 - **`Host` の値は文字を見るだけ。** `a:b:c` や `[[` のような、並びがおかしいものは通る。自分宛てかどうかも見ない。
-- **本文が届いているかは見ない。** 返すのは宣言された長さで、届いたかどうかは使う側（`servers/listener/`）が確かめる。
+- **本文が届いているかは見ない。** 返すのは宣言された長さで、届いたかどうかは使う側が確かめる。
 - 同じ値の `Content-Length` が 2 つある場合も断る。RFC では 1 つにまとめてもよいとされている。
 - `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
 - `HTTP/1.0`、`https://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
 `broken/request_*` は、読み取りをわざと壊した 49 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
-`parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`parts/dates/`・`servers/listener/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
+`parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`parts/dates/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
 ## `examples/`: 文法そのものの書き間違いを探す
@@ -159,7 +156,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 
-`servers/listener/` が使う。`public/` の直下にある file を開き、全部読み、閉じて、応答を組み立てる。
+`servers/epoll/` が使う。`public/` の直下にある file を開き、全部読み、閉じて、応答を組み立てる。
 **約束を知るには `parts/files/specs/Names.antt`（どの名前を許すか）と `Fetch.antt`（開いてから閉じるまで）を読む。**
 
 保証すること:
@@ -227,78 +224,9 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 保証しないこと: うるう秒（`23:59:60`）は読まない。
 
-## `servers/listener/`: 自分で待ち受ける版
-
-127.0.0.1:18081 で待ち受け、接続を 1 本ずつ処理し続ける（シングルスレッド、1 接続 1 リクエスト、`Connection: close`）。
-systemd は要らない。`../check.sh httpd` でビルドし、`./try_listener.sh` で動かして確かめる（1 分以内）。
-送信の timeout は `./try_slow_client.sh` で確かめる（送信 buffer を絞った専用の network namespace の中で動かす。20 秒ほど）。
-手で動かすときは、この `httpd/` で `../bazel-bin/httpd/servers/listener/listener`。止めるには Ctrl+C。
-配信するのは**起動した場所**の `public/` の中で、見本が `httpd/public/` にある（http://127.0.0.1:18081/hello.html）。
-
-約束は次の順に読む。
-
-1. `servers/listener/specs/Server.antt` 全体の約束。結論は `Serving`
-2. `parts/talk/specs/Conversation.antt` 接続 1 本の会話の約束。結論は `Talk` と `IsOver`
-3. `parts/answers/specs/Pages.antt` 入力と応答の対応。結論は `respond`（file 以外で何を返すか）、`wanted`（いつ file を探すか）、`file_response`（file の応答）、`is_ready`（どこまで読むか）
-4. `servers/listener/specs/Calls.antt` システムコールの記録の言葉
-5. `Steps.antt` 関数どうしの受け渡し。内部用なので、約束を知るだけなら読まなくてよい
-
-保証すること（`Serving`。プログラムが動いている間、どの時点でも成り立つ）:
-
-- システムコールは「準備」と、その後の「接続 1 回分」の並びだけ。途中のものは最後の 1 回分に限る。
-- 1 回分で使うのは、accept が返した file descriptor と、その応答のために開いた file だけ。
-  書いたものは、**その 1 回分の中で読んだ入力と file** から決まる応答の先頭部分である。
-  file descriptor の数字は使い回されるが、数字ではなく accept から close までの区間で区別しているので、接続どうしは混ざらない。
-- 次の accept の前に、前の接続も file も 1 回ずつ閉じている。開いたままなのは、接続と file の 2 つまで（`servers/listener/proofs/Meaning.antt`）。
-- file system に触るのは、リクエストが全部そろい、正しい形で、GET か HEAD で、名前が規則に合うときだけ。時間切れのときは触らない。
-  file があれば 200、なければ 404、大きすぎれば 500。`/` と `/health` は組み込みのページのままで、file では置き換えられない。
-- 受信と送信に、1 回あたり 5 秒の timeout を付け終えるまで読まない。読むのは 4096 バイトまで。
-- **受信全体の timeout は 10 秒。** 受信の始めと、read の前に毎回時計を読み、10 秒に達していたら read せずに 408 を返して閉じる。
-  時計が読めなかったときも同じ。秒単位の時計なので、実際に打ち切るのは 9 秒を過ぎてから 10 秒までの間になる。
-- **送信全体の timeout も 10 秒。** 送信の始めから計り直し、write の前に毎回時計を読む。10 秒に達していたら、write せずに閉じる。
-- 書き始めるのは、リクエストがそろったか、断ると決まったか、上限まで読んだか、時間切れになったあと。本文は、宣言された長さだけ待つ。
-- それまでに読んだもので足りていれば、もう読まない（`InTime`）。
-- 閉じるのは、応答を全部書いたか、読み書きが進まなくなったか、送信が時間切れになったか、timeout を付けられなかったときだけ。
-- 1 行目かヘッダーが正しくなければ 400、組み込みのページも file もなければ 404、組み込みのページへの GET と HEAD 以外なら 405。`?` 以降は無視する。
-  本文まで含めて 4096 バイトを超えるなら、本文を待たずに 413。4096 バイト読んでも空行がなければ 431、1 行目も終わっていなければ 414。
-  `Expect: 100-continue` なら、本文を待たずに応答して閉じる。
-- HEAD への応答は、同じ request target への GET の応答から本文だけを除いたもの（組み込みのページは `parts/answers/proofs/Meaning.antt` の
-  `head_like_get`、file は `parts/files/proofs/Meaning.antt` の `head_then_contents`）。
-  GET 以外にページの中身を返すことはない。
-- パニックしない。終わるのは準備に失敗したときだけで、終了コードは 1。
-
-保証しないこと:
-
-- いつか応答すること。待っているだけ、という状態も約束に反しない。
-- 実際の経過時間。証明できるのは「時計の値が 10 秒に達していたら、次の read をしない」ことまでで、時計が正しく進むことと、
-  read が 5 秒で戻ることは Linux に任せている。その前提のもとで、受信は長くても約 15 秒（10 秒の直前に始めた read が 5 秒待つとき）。
-- 送信も同じ前提で、長くても約 15 秒（10 秒の直前に始めた write が 5 秒待つとき）。
-- 応答が client に届くこと。計っているのは kernel に渡し終えるまでの時間で、既定の設定では 64 KB がほぼ一度に送信 buffer へ入る。
-  その後の配送は kernel が受け持つので、遅い client がいても次の client は待たない。
-- 時間切れで打ち切ったことを client に伝えること。途中まで送ったあとなので、別の応答は返せない。client は `Content-Length` より短いことで気づく。
-- 多数の遅い client への耐性。1 本ずつ処理するので、受信と送信で合わせて 20〜30 秒ずつ居座られれば、その間ほかの client は待つ。
-- accept が失敗し続ける状況（OS 全体の fd 不足など）での CPU 使用量。すぐにやり直すので空回りする。
-- 本文を使うこと。長さどおりに読むだけで、中身は捨てる（今のページはどれも本文を使わない）。
-- 読みすぎないこと。最後の 1 回の読み取りで、宣言された長さより後ろ（次のリクエストなど）まで届くことはある。
-  その分は捨てる（keep-alive のある `servers/epoll/` では、このとき必ず `Connection: close` を付けて閉じる）。
-- 読み残しがあるまま閉じたときに、応答が相手に届くこと（上限を超えるリクエストなど。相手には RST が見えることがある）。
-- Linux やランタイムの正しさ、TLS など。公開環境では使わない。
-
-`SIGPIPE` はランタイムが起動時に無視するので、切断済みの相手へ書いても落ちない（`write` がエラーを返すだけ）。
-
-`broken/listener_*`（13 件）、`broken/answers_*`（28 件）、`broken/clock_*`（3 件）は、わざと壊した版で、どれも拒否される。
-接続の扱い（閉じない、2 回閉じる、別の file descriptor へ書く、前の接続への応答を返す、timeout が無効）、
-読み方（早すぎる、本文を待たない、断るのに待つ、足りているのに読む）、
-timeout（読んだ時計を使わない、100 秒待つ、読み書きのたびに計り直す、時計の失敗を見逃す、後戻りする時計で計る、408 を返さない）、
-送信（先頭から送り直す、残りを送らずに閉じる）、
-応答（メソッドを確かめない、`?` 以降を切り離さない、HEAD に本文を付ける、HEAD の空行まで削る、413 を出さない）、
-`%` の復号（復号する前の path でページを選ぶ、崩れた `%` の手前までを使う、桁を間違える）、
-file（名前を確かめない、POST にも返す、HEAD に中身を付ける、`/health` を隠す、途中までを 200 で返す、buffer 全体を返す）。
-何を壊したかは `make_broken.py` に、拒否された理由は `broken/results.md` にある。
-
 ## `servers/epoll/`: 1 スレッドで並行して処理する版
 
-127.0.0.1:18082 で待ち受け、32 本までの接続を並行して処理する。返す応答と、1 リクエスト分の会話の約束は `servers/listener/` と同じ。
+127.0.0.1:18082 で待ち受け、32 本までの接続を並行して処理する。返す応答は `parts/answers/`、1 リクエスト分の会話の約束は `parts/talk/` にある。
 手で動かすときは、この `httpd/` で `../bazel-bin/httpd/servers/epoll/epoll`。stdout にアクセスログが出る。止めるには Ctrl+C（処理中のものを終えてから止まる）。
 
 仕組み:
@@ -310,12 +238,18 @@ file（名前を確かめない、POST にも返す、HEAD に中身を付ける
 4. 眠るのは長くても 1 秒。起きるたびに、知らせのない slot も時間切れかどうかだけは見る。
 
 約束は `servers/epoll/specs/Server.antt`（結論は `Serving`）、`parts/connection/specs/Waiting.antt`（待ちと終わりの見分け方）、
-`parts/talk/specs/Conversation.antt`（接続 1 本の会話）の順に読む。
+`parts/talk/specs/Conversation.antt`（1 リクエスト分の会話。結論は `Talk` と `IsOver`）、`parts/answers/specs/Pages.antt`（入力と応答の対応）の順に読む。
 
 保証すること（`Serving`。どの時点でも成り立つ）:
 
-- **接続ごとに記録を抜き出してつなぐと、`servers/listener/` と同じ会話の約束を満たす。** 書いたものは、その接続で読んだ入力と、
-  その接続のために読んだ file だけで決まる。ほかの接続のものは混ざらない。timeout も、4096 byte の上限も同じ。
+- **接続ごとに記録を抜き出してつなぐと、`parts/talk/` の会話の約束を満たす。** 書いたものは、その接続で読んだ入力と、
+  その接続のために読んだ file だけで決まる。ほかの接続のものは混ざらない。会話の約束は次のとおり。
+  - 読むのは 4096 byte まで。それまでに読んだもので足りていれば、もう読まない。書き始めるのは、リクエストがそろったか、断ると決まったか、上限まで読んだか、時間切れになったあと。
+  - **受信も送信も、全体の timeout は 10 秒。** read と write の前に毎回時計を読み、10 秒に達していたら、受信なら 408 を返して閉じ、送信なら書かずに閉じる。時計が読めなかったときも同じ。
+  - file system に触るのは、リクエストが全部そろい、正しい形で、GET か HEAD で、名前が規則に合うときだけ。`/` と `/health` は組み込みのページのままで、file では置き換えられない。
+  - 1 行目かヘッダーが正しくなければ 400、ページも file もなければ 404、組み込みのページへの GET と HEAD 以外なら 405。
+    本文まで含めて 4096 byte を超えるなら、本文を待たずに 413。4096 byte 読んでも空行がなければ 431、1 行目も終わっていなければ 414。大きすぎる file は 500。
+  - HEAD への応答は、同じ request target への GET の応答から本文だけを除いたもの（`parts/answers/proofs/Meaning.antt` の `head_like_get`、`parts/files/proofs/Meaning.antt` の `head_then_contents`）。
 - 番の途中なのは、いつも 1 つの slot だけ。番が終わると、その接続は待ちになったか、1 回だけ閉じられたかのどちらか。
 - **`epoll_wait` で眠るのは、開いている接続がどれも待ちのときだけ**（`servers/epoll/proofs/Meaning.antt` の `all_wait`）。
   待ちとは、今の段階の読み書き（受信中なら read、送信中なら write）を試して EAGAIN だった、ということ。
@@ -337,7 +271,10 @@ file（名前を確かめない、POST にも返す、HEAD に中身を付ける
 - file の読み取りで全体が止まらないこと。普通の file は O_NONBLOCK を付けても待たされる。tokio は別スレッドに任せ、nginx も thread pool に任せられる部分である。
 - 時間切れの正確さ。9〜10 秒に達したことに、起きたときに気づく。眠りは 1 秒までなので、長くても 11 秒ほどになる。
 - 33 本目からの client が待つ長さ。slot が空くまで、kernel の待ち行列（128 本まで）で待つ。
-- `servers/listener/` の「保証しないこと」のうち、1 本ずつ処理することから来るもの以外は、こちらにも当てはまる。
+- いつか応答すること。待っているだけ、という状態も約束に反しない。
+- 応答が client に届くこと。計っているのは kernel に渡し終えるまでの時間である。読み残しがあるまま閉じると、相手には RST が見えることがある。
+- 時間切れで送信を打ち切ったことを client に伝えること。client は `Content-Length` より短いことで気づく。
+- 読みすぎないこと。最後の 1 回の読み取りで、次のリクエストまで届くことはある。その分は捨て、必ず `Connection: close` を付けて閉じる。
 
 ### keep-alive
 
@@ -410,7 +347,8 @@ signal を block するのだけを任せて、読むための signalfd は自�
 そこで、分岐や変数の形を残したまま意味だけを壊している。`../check.sh` は、名前が消えただけの拒否と、壊した関数とは別の所での拒否を、失敗として知らせる
 （`../tools/refusal_place.py`）。壊した関数の中で、狙った誤りが理由になっているかまでは機械では分からないので、足したときに `broken/results.md` で見る。
 
-`broken/connection_*`（27 件）、`broken/journal_*`（5 件）、`broken/epoll_*`（9 件）は、わざと壊した版で、どれも拒否される。
+`broken/answers_*`（28 件）、`broken/clock_*`（3 件）、`broken/connection_*`（27 件）、`broken/journal_*`（5 件）、`broken/epoll_*`（9 件）は、わざと壊した版で、どれも拒否される。
+何を壊したかは `make_broken.py` に、拒否された理由は `broken/results.md` にある。
 `epoll` は、約束の側を `servers/epoll/proofs/Meaning.antt` の補題が試すので、関数ごとの代表だけを残した。
 
 - 途中経過: 前の接続の長さを引き継ぐ、page 全体を送る、先頭から送り直す
@@ -485,7 +423,7 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - **0 で終わるのは、頼まれたときだけ。** 1 で終わるのは、準備に失敗して、1 度も待たず、受け付けもしなかったときだけ（`Exits`）。
 - 待ち受けをやめる `shutdown` は、自分で作った socket に 1 度だけ（`MayStop`）。client の接続の受信側を閉じることはない。
 
-保証しないこと（listener 版との違い）:
+保証しないこと:
 
 - 終わるときに、処理中の応答を全部送り終えていること。コードは、頼まれたら待ち受けをやめ、次のリクエストを待つだけの接続を閉じ、残りの会話が全部終わってから 0 で終わる。
   しかし「全部終わってから」は約束に入っていない（`epoll` 版は `IsDraining` で約束している）。`try_stop.sh web_file` で動かして確かめる。

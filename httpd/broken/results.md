@@ -617,19 +617,9 @@ source: `f41926576b5ffe87`、Rattle: `ac07c5a1c`
 error: as printed, the two types first differ where one has `Rattle.dates_wrong_weekday.specs.Spelling.third (static_value (λ declarations. ref_source (empty_li
 ```
 
-## early_reply
-
-source: `2605e4b0e5927325`、Rattle: `ac07c5a1c`
-
-```
-error: module `Rattle.early_reply.crate.needs` has no `receive-returns-then-has_end-goal` that can be named from here (names in it that begin alike: `receive-re
-error: `receive` has goals that its tactic doesn't prove
-goal returns-then-count-gt0, line 47 : receive-io-ensures-as-written { } io.old read.io (at_return this-call) args.buffer (option-Option-make-Some ℕ count.resul
-```
-
 ## epoll_forgets_sigterm
 
-source: `4e5bd4e75a38131c`、Rattle: `ac07c5a1c`
+source: `f54b0ea43b7beef0`、Rattle: `ac07c5a1c`
 
 ```
 error: computed as far as they go, the two types differ only where one has `64` (expected) and the other has `0` (found)
@@ -637,7 +627,7 @@ error: computed as far as they go, the two types differ only where one has `64` 
 
 ## epoll_ignores_registration
 
-source: `1d030d5ea846c10e`、Rattle: `ac07c5a1c`
+source: `5807a45afa3c56a5`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types first differ where one has `(io_after {𝓁} known.accept4_no_address-answer.io known.epoll_ctl_add.io).new`
@@ -647,7 +637,7 @@ goal start-else-epoll_ctl_add-eq0-always, line 175 : AtEveryEvent (λ now. impl-
 
 ## epoll_leaks_fd
 
-source: `d477dde615371086`、Rattle: `ac07c5a1c`
+source: `054e3b7c536c5b67`、Rattle: `ac07c5a1c`
 
 ```
 error: `turn` has goals that its tactic doesn't prove
@@ -656,7 +646,7 @@ goal returns, line 153 : turn-io-ensures-as-written { } io.old drive.io (at_retu
 
 ## epoll_misreads_check
 
-source: `69383b58045e93d2`、Rattle: `ac07c5a1c`
+source: `b2aa0a75f536036f`、Rattle: `ac07c5a1c`
 
 ```
 error: `is_queued` has goals that its tactic doesn't prove
@@ -665,7 +655,7 @@ goal returns, line 187 : is_queued-io-ensures-as-written { } io.old poll.io (at_
 
 ## epoll_misses_first_slot
 
-source: `b799341a9fe6fb79`、Rattle: `ac07c5a1c`
+source: `7960b3715ddb203f`、Rattle: `ac07c5a1c`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fail
@@ -673,7 +663,7 @@ error: under `only` the hypotheses are just those that the goal binds: `omega`: 
 
 ## epoll_never_yields
 
-source: `55f5e6bfa4eecfd0`、Rattle: `ac07c5a1c`
+source: `9f6ba9654b6df01d`、Rattle: `ac07c5a1c`
 
 ```
 error: computed as far as they go, the two types differ only where one has `false` (expected) and the other has `known.loop-stopping.pending` (found)
@@ -682,7 +672,7 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## epoll_sleeps_with_free_slot
 
-source: `0e2ea5ecc22e91f6`、Rattle: `ac07c5a1c`
+source: `ddc3947c9a54c0f8`、Rattle: `ac07c5a1c`
 
 ```
 error: expected type `known.if-again.time ≡ 0`, but this has type `Equal {𝓁} ℕ known.if-again.time 1000`
@@ -690,7 +680,7 @@ error: expected type `known.if-again.time ≡ 0`, but this has type `Equal {𝓁
 
 ## epoll_stops_uncalled
 
-source: `211ab66942cac65a`、Rattle: `ac07c5a1c`
+source: `ec0094ba440b122e`、Rattle: `ac07c5a1c`
 
 ```
 error: `read_news` has goals that its tactic doesn't prove
@@ -699,23 +689,15 @@ goal returns, line 138 : ⟦specs.Sorts events.now count result.ready result.arr
 
 ## epoll_wrong_event_offset
 
-source: `14e34359ae800638`、Rattle: `ac07c5a1c`
+source: `9b21cd0ef5fd3a2b`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types first differ where one has `12` (expected), right after `get_elem? known.args.events.now (known.loop-index.index *`, and the ot
 ```
 
-## false_success
-
-source: `03592817c0dcefcf`、Rattle: `ac07c5a1c`
-
-```
-error: `record {in-Ok : record {field-0 : ⊤; is : Equal {𝓁} (result-Result-Value ⊤ io-error-Error-Value) known.write_all.result (result-Result-make-Ok {𝓁} ⊤ io-
-```
-
 ## files_blocks
 
-source: `a45eced5afdf6be6`、Rattle: `ac07c5a1c`
+source: `017ce5cc8bacee8c`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -724,7 +706,7 @@ error: computed as far as they go, the two types differ only where one has `9` (
 
 ## files_closes_file_twice
 
-source: `91b0bb6246a9dca3`、Rattle: `ac07c5a1c`
+source: `103e16202fbed57b`、Rattle: `ac07c5a1c`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.close-2.io` (expected) and the other has `known.close.io` (found)
@@ -734,7 +716,7 @@ goal close-2-always, line 351 : AtEveryEvent (λ now. os-linux-close-io-always-a
 
 ## files_drops_last_byte
 
-source: `e2ff94c1e54000bb`、Rattle: `ac07c5a1c`
+source: `77e023839d545db2`、Rattle: `ac07c5a1c`
 
 ```
 error: list a lemma about the terms that it did not look into, or the instance that you need, `grind (h a)` — `grind` found no proof.
@@ -744,7 +726,7 @@ goal returns, line 268 : ⟦result ≡ specs.located size asked⟧ where size = 
 
 ## files_follows_symlinks
 
-source: `a2dc153080b5a8f8`、Rattle: `ac07c5a1c`
+source: `4cff4bc27627498e`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -753,7 +735,7 @@ error: computed as far as they go, the two types differ only where one has `14` 
 
 ## files_guesses_html
 
-source: `a62c7184133e9236`、Rattle: `ac07c5a1c`
+source: `b957ae0b924b43ab`、Rattle: `ac07c5a1c`
 
 ```
 error: `kind_of` has goals that its tactic doesn't prove
@@ -762,7 +744,7 @@ goal returns, line 81 : ⟦result.now ≡ specs.kind_of name.now⟧ where name =
 
 ## files_hidden_files
 
-source: `07168dc902b97437`、Rattle: `ac07c5a1c`
+source: `e5802cf47932819d`、Rattle: `ac07c5a1c`
 
 ```
 error: `is_file_name` has goals that its tactic doesn't prove
@@ -771,7 +753,7 @@ goal returns-then-name-eq46, line 40 : ⟦result ≡ specs.is_file_name name.now
 
 ## files_hides_error
 
-source: `11d4f15884b3fa39`、Rattle: `ac07c5a1c`
+source: `aa43c41a558b8782`、Rattle: `ac07c5a1c`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -780,7 +762,7 @@ error: this tuple has 5 components but its type has 2 (if a component of the typ
 
 ## files_keeps_without_asking
 
-source: `6257f49fda4c7c5c`、Rattle: `ac07c5a1c`
+source: `e8c870773c14d094`、Rattle: `ac07c5a1c`
 
 ```
 error: `after_tag` has goals that its tactic doesn't prove
@@ -789,7 +771,7 @@ goal returns, line 203 : ⟦result.now ≡ specs.after_tag stays⟧ where stays 
 
 ## files_leaks_on_error
 
-source: `1d086646ef71976e`、Rattle: `ac07c5a1c`
+source: `eb4abb8a978c4bf2`、Rattle: `ac07c5a1c`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -798,7 +780,7 @@ goal returns-then-is_none, line 351 : fetch-io-ensures-as-written { } io.old rea
 
 ## files_misplaces_part
 
-source: `80d0ab8c69da30f2`、Rattle: `ac07c5a1c`
+source: `89a2aa36b38f2691`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types differ only where one has `decimal known.args.stop ≡ ?1 this_target known` (expected), right after `take known.append-count-2.r
@@ -806,7 +788,7 @@ error: as printed, the two types differ only where one has `decimal known.args.s
 
 ## files_not_beneath
 
-source: `02879c72bd268160`、Rattle: `ac07c5a1c`
+source: `25375cdd47c9fbe7`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types first differ where one has `request "openat2" (4294967196 ∷ 1 ∷ 24 ∷ []) (known.split_at.result.0.now ∷ HOW-value {𝓁} ∷ [])`
@@ -815,7 +797,7 @@ error: computed as far as they go, the two types differ only where one has `14` 
 
 ## files_partial_as_whole
 
-source: `cea4ae0752fb3984`、Rattle: `ac07c5a1c`
+source: `34f060f91c19f4b5`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types first differ where one has `PLAIN-value {𝓁}` (expected), at the start, and the other has `before_partial_kind` (found)
@@ -823,7 +805,7 @@ error: as printed, the two types first differ where one has `PLAIN-value {𝓁}`
 
 ## files_sends_from_start
 
-source: `dcdc337602a7b2ff`、Rattle: `ac07c5a1c`
+source: `1771f5d2675d0c26`、Rattle: `ac07c5a1c`
 
 ```
 error: as printed, the two types first differ where one has `PARTIAL-value {𝓁}` (expected), at the start, and the other has `before_partial_kind` (found)
@@ -831,7 +813,7 @@ error: as printed, the two types first differ where one has `PARTIAL-value {𝓁
 
 ## files_short_tag
 
-source: `759953e36f217d21`、Rattle: `ac07c5a1c`
+source: `22b6aa3e64326d19`、Rattle: `ac07c5a1c`
 
 ```
 error: expected type `0 < known.loop-at.at`, but this has type `1 < known.loop-at.at`
@@ -841,7 +823,7 @@ goal returns-clause-adds, line 179 : ⟦take result buffer.new ≡ take count bu
 
 ## files_slash_in_name
 
-source: `6164fe0e8cedecb6`、Rattle: `ac07c5a1c`
+source: `a33e697e04183cc8`、Rattle: `ac07c5a1c`
 
 ```
 error: `is_file_byte` has goals that its tactic doesn't prove
@@ -850,7 +832,7 @@ goal returns, line 33 : ⟦result ≡ specs.is_file_byte byte⟧ where byte = ar
 
 ## files_swaps_close
 
-source: `855747b641e72931`、Rattle: `ac07c5a1c`
+source: `8163fbc1a016d371`、Rattle: `ac07c5a1c`
 
 ```
 error: `after_size` has goals that its tactic doesn't prove
@@ -859,7 +841,7 @@ goal returns, line 121 : ⟦result.now ≡ specs.after_size stays⟧ where stays
 
 ## files_swaps_times
 
-source: `b5d03a7be40e399b`、Rattle: `ac07c5a1c`
+source: `9d92161bbe28ab5d`、Rattle: `ac07c5a1c`
 
 ```
 error: `write_tag` has goals that its tactic doesn't prove
@@ -868,7 +850,7 @@ goal returns, line 191 : ⟦place.new ≡ specs.tag_of size seconds nanoseconds�
 
 ## files_trusts_short_read
 
-source: `254fd53b5c7f3808`、Rattle: `ac07c5a1c`
+source: `f5880aa343ac97ac`、Rattle: `ac07c5a1c`
 
 ```
 error: `read_all` has goals that its tactic doesn't prove
@@ -877,7 +859,7 @@ goal returns-then-count-len, line 325 : read_all-io-ensures-as-written { } io.ol
 
 ## files_unmodified_as_ok
 
-source: `12168fc43b8be3b9`、Rattle: `ac07c5a1c`
+source: `0fcf7c2693dbab9d`、Rattle: `ac07c5a1c`
 
 ```
 error: `build_unmodified` has goals that its tactic doesn't prove
@@ -886,7 +868,7 @@ goal returns, line 237 : ⟦take result page.new ≡ specs.not_modified tag.now 
 
 ## files_whole_length
 
-source: `87258d81e0457398`、Rattle: `ac07c5a1c`
+source: `1c67fcd46f64e759`、Rattle: `ac07c5a1c`
 
 ```
 error: computed as far as they go, the two values differ only where one has `known.len` (found) and the other has `known.len-2` (required), in 9 places
@@ -894,7 +876,7 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## files_wrong_length
 
-source: `bcc23e55f34cb33f`、Rattle: `ac07c5a1c`
+source: `039742e97cc6228a`、Rattle: `ac07c5a1c`
 
 ```
 error: `append_decimal` has goals that its tactic doesn't prove
@@ -941,187 +923,6 @@ source: `c80dcfc89721d776`、Rattle: `ac07c5a1c`
 
 ```
 error: computed as far as they go, the two types differ only where one has `9` (expected) and the other has `8` (found)
-```
-
-## leak
-
-source: `ab6a1c32098ffdfd`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `known.borrow-receive.new` (expected), at the start, and the other has `known.respond-response.resul
-```
-
-## listener_closes_twice
-
-source: `d421a30638fc6f8c`、Rattle: `ac07c5a1c`
-
-```
-error: `impl-Connection-close` has goals that its tactic doesn't prove
-goal close-2-always, line 133 : AtEveryEvent (λ now. os-linux-close-io-always-as-written { } close.io now this-call args.self.descriptor) (λ now. impl-Connectio
-goal returns, line 133 : impl-Connection-close-io-ensures-as-written { } io.old close-2.io (at_return this-call) args.self { }
-```
-
-## listener_leaks_fd
-
-source: `977331b71ea8c0c7`、Rattle: `ac07c5a1c`
-
-```
-error: `impl-Connection-close` has goals that its tactic doesn't prove
-goal returns, line 131 : impl-Connection-close-io-ensures-as-written { } io.old io.old (at_return this-call) args.self { }
-```
-
-## listener_mixes
-
-source: `9979786ebeaa22b3`、Rattle: `ac07c5a1c`
-
-```
-error: expected `&[u8]`, found `&_`
-error: nothing named `pages` is in scope
-```
-
-## listener_no_deadline
-
-source: `6cbe101157033dfd`、Rattle: `ac07c5a1c`
-
-```
-error: computed as far as they go, the two types differ only where one has `5` (expected) and the other has `0` (found)
-error: expected type `LimitsSending known.args.self.now.descriptor it.call`, but this has type `it.call.request ≡ request "setsockopt_sndtimeo" (known.args.self
-error: expected type `LimitsSending known.args.self.now.descriptor known.setsockopt_sndtimeo-sending.ensures.io.0.call`
-```
-
-## listener_no_time_limit
-
-source: `46dc29bae3423d53`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `Rattle.clock.specs.is_late known.seconds-started
-error: as printed, the two types differ only where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the ot
-```
-
-## listener_reads_on
-
-source: `0af6e052015318d8`、Rattle: `ac07c5a1c`
-
-```
-error: record `needs.impl-Connection-receive-known-17` has no field `is_ready`
-error: `needs.impl-Connection-receive-returns-then-is_ready-goal`: module `Rattle.listener_reads_on.crate.needs` has no `impl-Connection-receive-returns-then-is
-error: `impl-Connection-receive` has goals that its tactic doesn't prove
-goal returns-then-count-len, line 64 : impl-Connection-receive-io-ensures-as-written { } io.old read.io (at_return this-call) args.self args.buffer (option-Opti
-```
-
-## listener_restarts_clock
-
-source: `34ddd6e183c90cb1`、Rattle: `ac07c5a1c`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.seconds-now.result` (expected) and the other has `known.loop-started.started` 
-```
-
-## listener_send_gives_up
-
-source: `b7cefb2ea3219a26`、Rattle: `ac07c5a1c`
-
-```
-error: `impl-Connection-send` has goals that its tactic doesn't prove
-goal returns-then-count-len, line 89 : impl-Connection-send-io-ensures-as-written { } io.old write.io (at_return this-call) args.self args.response { }
-```
-
-## listener_send_no_time_limit
-
-source: `573763b0b8483457`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the o
-error: as printed, the two types differ only where one has `known.seconds-now.result` (expected), right after `is_late known.seconds-started.result`, and the ot
-```
-
-## listener_send_restarts_clock
-
-source: `85e3eef7c29b5fb8`、Rattle: `ac07c5a1c`
-
-```
-error: computed as far as they go, the two types differ only where one has `known.seconds-started.result` (expected) and the other has `known.loop-count.started
-```
-
-## listener_send_starts_over
-
-source: `bbabd07020920df4`、Rattle: `ac07c5a1c`
-
-```
-error: computed as far as they go, the two types differ only where one has `(drop known.loop-count.count known.args.response.now)` (expected) and the other has 
-```
-
-## listener_silent_timeout
-
-source: `e63f6552940bc52d`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `option-Option-make-None {𝓁} (TupleOf (cons ℕ (cons Bool (nil {A = Type 0}))))` (expected), right af
-```
-
-## listener_writes_listener
-
-source: `e851c9b88311d10c`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `known.args.self.now.descriptor` (expected), right after `Writes`, and the other has `known.args.oth
-```
-
-## log_secretly
-
-source: `fbbd3eacf09fbdc8`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `known.receive-count.io` (expected), right after `WritesOn 1 known.respond-response.result.now`, and
-error: as printed, the two types first differ where one has `(io_after {𝓁} (no_events {𝓁}) known.receive-count.io).new` (expected), right after `WritesOn 1 know
-error: `main` has goals that its tactic doesn't prove
-goal write-always, line 77 : AtEveryEvent (λ now. io-write-io-always-as-written { } receive-count.io now this-call 2 { now = (&main-string-0).now; }) (λ now. ma
-```
-
-## no_bound_check
-
-source: `0a113e919666bb5b`、Rattle: `ac07c5a1c`
-
-```
-error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.count.result` = 4096, `known.len.result` = 4096, `l
-error: expected type `◌≡◌ {?ℓ5} {A = ?1 this_target known way} (?2 this_target known way) (?3 this_target known way)`, but this has type `known.len.result < kno
-```
-
-## no_heap_bad
-
-source: `b21c105882c752ed`、Rattle: `ac07c5a1c`
-
-```
-error: `has_end` has goals that its tactic doesn't prove
-goal with_capacity-copy-allowed, line 20 : DoesNoMore (vec-impl-Vec-T-with_capacity-allows ℕ this-call 16) (has_end-allows this-call args.input)
-goal drop-allowed, line 21 : DoesNoMore (mem-drop-allows (vec-Vec-Value ℕ alloc-Global-Value) (vec-impl-Drop-for-Vec-T-A-members ℕ alloc-Global-Value (ops-impl-
-```
-
-## read_file
-
-source: `e84fcac956e43ac0`、Rattle: `ac07c5a1c`
-
-```
-error: `main` has goals that proofs/ doesn't answer
-goal receive-count-requires, line 74 : receive-io-requires-as-written { } no_events this-call { old = replicate 4096 0; new = borrow-receive.new; }
-goal receive-count-always, line 74 : AtEveryEvent (λ now. receive-io-always-as-written { } no_events now this-call { old = replicate 4096 0; new = borrow-receiv
-goal returns-else-receive, line 75 : main-io-ensures-as-written { } no_events receive-count.io (at_return this-call) 1
-goal open-requires, line 77 : fs-file-impl-File-open-io-requires-as-written str-RefStr-Value fs-arguments-impl-AsPath-for-str-members (ops-impl-Drop-for-T-membe
-goal open-always, line 77 : AtEveryEvent (λ now. fs-file-impl-File-open-io-always-as-written str-RefStr-Value fs-arguments-impl-AsPath-for-str-members (ops-impl
-goal open-allowed, line 77 : (⟦P-AsPath.to_path-allows this-call (record { now = path }) panic ⊎ P-Drop.drop-allows this-call path panic⟧ where path = str-RefSt
-goal drop-value-allowed, line 77 : (result-Result-impl-Drop-drop-panics_only_if fs-file-File-Value io-error-Error-Value (fs-file-impl-Drop-for-File-members File
-goal split_at-requires, line 78 : ⟦middle ≤ length self.now⟧ where self = { now = borrow-receive.new; }, middle = in-Some.field-0
-goal write_all-requires, line 79 : io-write_all-io-requires-as-written { } open.io this-call 1 respond-response.result
-goal write_all-always, line 79 : AtEveryEvent (λ now. io-write_all-io-always-as-written { } open.io now this-call 1 respond-response.result) (λ now. main-io-alw
-goal returns, line 82 : main-io-ensures-as-written { } no_events write_all.io (at_return this-call) match-write_all.value
-```
-
-## reflect
-
-source: `ed2b1fe8062373ed`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `known.split_at-2.result.0.now` (expected), at the start, and the other has `known.respond-response.
 ```
 
 ## request_any_coding
@@ -1811,12 +1612,4 @@ source: `d7a09f108ec79ded`、Rattle: `ac07c5a1c`
 ```
 error: `send` has goals that its tactic doesn't prove
 goal returns-else-is_late, line 424 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
-```
-
-## wrong_length
-
-source: `19c0dc8ed254c3cc`、Rattle: `ac07c5a1c`
-
-```
-error: as printed, the two types first differ where one has `pages-HOME-value {𝓁}` (expected), at the start, and the other has `home` (found)
 ```
