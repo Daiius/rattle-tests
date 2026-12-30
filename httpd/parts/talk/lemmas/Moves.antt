@@ -14,8 +14,8 @@ from Rattle.std.types use io-Errno
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, positive_part, ℤ, ◌<ℤ◌, ◌≤ℤ◌
 from RattleSpecs.SystemCalls use
-    CallSignature, IsAnswer, returns_number, returns_word, stops_program, takes_attribute, takes_buffers,
-    takes_header
+    CallSignature, IsAnswer, returns_number, returns_word, starts_process, stops_program, takes_attribute,
+    takes_buffers, takes_header
 from native.List use drop, length, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Bool use Bool, false, true, ◌&&◌
@@ -46,6 +46,7 @@ is_zero (returns_word _ _) _ (pos _) is _ _ = absurd (cc only is)
 is_zero (takes_buffers _ _) _ (pos _) is _ _ = absurd (cc only is)
 is_zero (takes_header _ _) _ (pos _) is _ _ = absurd (cc only is)
 is_zero (takes_attribute _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero starts_process _ (pos _) is _ _ = absurd (cc only is)
 is_zero stops_program _ (pos _) is _ _ = absurd (cc only is)
 is_zero _ _ (negsuc _) _ _ it = absurd (omega only it.by_parts)
 

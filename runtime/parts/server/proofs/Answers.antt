@@ -3,7 +3,8 @@ from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.std.specs.System.Io use Exchange
 from RattleIntegers.Integer use negsuc, pos, positive_part, ℤ, ◌≤ℤ◌
 from RattleSpecs.SystemCalls use
-    CallSignature, IsAnswer, returns_number, returns_word, stops_program, takes_attribute, takes_buffers, takes_header
+    CallSignature, IsAnswer, returns_number, returns_word, starts_process, stops_program, takes_attribute,
+    takes_buffers, takes_header
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -26,6 +27,7 @@ is_zero (returns_word _ _) _ (pos _) is _ _ = absurd (cc only is)
 is_zero (takes_buffers _ _) _ (pos _) is _ _ = absurd (cc only is)
 is_zero (takes_header _ _) _ (pos _) is _ _ = absurd (cc only is)
 is_zero (takes_attribute _) _ (pos _) is _ _ = absurd (cc only is)
+is_zero starts_process _ (pos _) is _ _ = absurd (cc only is)
 is_zero stops_program _ (pos _) is _ _ = absurd (cc only is)
 is_zero _ _ (negsuc _) _ _ it = absurd (omega only it.by_parts)
 
