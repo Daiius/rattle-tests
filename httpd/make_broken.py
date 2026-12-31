@@ -402,8 +402,27 @@ DATES = {
 }
 
 
+NOTES = {
+    # ---- 漏れる
+    "lists_all": ("一覧に、ほかの人の note も入れる。", "if note.owner == user {\n            mine.push", "if user == user {\n            mine.push"),
+    "finds_any": ("番号を全員の表での番号とみなし、ほかの人の note も返す。",
+                  "if note.owner == user {\n            if left == 0", "if user == user {\n            if left == 0"),
+    "counts_all": ("全員の note を数える。応答の番号と断り方から、ほかの人の件数が分かる。",
+                   "if note.owner == user {\n            n += 1", "if user == user {\n            n += 1"),
+    "shares_limit": ("上限だけを、全員の合計で決める。断られたことから、ほかの人の使用量が分かる。", "if place >= 100 {", "if notes.len() >= 100 {"),
+    "prefix_token": ("token の先頭が合えば通す。", "key.token.as_slice() == sent", "key.token.as_slice().starts_with(sent)"),
+    "greets_strangers": ("知らない token を、利用者 0 として扱う。", "        return Reply::Stranger;", "        return Reply::Listed(view(0, notes));"),
+    "wrong_owner": ("いつも利用者 1 の note として足す。", "Note { owner: user, words }", "Note { owner: 1, words }"),
+    # ---- 役に立たない
+    "forgets": ("足したと答えて、足さない。", "    notes.push(Note { owner: user, words });\n", ""),
+    "no_limit": ("件数の上限を 1 つ多くする。", "if place >= 100 {", "if place >= 101 {"),
+    "too_long": ("長さの上限を 1 byte 多くする。", "words.len() > 4096", "words.len() > 4097"),
+    "wrong_place": ("応答の番号が 1 つずれる。", "Reply::Added(place)\n}", "Reply::Added(place + 1)\n}"),
+}
+
+
 TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
-          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "web_file": WEB_FILE}
+          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 

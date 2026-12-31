@@ -1,0 +1,132 @@
+-- **ほかの人は、自分が受け取る応答に影響しない。** ほかの人の note も、ほかの人の頼みも。
+-- 読むのは `heard`・`only` の定義と、`alone`・`stranger_learns_nothing` の文だけでよい。
+
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.notes.specs use added, after, answer, at, fits, has_room, said, view
+from Rattle.notes.types use Add, Ask, Elsewhere, Listed, Note, One, Reply, Stranger, Whole
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- 誰が、何を頼んだか。知らない token なら None
+abbrev pub Call : Type 0
+Call = Option ℕ × Ask
+
+abbrev pub is_from : (user : ℕ) → Option ℕ → Bool
+is_from _ None = false
+is_from user (Some caller) = eqb caller user
+
+-- 頼みに 1 つずつ順に応じたとき、`user` が受け取る応答
+abbrev pub heard : (user : ℕ) → List Note → List Call → List Reply
+heard _ _ [] = []
+heard user notes ((caller, ask) ∷ rest) =
+    cond (is_from user caller)
+        (answer caller notes ask ∷ heard user (after caller notes ask) rest)
+        (heard user (after caller notes ask) rest)
+
+-- `user` の頼みだけを残したもの
+abbrev pub only : (user : ℕ) → List Call → List Call
+only _ [] = []
+only user ((caller, ask) ∷ rest) = cond (is_from user caller) ((caller, ask) ∷ only user rest) (only user rest)
+
+-- ---- 途中の補題
+
+-- 最後に足した note は、持ち主にだけ見える
+pub view_end : (user owner : ℕ) (words : List ℕ) (notes : List Note)
+    → view user (notes ++ record { owner = owner; words = words } ∷ [])
+        ≡ cond (eqb owner user) (view user notes ++ words ∷ []) (view user notes)
+view_end user owner words [] = split (eqb owner user)
+  where
+    split : (b : Bool) → cond b (words ∷ []) [] ≡ cond b (words ∷ []) []
+    split _ = refl
+view_end user owner words (note ∷ rest) = split (eqb note.owner user) (eqb owner user) (view_end user owner words rest)
+  where
+    split : (b c : Bool) → view user (rest ++ record { owner = owner; words = words } ∷ []) ≡ cond c (view user rest ++ words ∷ []) (view user rest)
+        → cond b (note.words ∷ view user (rest ++ record { owner = owner; words = words } ∷ [])) (view user (rest ++ record { owner = owner; words = words } ∷ []))
+            ≡ cond c (cond b (note.words ∷ view user rest) (view user rest) ++ words ∷ []) (cond b (note.words ∷ view user rest) (view user rest))
+    split true true h = ap (λ xs. note.words ∷ xs) h
+    split true false h = ap (λ xs. note.words ∷ xs) h
+    split false _ h = h
+
+-- 追加のあとに本人に見えるものは、前に本人に見えたものだけで決まる
+abbrev pub next : (words : List ℕ) (mine : List (List ℕ)) → List (List ℕ)
+next words mine = cond (fits words && has_room mine) (mine ++ words ∷ []) mine
+
+pub added_mine : (user : ℕ) (words : List ℕ) (notes : List Note) → view user (added user words notes) ≡ next words (view user notes)
+added_mine user words notes = split (fits words && has_room (view user notes))
+  where
+    itself : eqb user user ≡ true
+    itself = grind
+    end : view user (notes ++ record { owner = user; words = words } ∷ []) ≡ view user notes ++ words ∷ []
+    end = view_end user user words notes ∙ ap (λ b. cond b (view user notes ++ words ∷ []) (view user notes)) itself
+    split : (b : Bool) → view user (cond b (notes ++ record { owner = user; words = words } ∷ []) notes)
+        ≡ cond b (view user notes ++ words ∷ []) (view user notes)
+    split true = end
+    split false = refl
+
+pub added_other : (user owner : ℕ) (words : List ℕ) (notes : List Note) → eqb owner user ≡ false
+    → view user (added owner words notes) ≡ view user notes
+added_other user owner words notes other = split (fits words && has_room (view owner notes))
+  where
+    end : view user (notes ++ record { owner = owner; words = words } ∷ []) ≡ view user notes
+    end = view_end user owner words notes ∙ ap (λ b. cond b (view user notes ++ words ∷ []) (view user notes)) other
+    split : (b : Bool) → view user (cond b (notes ++ record { owner = owner; words = words } ∷ []) notes) ≡ view user notes
+    split true = end
+    split false = refl
+
+-- ---- 1 回の頼み
+
+-- **自分の note が同じなら、応答も同じ。** ほかの人の note がどう違っていてもよい
+pub same_answer : (user : ℕ) (ask : Ask) (s t : List Note) → view user s ≡ view user t
+    → answer (Some user) s ask ≡ answer (Some user) t ask
+same_answer _ Whole _ _ h = ap (λ mine. Listed mine) h
+same_answer _ (One place) _ _ h = ap (λ mine. at mine place) h
+same_answer _ (Add words) _ _ h = ap (λ mine. said words mine) h
+same_answer _ Elsewhere _ _ _ = refl
+
+pub same_after : (user : ℕ) (ask : Ask) (s t : List Note) → view user s ≡ view user t
+    → view user (after (Some user) s ask) ≡ view user (after (Some user) t ask)
+same_after _ Whole _ _ h = h
+same_after _ (One _) _ _ h = h
+same_after user (Add words) s t h = added_mine user words s ∙ ap (λ mine. next words mine) h ∙ sym (added_mine user words t)
+same_after _ Elsewhere _ _ h = h
+
+-- **ほかの人の頼みは、自分の note を変えない**
+pub others_leave : (user : ℕ) (caller : Option ℕ) (ask : Ask) (notes : List Note) → is_from user caller ≡ false
+    → view user (after caller notes ask) ≡ view user notes
+others_leave _ None _ _ _ = refl
+others_leave _ (Some _) Whole _ _ = refl
+others_leave _ (Some _) (One _) _ _ = refl
+others_leave user (Some owner) (Add words) notes other = added_other user owner words notes other
+others_leave _ (Some _) Elsewhere _ _ = refl
+
+-- **知らない token には、note がどうであっても同じ応答を返し、何も変えない**
+pub stranger_learns_nothing : (notes : List Note) (ask : Ask) → (answer None notes ask ≡ Stranger) × (after None notes ask ≡ notes)
+stranger_learns_nothing _ _ = (refl, refl)
+
+-- ---- 頼みの列
+
+pub is_them : (user : ℕ) (caller : Option ℕ) → is_from user caller ≡ true → caller ≡ Some user
+is_them _ None h = absurd cc
+is_them user (Some owner) h = let it : owner ≡ user = grind in ap (λ n. Some n) it
+
+pub joined : {x y : Reply} {xs ys : List Reply} → x ≡ y → xs ≡ ys → (x ∷ xs) ≡ (y ∷ ys)
+joined p q = cc
+
+-- **ほかの人の頼みと note を全部取り除いても、`user` が受け取る応答は変わらない**
+pub alone : (user : ℕ) (calls : List Call) (s t : List Note) → view user s ≡ view user t
+    → heard user s calls ≡ heard user t (only user calls)
+alone _ [] _ _ _ = refl
+alone user ((caller, ask) ∷ rest) s t h = split (is_from user caller) refl (λ s2 t2 h2. alone user rest s2 t2 h2)
+  where
+    split : (b : Bool) → is_from user caller ≡ b
+        → ((s2 t2 : List Note) → view user s2 ≡ view user t2 → heard user s2 rest ≡ heard user t2 (only user rest))
+        → cond b (answer caller s ask ∷ heard user (after caller s ask) rest) (heard user (after caller s ask) rest)
+            ≡ heard user t (cond b ((caller, ask) ∷ only user rest) (only user rest))
+    split false isnt ih = ih (after caller s ask) t (others_leave user caller ask s isnt ∙ h)
+    split true is ih =
+        let who : caller ≡ Some user = is_them user caller is in
+        let says : answer caller s ask ≡ answer caller t ask =
+          ap (λ c. answer c s ask) who ∙ same_answer user ask s t h ∙ sym (ap (λ c. answer c t ask) who) in
+        let leaves : view user (after caller s ask) ≡ view user (after caller t ask) =
+          ap (λ c. view user (after c s ask)) who ∙ same_after user ask s t h ∙ sym (ap (λ c. view user (after c t ask)) who) in
+        joined says (ih (after caller s ask) (after caller t ask) leaves)
+          ∙ sym (ap (λ b. cond b (answer caller t ask ∷ heard user (after caller t ask) (only user rest)) (heard user (after caller t ask) (only user rest))) is)

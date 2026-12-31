@@ -12,6 +12,7 @@
 |---|---|---|
 | `epoll/` | 127.0.0.1:18082 | 1 スレッドで 32 本まで並行して処理する。keep-alive、アクセスログ、正常な終了がある |
 | `web_file/` | 127.0.0.1:18085 | 1 スレッドで 32 本まで並行して処理する。keep-alive、timeout、アクセスログ、正常な終了がある。接続 1 本の会話を `async fn` で書く。接続は std の `Connection`、file は `File` として扱う。**fork した Rattle の std が要る**（下の節） |
+| `replay/` | `parts/notes` の契約を使う側の例。頼みの列に応じ、1 人が受け取る応答を集める。通信はしない |
 
 ### ライブラリ（`parts/`）
 
@@ -25,6 +26,7 @@
 | `talk/` | **接続 1 本の会話の約束**（実行するコードはない）。`epoll/` がこれを満たす |
 | `journal/` | アクセスログの 1 行を組み立てる。`epoll/` と `web_file/` が使う |
 | `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
+| `notes/` | 利用者ごとの note を預かり、自分の note だけを見せる。通信はしない。使うのは今は `servers/replay` だけ |
 
 依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
 
@@ -153,6 +155,33 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 - llhttp と同じ所を同じように間違えていて、一覧にもないもの。
 - 前段に置く proxy が llhttp と違う読み方をする場合。比べた相手は 1 つだけである。
+
+## `parts/notes/`: 自分の note だけが見える（ライブラリ、作りかけ）
+
+読むのは `specs/Lib.antt` の `answer`・`after` と、`lemmas/Alone.antt` の `alone`。
+
+**ほかの人の頼みと note を全部取り除いても、自分が受け取る応答は変わらない**（`alone`）。note の表や頼みの列がどんなものでも成り立つ。
+日本語の law から始め、わざと間違えた小さな model で law の抜けを探してから、specs に移した。
+
+| law | どこで言っているか |
+|---|---|
+| 知らない token には、note によらず同じ応答を返し、何も変えない | `stranger_learns_nothing` |
+| 自分の note が同じなら、応答も、そのあとの自分の note も同じ | `same_answer`・`same_after` |
+| ほかの人の頼みは、自分の note を変えない | `others_leave` |
+| 一覧は自分の note の全部を、追加した順に返す。番号は自分の note の中で数える | `answer`（`respond` の契約） |
+| 追加は、4096 byte を超えるか、自分の note が 100 個なら断り、それ以外は必ず成功する | `answer`・`after`（同上） |
+| 追加のほかは、表を変えない | `after`（同上） |
+| token は全部の byte で比べる | `holder` の契約 |
+
+まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること、`Authorization` の読み方、`Cache-Control: no-store`、
+応答が token の中身を映さないこと（`respond` は token を受け取らないが、HTTP の応答全体についてはまだ言っていない）。
+
+述べないこと:
+
+- **`respond` に渡す `caller` が、`holder` の答えであること。** 使う側が別の番号を渡せば、その人の note が見える。server を作るときに、その契約で言う。
+- 応答までの時間、メモリ不足で止まること、盗まれた token、server を動かす人から見えること。
+
+壊した版は 11 件（`broken/notes_*`）。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 

@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌
+from Rattle.notes.specs.Lemmas.Alone use heard as hears
+from Rattle.replay.crate.given use replay-given
+
+abbrev pub replay {𝓁} : replay-given {𝓁, _}
+replay = record {
+  loop-caller = λ now. now.heard ++ hears now.user now.table now.caller-iterator ≡ hears now.user [] now.args.calls;
+}

@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.notes.crate.given use count-given, find-given, holder-given, view-given
+from Rattle.notes.specs use at, holder as holds, view as seen
+
+abbrev pub holder {𝓁} : holder-given {𝓁, _}
+holder = record { loop-key = λ now. holds now.keys.now now.sent.now ≡ holds now.key-iterator now.sent.now; }
+
+abbrev pub view {𝓁} : view-given {𝓁, _}
+view = record { loop-note = λ now. now.mine ++ seen now.user now.note-iterator ≡ seen now.user now.notes.now; }
+
+abbrev pub count {𝓁} : count-given {𝓁, _}
+count = record {
+  loop-note = λ now. (now.n + length (seen now.user now.note-iterator) ≡ length (seen now.user now.notes.now))
+    × (now.n + length now.note-iterator ≤ length now.notes.now);
+}
+
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record { loop-note = λ now. at (seen now.user now.notes.now) now.place ≡ at (seen now.user now.note-iterator) now.left; }

@@ -1,0 +1,133 @@
+//! 利用者ごとの短い文（note）を預かる。自分の note だけが見える。
+//! 何を保証しているかは `specs/Lib.antt` と `lemmas/Alone.antt` にある。通信はしない。
+
+#![targets("x86_64-linux")]
+#![total]
+
+/// token 1 つと、その持ち主。
+#[derive(Drop)]
+pub struct Key {
+    pub token: Vec<u8>,
+    pub user: u64,
+}
+
+/// 全員の note を 1 つの表に並べる。
+#[derive(Drop)]
+pub struct Note {
+    pub owner: u64,
+    pub words: Vec<u8>,
+}
+
+/// 頼まれたこと。
+#[derive(Drop)]
+pub enum Ask {
+    Whole,
+    One(usize),
+    Add(Vec<u8>),
+    Elsewhere,
+}
+
+/// 応答の中身。HTTP の形にするのは使う側。
+#[derive(Drop)]
+pub enum Reply {
+    Stranger,
+    Listed(Vec<Vec<u8>>),
+    Found(Vec<u8>),
+    Added(usize),
+    Missing,
+    Full,
+    TooLong,
+}
+
+fn copied(words: &[u8]) -> Vec<u8>
+    ensures { result ≡ words.now }
+{
+    let mut copy = Vec::new();
+    copy.extend_from_slice(words);
+    copy
+}
+
+/// token の持ち主。知らない token なら `None`。
+pub fn holder(keys: &[Key], sent: &[u8]) -> Option<u64>
+    ensures { result ≡ specs.holder keys.now sent.now }
+{
+    for key in keys {
+        if key.token.as_slice() == sent {
+            return Some(key.user);
+        }
+    }
+    None
+}
+
+/// `user` の note を、追加した順に。
+fn view(user: u64, notes: &[Note]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.view user notes.now }
+{
+    let mut mine = Vec::new();
+    for note in notes {
+        if note.owner == user {
+            mine.push(copied(&note.words));
+        }
+    }
+    mine
+}
+
+/// `user` の note の数。
+fn count(user: u64, notes: &[Note]) -> usize
+    ensures { result ≡ length (specs.view user notes.now) }
+{
+    let mut n = 0;
+    for note in notes {
+        if note.owner == user {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// `user` の note のうち、`place` 番目。
+fn find(user: u64, notes: &[Note], place: usize) -> Reply
+    ensures { result ≡ specs.at (specs.view user notes.now) place }
+{
+    let mut left = place;
+    for note in notes {
+        if note.owner == user {
+            if left == 0 {
+                return Reply::Found(copied(&note.words));
+            }
+            left -= 1;
+        }
+    }
+    Reply::Missing
+}
+
+fn add(user: u64, notes: &mut Vec<Note>, words: Vec<u8>) -> Reply
+    ensures says { result ≡ specs.said words (specs.view user notes.old) }
+    ensures keeps { notes.new ≡ specs.added user words notes.old }
+{
+    if words.len() > 4096 {
+        return Reply::TooLong;
+    }
+    let place = count(user, notes);
+    if place >= 100 {
+        return Reply::Full;
+    }
+    notes.push(Note { owner: user, words });
+    Reply::Added(place)
+}
+
+/// 1 つの頼みに応じる。`caller` は `holder` の答え。
+pub fn respond(caller: Option<u64>, notes: &mut Vec<Note>, ask: Ask) -> Reply
+    ensures says { result ≡ specs.answer caller notes.old ask }
+    ensures keeps { notes.new ≡ specs.after caller notes.old ask }
+{
+    let Some(user) = caller else {
+        return Reply::Stranger;
+    };
+    match ask {
+        Ask::Whole => Reply::Listed(view(user, notes)),
+        Ask::One(place) => find(user, notes, place),
+        Ask::Add(words) => add(user, notes, words),
+        Ask::Elsewhere => Reply::Missing,
+    }
+}

@@ -1,0 +1,55 @@
+-- **何を答え、表がどう変わるか。** 上から `answer` と `after` が契約の中身で、残りはその部品。
+-- ほかの人の note や頼みが応答に影響しないことは、ここから `lemmas/Alone.antt` が証明する。
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, leb, length, ltb, ℕ, ◌&&◌, ◌++◌, ◌∷◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.notes.types use Add, Added, Ask, Elsewhere, Found, Full, Key, Listed, Missing, Note, One, Reply, Stranger, TooLong, Whole
+
+pub mod Lemmas
+
+-- 全部の byte が一致する、最初の token の持ち主
+abbrev pub holder : List Key → (sent : List ℕ) → Option ℕ
+holder [] _ = None
+holder (key ∷ rest) sent = cond (list_eq eqb key.token sent) (Some key.user) (holder rest sent)
+
+-- **`user` に見えるもの。** 持ち主が `user` の note を、追加した順に並べたもの
+abbrev pub view : (user : ℕ) → List Note → List (List ℕ)
+view _ [] = []
+view user (note ∷ rest) = cond (eqb note.owner user) (note.words ∷ view user rest) (view user rest)
+
+abbrev pub at : List (List ℕ) → (place : ℕ) → Reply
+at [] _ = Missing
+at (words ∷ _) zero = Found words
+at (_ ∷ rest) (suc place) = at rest place
+
+-- 1 つの note は 4096 byte まで。1 人の note は 100 個まで。ほかの人の数は数えない
+abbrev pub fits : (words : List ℕ) → Bool
+fits words = leb (length words) 4096
+
+abbrev pub has_room : (mine : List (List ℕ)) → Bool
+has_room mine = ltb (length mine) 100
+
+-- 追加の応答。成功なら、本人の note の中での番号
+abbrev pub said : (words : List ℕ) (mine : List (List ℕ)) → Reply
+said words mine = cond (fits words) (cond (has_room mine) (Added (length mine)) Full) TooLong
+
+abbrev pub added : (user : ℕ) (words : List ℕ) → List Note → List Note
+added user words notes =
+    cond (fits words && has_room (view user notes)) (notes ++ record { owner = user; words = words } ∷ []) notes
+
+-- **応答**
+abbrev pub answer : (caller : Option ℕ) → List Note → Ask → Reply
+answer None _ _ = Stranger
+answer (Some user) notes Whole = Listed (view user notes)
+answer (Some user) notes (One place) = at (view user notes) place
+answer (Some user) notes (Add words) = said words (view user notes)
+answer (Some _) _ Elsewhere = Missing
+
+-- **そのあとの表。** 変わるのは、本人がいて、追加に成功したときだけ
+abbrev pub after : (caller : Option ℕ) → List Note → Ask → List Note
+after (Some user) notes (Add words) = added user words notes
+after (Some _) notes Whole = notes
+after (Some _) notes (One _) = notes
+after (Some _) notes Elsewhere = notes
+after None notes _ = notes
