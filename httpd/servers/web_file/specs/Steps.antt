@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.dates.specs use end_of_time
 from Rattle.files.specs use largest
 from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, Dated, HasHeard, HasLogged, IsLog, MayShut, MayStay, Reads, Saying, Says, Wants, is_past, log_of, missing, most, read, stale, today_of, too_large, unread
-from Rattle.std.specs.System.Fs.Clauses use Added, IsWrite, Made, OpenFile
+from Rattle.std.specs.System.Fs.Clauses use Added, IsOver, IsWrite, Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Time use reading
 from RattleDenotation.Platform use Exchange
@@ -30,6 +30,10 @@ abbrev pub IsSame : (before after : OpenFile) → Type 0
 IsSame before after =
     (after.descriptor ≡ before.descriptor) × (after.session.run ≡ before.session.run)
     × (after.session.id ≡ before.session.id) × HasMade after.session
+
+-- この session は閉じ終えた
+abbrev pub IsClosed : Run → (session : ℕ) → Type 0
+IsClosed run session = (calls : List Exchange) × IsOver (record { run = run; id = session; calls = calls })
 
 -- このあとのどの時点でも
 abbrev pub FromNowOn : Run → (Fact : Log → Type 0) → Type 0

@@ -15,5 +15,5 @@ pub from RattleDescriptions.Io.Known use HasMade
 pub from Rattle.std.specs.System.Time use instant
 pub from Rattle.web_file.specs.Rules use Exits, IsClaim, IsRight, Kept, MayStay, MayStop, Phase, Serving, is_marked, own_calls, phase, changed_in, date_in, file_answer, has_it, refuses, told, written_at
 pub from Rattle.web_file.specs.Steps use
-    AllBegun, Answers, Beside, Came, Checks, IsBetween, IsDone, Logs, SaidAll, FetchedFromNowOn, HasBegun, HasRoom, IsSame, IsWritable, Keeps, Tells, WantedFromNowOn,
+    AllBegun, Answers, Beside, Came, Checks, IsBetween, IsClosed, IsDone, Logs, SaidAll, FetchedFromNowOn, HasBegun, HasRoom, IsSame, IsWritable, Keeps, Tells, WantedFromNowOn,
     found_as, room

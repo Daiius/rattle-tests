@@ -1380,7 +1380,7 @@ goal returns, line 260 : ⟦result ≡ specs.is_value_byte byte⟧ where byte = 
 
 ## web_file_accepts_when_stopping
 
-source: `6c76e8453a1978c4`、Rattle: `ac07c5a1c`
+source: `d26ae35030ec26b4`、Rattle: `2d965fc88`
 
 ```
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
@@ -1388,7 +1388,7 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## web_file_always_unmodified
 
-source: `15330c6e11294ef1`、Rattle: `ac07c5a1c`
+source: `cc996828f0c431c1`、Rattle: `2d965fc88`
 
 ```
 error: `fetch` has goals that its tactic doesn't prove
@@ -1397,16 +1397,15 @@ goal returns-then-has_it-clause-right, line 353 : ⟦specs.IsRight today request
 
 ## web_file_blames_itself
 
-source: `271a9c7777d5119f`、Rattle: `ac07c5a1c`
+source: `adcbc67def80b697`、Rattle: `2d965fc88`
 
 ```
-error: `main` has goals that its tactic doesn't prove
-goal returns-then-is_empty, line 661 : main-io-ensures-as-written { } no_events loop-number.io (at_return this-call) 1
+error: expected type `◌≡◌ {A = ℕ} 1 0`, but this has type `◌≡◌ {A = ℕ} 1 1`
 ```
 
 ## web_file_drops_date
 
-source: `12f75219bed28de0`、Rattle: `ac07c5a1c`
+source: `c72ebbc3018f8050`、Rattle: `2d965fc88`
 
 ```
 error: as printed, the two types first differ where one has `(option-Option-make-None {𝓁} ℕ)` (expected), right after `stamped`, and the other has `known.read_t
@@ -1414,7 +1413,7 @@ error: as printed, the two types first differ where one has `(option-Option-make
 
 ## web_file_follows_symlinks
 
-source: `04862750f0c77642`、Rattle: `ac07c5a1c`
+source: `8614ca7ff5bbc8fe`、Rattle: `2d965fc88`
 
 ```
 error: computed as far as they go, the two types differ only where one has `526592` (expected) and the other has `657664` (found)
@@ -1424,19 +1423,27 @@ error: as printed, the two types first differ where one has `657664` (expected),
 
 ## web_file_forgets_listener
 
-source: `7e4a8402d2346e43`、Rattle: `ac07c5a1c`
+source: `7c3f5de8b84e6d02`、Rattle: `2d965fc88`
 
 ```
 error: `record {if-is_full-2 : record {is : Equal {𝓁} Bool known.loop-number.is_full true}; if-pending-then-is_full : record {is : Equal {𝓁} Bool known.loop-num
 error: `needs.main-epoll_ctl_mod-requires-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-requires-goal` that can be nam
 error: `needs.main-epoll_ctl_mod-always-goal`: module `Rattle.web_file_forgets_listener.crate.needs` has no `main-epoll_ctl_mod-always-goal` that can be named f
 error: `main` has goals that its tactic doesn't prove
-goal epoll_ctl_del-always, line 665 : AtEveryEvent (λ now. os-linux-epoll_ctl_del-io-always-as-written { } loop-number.io now this-call in-Some.field-0.1 2 desc
+goal epoll_ctl_del-always, line 668 : AtEveryEvent (λ now. os-linux-epoll_ctl_del-io-always-as-written { } loop-number.io now this-call in-Some.field-0.1 2 desc
+```
+
+## web_file_forgets_running
+
+source: `868c7bcd40c6ff4a`、Rattle: `2d965fc88`
+
+```
+error: `record {if-is_pending : record {is : Equal {𝓁} Bool way.is_pending.result true}; forget : record {result : ⊤}; in_a_hurry-is : Equal {𝓁} Bool way.if-is_
 ```
 
 ## web_file_forgets_sigterm
 
-source: `276c8f5f1724e405`、Rattle: `ac07c5a1c`
+source: `0b406a201e14c69e`、Rattle: `2d965fc88`
 
 ```
 error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-signalfd4-io-always-as-written {𝓁} record {} before.before.epoll_ctl_add.io now ((((before.before.
@@ -1444,15 +1451,23 @@ error: expected type `AtEveryEvent {𝓁, 0, 0} (λ now. os-linux-signalfd4-io-a
 
 ## web_file_forgets_to_count
 
-source: `c413b3456475123f`、Rattle: `ac07c5a1c`
+source: `3304c0e77c53b8b4`、Rattle: `2d965fc88`
 
 ```
 error: `record {connection : net-logged-Connection-Value; log : io-session-StdoutSession-Value; input : ListOf ℕ; whole : boxed-Box-Value (ListOf ℕ) alloc-Globa
 ```
 
+## web_file_forgets_unwatched
+
+source: `12631ca0b3694e76`、Rattle: `2d965fc88`
+
+```
+error: `record {in-Ok : record {field-0 : net-logged-Connection-Value; is : Equal {𝓁} (result-Result-Value net-logged-Connection-Value io-Errno-Value) way.accep
+```
+
 ## web_file_from_the_future
 
-source: `fe64070aab1c8559`、Rattle: `ac07c5a1c`
+source: `36e1d6028b50d557`、Rattle: `2d965fc88`
 
 ```
 error: `told` has goals that its tactic doesn't prove
@@ -1462,7 +1477,7 @@ goal returns-clause-writable, line 208 : ⟦specs.IsWritable result⟧ where res
 
 ## web_file_guesses_date
 
-source: `5bc4222930449d28`、Rattle: `ac07c5a1c`
+source: `373af0c0c37bbfef`、Rattle: `2d965fc88`
 
 ```
 error: `read_today` has goals that its tactic doesn't prove
@@ -1471,7 +1486,7 @@ goal returns-clause-tells, line 189 : ⟦specs.Tells connection.old.file connect
 
 ## web_file_holds_older
 
-source: `04f96e3708adf19c`、Rattle: `ac07c5a1c`
+source: `d3f32e0cd0488587`、Rattle: `2d965fc88`
 
 ```
 error: `has_it` has goals that its tactic doesn't prove
@@ -1480,16 +1495,25 @@ goal returns, line 258 : ⟦result ≡ specs.has_it today request.now tag.now ch
 
 ## web_file_ignores_stop
 
-source: `0ca7cadf4d8f03ea`、Rattle: `ac07c5a1c`
+source: `eca1a439c81295d7`、Rattle: `2d965fc88`
 
 ```
 error: expected type `false || true ≡ ?1 this_target the-converse-future known way`, but this has type `false ≡ known.after-if-called.stopping`
 error: under `only` the hypotheses are just those that the goal binds: `cc` proves a path `a ≡ b` whose two ends have one type, and the goal `⊥` is not one. It 
 ```
 
+## web_file_leaves_open
+
+source: `9f1e230ebf723275`、Rattle: `2d965fc88`
+
+```
+error: `main` has goals that its tactic doesn't prove
+goal returns-then-stopping, line 664 : main-io-ensures-as-written { } no_events loop-number.io (at_return this-call) 0
+```
+
 ## web_file_leaves_unasked
 
-source: `7556affe44b69dba`、Rattle: `ac07c5a1c`
+source: `1f55467fff074121`、Rattle: `2d965fc88`
 
 ```
 error: `inl` is not a constructor of `Phase`, the data type that the expected type `IsAt true (phase known.prepare-listener.io)` ends in: it is a constructor of
@@ -1497,27 +1521,27 @@ error: `inl` is not a constructor of `Phase`, the data type that the expected ty
 
 ## web_file_logs_cut
 
-source: `2d01a4254b4d971f`、Rattle: `ac07c5a1c`
+source: `123efbf088e272e8`、Rattle: `2d965fc88`
 
 ```
 error: expected type `known.await-send.result ≡ true`, but this has type `Equal {𝓁} Bool known.await-send.result false`
-error: record `needs.converse-known-71` has no field `borrow-journal` (did you mean `borrow-journal-2`?)
+error: record `needs.converse-known-72` has no field `borrow-journal` (did you mean `borrow-journal-2`?)
 error: `converse` has goals that its tactic doesn't prove
-goal journal-2-requires, line 534 : ⟦specs.MayDo StdoutSession-ghosts.allows log.old (specs.IsWrite 1 (specs.line request.now response.now))⟧ where log = { old 
+goal journal-2-requires, line 537 : ⟦specs.MayDo StdoutSession-ghosts.allows log.old (specs.IsWrite 1 (specs.line request.now response.now))⟧ where log = { old 
 ```
 
 ## web_file_logs_nothing
 
-source: `1e1ae202ee14d9e2`、Rattle: `ac07c5a1c`
+source: `8a7216eedf31839d`、Rattle: `2d965fc88`
 
 ```
 error: `journal` has goals that its tactic doesn't prove
-goal returns, line 490 : ⟦specs.Logs log.old (specs.line request.now response.now) log.new⟧ where log = args.log, request = args.request, response = args.respon
+goal returns, line 492 : ⟦specs.Logs log.old (specs.line request.now response.now) log.new⟧ where log = args.log, request = args.request, response = args.respon
 ```
 
 ## web_file_logs_other
 
-source: `813304f5f040f9bd`、Rattle: `ac07c5a1c`
+source: `19e96626d763b488`、Rattle: `2d965fc88`
 
 ```
 error: computed as far as they go, the two types differ only where one has `known.stamp-response.result` (expected) and the other has `known.split_at-request.re
@@ -1525,27 +1549,27 @@ error: computed as far as they go, the two types differ only where one has `know
 
 ## web_file_logs_too_little
 
-source: `ee07379651a5c0d8`、Rattle: `ac07c5a1c`
+source: `e523cb8e7cd69a3c`、Rattle: `2d965fc88`
 
 ```
 error: `journal` has goals that its tactic doesn't prove
-goal write-requires-clause-allowed, line 488 : ⟦specs.fs.MayDo StdoutSession-ghosts.allows self.old (specs.fs.IsWrite 1 bytes.now)⟧ where self = args.log, bytes
-goal returns, line 488 : ⟦specs.Logs log.old (specs.line request.now response.now) log.new⟧ where log = args.log, request = args.request, response = args.respon
+goal write-requires-clause-allowed, line 490 : ⟦specs.fs.MayDo StdoutSession-ghosts.allows self.old (specs.fs.IsWrite 1 bytes.now)⟧ where self = args.log, bytes
+goal returns, line 490 : ⟦specs.Logs log.old (specs.line request.now response.now) log.new⟧ where log = args.log, request = args.request, response = args.respon
 ```
 
 ## web_file_logs_twice
 
-source: `a31c4ac922901a0e`、Rattle: `ac07c5a1c`
+source: `a4f865e8fcd7b051`、Rattle: `2d965fc88`
 
 ```
 error: as printed, the two types differ only where one has `known.borrow-journal-2.new` (expected), right after `Beside known.borrow-send.new.file`, and the oth
 error: `converse` has goals that its tactic doesn't prove
-goal journal-2-requires, line 534 : ⟦specs.MayDo StdoutSession-ghosts.allows log.old (specs.IsWrite 1 (specs.line request.now response.now))⟧ where log = { old 
+goal journal-2-requires, line 537 : ⟦specs.MayDo StdoutSession-ghosts.allows log.old (specs.IsWrite 1 (specs.line request.now response.now))⟧ where log = { old 
 ```
 
 ## web_file_mistakes_arrival
 
-source: `729d28449a4fb879`、Rattle: `ac07c5a1c`
+source: `73566e5bb105edac`、Rattle: `2d965fc88`
 
 ```
 error: `record {if-number-eq33 : record {is : Equal {𝓁} (Natural {𝓁}) way.number.result 33}; arrived-is : Equal {𝓁} Bool arm.if-number-eq33.arrived known.loop-i
@@ -1553,16 +1577,16 @@ error: `record {if-number-eq33 : record {is : Equal {𝓁} (Natural {𝓁}) way.
 
 ## web_file_never_ends
 
-source: `3a1225be75dc433a`、Rattle: `ac07c5a1c`
+source: `2c9b6ab5449a3fcf`、Rattle: `2d965fc88`
 
 ```
 error: `may_stay` has goals that its tactic doesn't prove
-goal returns, line 478 : ⟦specs.MayStay result late request.now served⟧ where request = args.request, late = args.late, served = args.served, result = after-if-
+goal returns, line 480 : ⟦specs.MayStay result late request.now served⟧ where request = args.request, late = args.late, served = args.served, result = after-if-
 ```
 
 ## web_file_opens_unasked
 
-source: `2591b8491b491efd`、Rattle: `ac07c5a1c`
+source: `322a24d7a5c22b7f`、Rattle: `2d965fc88`
 
 ```
 error: as printed, the two types differ only where one has `104 ∷ 101 ∷ 108 ∷ 108 ∷ 111 ∷ 46 ∷ 104 ∷ 116 ∷ 109 ∷ 108 ∷ [], known.in-Some-wanted.field-0.1`
@@ -1571,7 +1595,7 @@ error: as printed, the two types first differ where one has `way.in-Some-wanted.
 
 ## web_file_other_change
 
-source: `f7ffecdd33b4e2f4`、Rattle: `ac07c5a1c`
+source: `1a597240dd481cef`、Rattle: `2d965fc88`
 
 ```
 error: as printed, the two types differ only where one has `known.cast_unsigned-seconds.result` (expected), right after `known.written_at-changed.result ≡ writt
@@ -1579,7 +1603,7 @@ error: as printed, the two types differ only where one has `known.cast_unsigned-
 
 ## web_file_outside_as_whole
 
-source: `42d6339c2e53a91c`、Rattle: `ac07c5a1c`
+source: `f50bd3838ec939a2`、Rattle: `2d965fc88`
 
 ```
 error: `answer_file` has goals that its tactic doesn't prove
@@ -1588,7 +1612,7 @@ goal returns, line 407 : ⟦(changed : Option ℕ) → take result page.new ≡ 
 
 ## web_file_refuses_same
 
-source: `1ab093a7f0c368cb`、Rattle: `ac07c5a1c`
+source: `e46be60277fb2167`、Rattle: `2d965fc88`
 
 ```
 error: `refuses` has goals that its tactic doesn't prove
@@ -1597,7 +1621,7 @@ goal returns, line 244 : ⟦result ≡ specs.refuses today request.now tag.now c
 
 ## web_file_sends_from_start
 
-source: `dd79be83925be6fb`、Rattle: `ac07c5a1c`
+source: `b790f6c1e37f8a5f`、Rattle: `2d965fc88`
 
 ```
 error: as printed, the two types first differ where one has `0` (expected), right after `length (drop`, and the other has `known.loop-start.start` (found)
@@ -1607,9 +1631,9 @@ error: computed as far as they go, the two values differ only where one has `kno
 
 ## web_file_stays_after_cut
 
-source: `d7a09f108ec79ded`、Rattle: `ac07c5a1c`
+source: `8702740cf6e745ec`、Rattle: `2d965fc88`
 
 ```
 error: `send` has goals that its tactic doesn't prove
-goal returns-else-is_late, line 424 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
+goal returns-else-is_late, line 425 : (send-clauses generics.File-ghosts args.connection args.response args.stays).ensures true
 ```
