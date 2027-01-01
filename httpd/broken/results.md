@@ -992,7 +992,7 @@ error: computed as far as they go, the two types differ only where one has `9` (
 
 ## notes_counts_all
 
-source: `c3abfb967cfa2be9`、Rattle: `2d965fc88`
+source: `fd3b20df00ec3d38`、Rattle: `2d965fc88`
 
 ```
 error: `count` has goals that its tactic doesn't prove
@@ -1001,7 +1001,7 @@ goal loop-note-preserved, line 90 : count.loop-note { this-call = this-call; arg
 
 ## notes_finds_any
 
-source: `6a6b61e520b41aab`、Rattle: `2d965fc88`
+source: `d6c5e55ea616a719`、Rattle: `2d965fc88`
 
 ```
 error: `find` has goals that its tactic doesn't prove
@@ -1011,7 +1011,7 @@ goal loop-note-preserved, line 103 : find.loop-note { this-call = this-call; arg
 
 ## notes_forgets
 
-source: `ee638db7b2539aae`、Rattle: `2d965fc88`
+source: `fcb33ee7fb69a18b`、Rattle: `2d965fc88`
 
 ```
 error: `add` has goals that its tactic doesn't prove
@@ -1020,7 +1020,7 @@ goal returns-clause-keeps, line 125 : ⟦notes.new ≡ specs.added user words no
 
 ## notes_greets_strangers
 
-source: `af973f27c8c4a02c`、Rattle: `2d965fc88`
+source: `43518a948495d1f6`、Rattle: `2d965fc88`
 
 ```
 error: `respond` has goals that its tactic doesn't prove
@@ -1029,7 +1029,7 @@ goal returns-else-caller-clause-says, line 135 : ⟦result ≡ specs.answer call
 
 ## notes_lists_all
 
-source: `0e7e2964719d343c`、Rattle: `2d965fc88`
+source: `b2ade10d835d190b`、Rattle: `2d965fc88`
 
 ```
 error: `view` has goals that its tactic doesn't prove
@@ -1038,7 +1038,7 @@ goal loop-note-preserved, line 77 : view.loop-note { this-call = this-call; args
 
 ## notes_no_limit
 
-source: `dc6e2de1fd1c7ac3`、Rattle: `2d965fc88`
+source: `ae55b897a7049f15`、Rattle: `2d965fc88`
 
 ```
 error: `add` has goals that its tactic doesn't prove
@@ -1048,7 +1048,7 @@ goal returns-clause-keeps, line 126 : ⟦notes.new ≡ specs.added user words no
 
 ## notes_prefix_token
 
-source: `ce1de1ad5a877b35`、Rattle: `2d965fc88`
+source: `6e121b51fa9590b3`、Rattle: `2d965fc88`
 
 ```
 error: `holder` has goals that its tactic doesn't prove
@@ -1058,7 +1058,7 @@ goal loop-key-preserved, line 64 : holder.loop-key { this-call = this-call; args
 
 ## notes_shares_limit
 
-source: `798ce45ff6604ac7`、Rattle: `2d965fc88`
+source: `8128ee6ef9753601`、Rattle: `2d965fc88`
 
 ```
 error: `add` has goals that its tactic doesn't prove
@@ -1070,7 +1070,7 @@ goal returns-clause-keeps, line 126 : ⟦notes.new ≡ specs.added user words no
 
 ## notes_too_long
 
-source: `dae6be16d93ffe0d`、Rattle: `2d965fc88`
+source: `3afd3655f4c9ecf2`、Rattle: `2d965fc88`
 
 ```
 error: `add` has goals that its tactic doesn't prove
@@ -1081,7 +1081,7 @@ goal returns-clause-keeps, line 126 : ⟦notes.new ≡ specs.added user words no
 
 ## notes_wrong_owner
 
-source: `d83d02503fbb1c8b`、Rattle: `2d965fc88`
+source: `0112039f986f592c`、Rattle: `2d965fc88`
 
 ```
 error: `add` has goals that its tactic doesn't prove
@@ -1090,7 +1090,7 @@ goal returns-clause-keeps, line 126 : ⟦notes.new ≡ specs.added user words no
 
 ## notes_wrong_place
 
-source: `89dcff1b99ecba0b`、Rattle: `2d965fc88`
+source: `e72c46156c2ccb7d`、Rattle: `2d965fc88`
 
 ```
 error: `add` has goals that its tactic doesn't prove

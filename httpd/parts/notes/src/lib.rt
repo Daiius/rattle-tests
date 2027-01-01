@@ -112,7 +112,7 @@ fn add(user: u64, notes: &mut Vec<Note>, words: Vec<u8>) -> Reply
     ensures says { result ≡ specs.said words (specs.view user notes.old) }
     ensures keeps { notes.new ≡ specs.added user words notes.old }
 {
-    if words.len() > 4096 {
+    if words.len() > 2048 {
         return Reply::TooLong;
     }
     let place = count(user, notes);

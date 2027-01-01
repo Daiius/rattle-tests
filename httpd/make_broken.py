@@ -450,7 +450,7 @@ NOTES = {
     # ---- 役に立たない
     "forgets": ("足したと答えて、足さない。", "    notes.push(Note { owner: user, words });\n", ""),
     "no_limit": ("件数の上限を 1 つ多くする。", "if place >= 100 {", "if place >= 101 {"),
-    "too_long": ("長さの上限を 1 byte 多くする。", "words.len() > 4096", "words.len() > 4097"),
+    "too_long": ("長さの上限を 1 byte 多くする。", "words.len() > 2048", "words.len() > 2049"),
     "wrong_place": ("応答の番号が 1 つずれる。", "Reply::Added(place)\n}", "Reply::Added(place + 1)\n}"),
 }
 

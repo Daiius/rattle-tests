@@ -176,7 +176,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 | 自分の note が同じなら、応答も、そのあとの自分の note も同じ | `same_answer`・`same_after` |
 | ほかの人の頼みは、自分の note を変えない | `others_leave` |
 | 一覧は自分の note の全部を、追加した順に返す。番号は自分の note の中で数える | `answer`（`respond` の契約） |
-| 追加は、4096 byte を超えるか、自分の note が 100 個なら断り、それ以外は必ず成功し、本人の一覧の最後に送ったとおりの 1 件だけが増える | `answer`・`after`（同上）、`accepted`・`too_long`・`full`・`kept` |
+| 追加は、2048 byte を超えるか、自分の note が 100 個なら断り、それ以外は必ず成功し、本人の一覧の最後に送ったとおりの 1 件だけが増える | `answer`・`after`（同上）、`accepted`・`too_long`・`full`・`kept` |
 | 追加のほかは、表を変えない | `after`（同上） |
 | 本人とみなすのは、全部の byte が一致する token を持つ人だけ。表にある token は、必ず誰かのものと分かる | `holder` の契約、`only_by_token`・`known_token` |
 

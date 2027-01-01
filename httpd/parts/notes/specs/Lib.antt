@@ -23,9 +23,9 @@ at [] _ = Missing
 at (words ∷ _) zero = Found words
 at (_ ∷ rest) (suc place) = at rest place
 
--- 1 つの note は 4096 byte まで。1 人の note は 100 個まで。ほかの人の数は数えない
+-- 1 つの note は 2048 byte まで（server が受け取るのは、ヘッダーも含めて 4096 byte まで）。1 人の note は 100 個まで。ほかの人の数は数えない
 abbrev pub fits : (words : List ℕ) → Bool
-fits words = leb (length words) 4096
+fits words = leb (length words) 2048
 
 abbrev pub has_room : (mine : List (List ℕ)) → Bool
 has_room mine = ltb (length mine) 100

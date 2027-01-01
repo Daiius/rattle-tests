@@ -46,18 +46,18 @@ known_token (key ∷ rest) sent user owns none = split (list_eq eqb key.token se
 
 -- ---- 追加
 
-pub accepted : (words : List ℕ) (mine : List (List ℕ)) → length words ≤ 4096 → length mine < 100
+pub accepted : (words : List ℕ) (mine : List (List ℕ)) → length words ≤ 2048 → length mine < 100
     → said words mine ≡ Added (length mine)
 accepted words mine short room = grind
 
-pub too_long : (words : List ℕ) (mine : List (List ℕ)) → 4096 < length words → said words mine ≡ TooLong
+pub too_long : (words : List ℕ) (mine : List (List ℕ)) → 2048 < length words → said words mine ≡ TooLong
 too_long words mine long = grind
 
-pub full : (words : List ℕ) (mine : List (List ℕ)) → length words ≤ 4096 → 100 ≤ length mine → said words mine ≡ Full
+pub full : (words : List ℕ) (mine : List (List ℕ)) → length words ≤ 2048 → 100 ≤ length mine → said words mine ≡ Full
 full words mine short many = grind
 
 -- **受け付けた note は、本人の一覧の最後に、送ったとおりに 1 件だけ増える**
-pub kept : (user : ℕ) (words : List ℕ) (notes : List Note) → length words ≤ 4096 → length (view user notes) < 100
+pub kept : (user : ℕ) (words : List ℕ) (notes : List Note) → length words ≤ 2048 → length (view user notes) < 100
     → view user (after (Some user) notes (Add words)) ≡ view user notes ++ words ∷ []
 kept user words notes short room = added_mine user words notes ∙ stays
   where
