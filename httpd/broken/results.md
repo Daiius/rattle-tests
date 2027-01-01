@@ -1099,34 +1099,34 @@ goal returns-clause-says, line 126 : ⟦result ≡ specs.said words (specs.view 
 
 ## replies_head_with_body
 
-source: `91050539d3a6d49f`、Rattle: `2d965fc88`
+source: `18c92678fac27a76`、Rattle: `2d965fc88`
 
 ```
 error: `page` has goals that its tactic doesn't prove
-goal returns, line 51 : ⟦result ≡ specs.page stays with_body start.now body.now⟧ where stays = args.stays, with_body = args.with_body, start = args.start, body 
+goal returns, line 49 : ⟦place.new ≡ place.old ++ specs.page stays with_body start.now body.now⟧ where place = args.place, stays = args.stays, with_body = args.
 ```
 
 ## replies_hides_close
 
-source: `6210f04fbb71b2e6`、Rattle: `2d965fc88`
+source: `aa0e268ac953be32`、Rattle: `2d965fc88`
 
 ```
 error: `page` has goals that its tactic doesn't prove
-goal returns, line 53 : ⟦result ≡ specs.page stays with_body start.now body.now⟧ where stays = args.stays, with_body = args.with_body, start = args.start, body 
+goal returns, line 51 : ⟦place.new ≡ place.old ++ specs.page stays with_body start.now body.now⟧ where place = args.place, stays = args.stays, with_body = args.
 ```
 
 ## replies_no_challenge
 
-source: `23cd6ac6b64beb74`、Rattle: `2d965fc88`
+source: `3021eb8aa40913a9`、Rattle: `2d965fc88`
 
 ```
 error: `write` has goals that its tactic doesn't prove
-goal returns, line 105 : ⟦result ≡ specs.written stays with_body reply.now⟧ where stays = args.stays, with_body = args.with_body, reply = args.reply, result = m
+goal returns, line 105 : ⟦place.new ≡ place.old ++ specs.written stays with_body reply.now⟧ where place = args.place, stays = args.stays, with_body = args.with_
 ```
 
 ## replies_no_sizes
 
-source: `2327c6edcb1fe84c`、Rattle: `2d965fc88`
+source: `9399055efc015097`、Rattle: `2d965fc88`
 
 ```
 error: `listing` has goals that its tactic doesn't prove
@@ -1135,38 +1135,38 @@ goal loop-words-preserved, line 28 : listing.loop-words { this-call = this-call;
 
 ## replies_runs_notes
 
-source: `8812d7436ab4cad5`、Rattle: `2d965fc88`
+source: `4c6e75e20041840c`、Rattle: `2d965fc88`
 
 ```
 error: `write` has goals that its tactic doesn't prove
-goal returns, line 105 : ⟦result ≡ specs.written stays with_body reply.now⟧ where stays = args.stays, with_body = args.with_body, reply = args.reply, result = m
+goal returns, line 105 : ⟦place.new ≡ place.old ++ specs.written stays with_body reply.now⟧ where place = args.place, stays = args.stays, with_body = args.with_
 ```
 
 ## replies_stored
 
-source: `5f098c0cd88883f2`、Rattle: `2d965fc88`
+source: `a59de69045946c96`、Rattle: `2d965fc88`
 
 ```
 error: `page` has goals that its tactic doesn't prove
-goal returns, line 53 : ⟦result ≡ specs.page stays with_body start.now body.now⟧ where stays = args.stays, with_body = args.with_body, start = args.start, body 
+goal returns, line 51 : ⟦place.new ≡ place.old ++ specs.page stays with_body start.now body.now⟧ where place = args.place, stays = args.stays, with_body = args.
 ```
 
 ## replies_wrong_length
 
-source: `f52481ace9700f0a`、Rattle: `2d965fc88`
+source: `dde52c5800a5d62e`、Rattle: `2d965fc88`
 
 ```
 error: `page` has goals that its tactic doesn't prove
-goal returns, line 53 : ⟦result ≡ specs.page stays with_body start.now body.now⟧ where stays = args.stays, with_body = args.with_body, start = args.start, body 
+goal returns, line 51 : ⟦place.new ≡ place.old ++ specs.page stays with_body start.now body.now⟧ where place = args.place, stays = args.stays, with_body = args.
 ```
 
 ## replies_wrong_place
 
-source: `ce059eccc080fee2`、Rattle: `2d965fc88`
+source: `0d466b9fef901bb3`、Rattle: `2d965fc88`
 
 ```
 error: `write` has goals that its tactic doesn't prove
-goal returns, line 105 : ⟦result ≡ specs.written stays with_body reply.now⟧ where stays = args.stays, with_body = args.with_body, reply = args.reply, result = m
+goal returns, line 105 : ⟦place.new ≡ place.old ++ specs.written stays with_body reply.now⟧ where place = args.place, stays = args.stays, with_body = args.with_
 ```
 
 ## request_any_coding

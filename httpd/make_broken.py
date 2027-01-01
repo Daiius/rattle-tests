@@ -428,13 +428,13 @@ ASKS = {
 
 REPLIES = {
     "stored": ("`Cache-Control: no-store` を付けない。途中の cache が、note を別の人に渡しうる。", 'b"Cache-Control: no-store\\r\\nX-', 'b"X-'),
-    "wrong_length": ("`Content-Length` に、本文ではないものの長さを書く。", "add_number(&mut page, body.len());", "add_number(&mut page, start.len());"),
+    "wrong_length": ("`Content-Length` に、本文ではないものの長さを書く。", "add_number(place, body.len());", "add_number(place, start.len());"),
     "no_sizes": ("一覧に長さを書かない。改行の入った note と、2 つの note を区別できない。", "        add_number(&mut body, words.len());\n", ""),
-    "head_with_body": ("HEAD にも本文を返す。", "if with_body {\n        add(&mut page, body);\n    }", "add(&mut page, body);"),
+    "head_with_body": ("HEAD にも本文を返す。", "if with_body {\n        add(place, body);\n    }", "add(place, body);"),
     "hides_close": ("続けるときに「閉じる」と伝え、閉じるときには伝えない。", "if !stays {", "if stays {"),
     "no_challenge": ("401 に `WWW-Authenticate` を付けない。", "WWW-Authenticate: Bearer\\r\\n", ""),
     "runs_notes": ("note を HTML として返す。client が書いた script を、browser が実行しうる。", "application/octet-stream", "text/html"),
-    "wrong_place": ("追加した場所として、いつも 0 番を伝える。", "created(stays, with_body, *place)", "created(stays, with_body, 0)"),
+    "wrong_place": ("追加した場所として、いつも 0 番を伝える。", "created(place, stays, with_body, *number)", "created(place, stays, with_body, 0)"),
 }
 NOTES = {
     # ---- 漏れる

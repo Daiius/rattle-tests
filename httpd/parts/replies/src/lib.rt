@@ -31,62 +31,62 @@ fn listing(all: &[Vec<u8>]) -> Vec<u8>
     body
 }
 
-/// `start` は、`Content-Length` より前の全部。
-fn page(stays: bool, with_body: bool, start: &[u8], body: &[u8]) -> Vec<u8>
-    ensures { result ≡ specs.page stays with_body start.now body.now }
+/// `place` の後ろに書く。`start` は、`Content-Length` より前の全部。
+fn page(place: &mut Vec<u8>, stays: bool, with_body: bool, start: &[u8], body: &[u8])
+    ensures { place.new ≡ place.old ++ specs.page stays with_body start.now body.now }
 {
-    let mut page = Vec::new();
-    add(&mut page, start);
-    add(&mut page, b"Content-Length: ");
-    add_number(&mut page, body.len());
-    add(&mut page, b"\r\n");
+    add(place, start);
+    add(place, b"Content-Length: ");
+    add_number(place, body.len());
+    add(place, b"\r\n");
     if !stays {
-        add(&mut page, b"Connection: close\r\n");
+        add(place, b"Connection: close\r\n");
     }
-    add(&mut page, b"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\n");
+    add(place, b"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\n");
     if with_body {
-        add(&mut page, body);
+        add(place, body);
     }
-    page
 }
 
 const BYTES: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n";
 const READ_OR_ADD: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: GET, HEAD, POST\r\n";
 const READ: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: GET, HEAD\r\n";
 
-fn created(stays: bool, with_body: bool, place: usize) -> Vec<u8>
-    ensures { result ≡ specs.page stays with_body (specs.created place) (specs.of_natural place ++ specs.new_line) }
+fn created(place: &mut Vec<u8>, stays: bool, with_body: bool, number: usize)
+    ensures { place.new ≡ place.old ++ specs.page stays with_body (specs.created number) (specs.of_natural number ++ specs.new_line) }
 {
     let mut body = Vec::new();
-    add_number(&mut body, place);
+    add_number(&mut body, number);
     add(&mut body, b"\r\n");
     let mut start = Vec::new();
     add(&mut start, b"HTTP/1.1 201 Created\r\nContent-Type: text/plain; charset=utf-8\r\nLocation: /notes/");
     add(&mut start, &body);
-    page(stays, with_body, &start, &body)
+    page(place, stays, with_body, &start, &body);
 }
 
-/// 応答の全体。`stays` は接続を続けるか、`with_body` は本文も付けるか（HEAD なら `false`）。
-pub fn write(stays: bool, with_body: bool, reply: &Reply) -> Vec<u8>
-    ensures { result ≡ specs.written stays with_body reply.now }
+/// 応答の全体を、`place` の後ろに書く。`stays` は接続を続けるか、`with_body` は本文も付けるか（HEAD なら `false`）。
+pub fn write(place: &mut Vec<u8>, stays: bool, with_body: bool, reply: &Reply)
+    ensures { place.new ≡ place.old ++ specs.written stays with_body reply.now }
 {
     match reply {
-        Reply::Listed(all) => page(stays, with_body, BYTES, &listing(all)),
-        Reply::Found(words) => page(stays, with_body, BYTES, words),
-        Reply::Added(place) => created(stays, with_body, *place),
+        Reply::Listed(all) => page(place, stays, with_body, BYTES, &listing(all)),
+        Reply::Found(words) => page(place, stays, with_body, BYTES, words),
+        Reply::Added(number) => created(place, stays, with_body, *number),
         Reply::Stranger => page(
+            place,
             stays,
             with_body,
             b"HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain; charset=utf-8\r\nWWW-Authenticate: Bearer\r\n",
             b"unauthorized\r\n",
         ),
         Reply::Missing => {
-            page(stays, with_body, b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n", b"not found\r\n")
+            page(place, stays, with_body, b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n", b"not found\r\n")
         }
         Reply::Full => {
-            page(stays, with_body, b"HTTP/1.1 409 Conflict\r\nContent-Type: text/plain; charset=utf-8\r\n", b"too many notes\r\n")
+            page(place, stays, with_body, b"HTTP/1.1 409 Conflict\r\nContent-Type: text/plain; charset=utf-8\r\n", b"too many notes\r\n")
         }
         Reply::TooLong => page(
+            place,
             stays,
             with_body,
             b"HTTP/1.1 413 Content Too Large\r\nContent-Type: text/plain; charset=utf-8\r\n",
@@ -94,10 +94,10 @@ pub fn write(stays: bool, with_body: bool, reply: &Reply) -> Vec<u8>
         ),
         Reply::NotAllowed(whole) => {
             let start: &[u8] = if *whole { READ_OR_ADD } else { READ };
-            page(stays, with_body, start, b"method not allowed\r\n")
+            page(place, stays, with_body, start, b"method not allowed\r\n")
         }
         Reply::NoLength => {
-            page(stays, with_body, b"HTTP/1.1 411 Length Required\r\nContent-Type: text/plain; charset=utf-8\r\n", b"length required\r\n")
+            page(place, stays, with_body, b"HTTP/1.1 411 Length Required\r\nContent-Type: text/plain; charset=utf-8\r\n", b"length required\r\n")
         }
     }
 }
