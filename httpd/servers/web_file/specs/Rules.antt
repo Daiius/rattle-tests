@@ -9,7 +9,7 @@ from Rattle.journal.specs use line
 from Rattle.files.specs use largest, located, not_modified, not_the_same, outside, partial_page, path_of, tag_of, tagged_page
 from Rattle.request.specs use asks_range, lacks_tag, modified_since, names_tag, unmodified_since
 from Rattle.std.specs.Lemmas.Fs use Means
-pub from Rattle.std.specs.System.Files use Kept
+pub from Rattle.std.specs.System.Files use Kept, over, stage_in
 from Rattle.std.specs.System.Fs.Clauses use Ghost, IsAccept, IsClose, IsOpenWith, IsRead, IsStart, IsWrite
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate, IsShutdown, clock
 from Rattle.std.specs.System.Fs.Clauses use IsSocket
@@ -22,7 +22,7 @@ from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_ca
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleGuarantees.Calls use is_named
 from native.Bool use eqb, leb, ltb
-from native.List use get_or, length
+from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
@@ -472,10 +472,18 @@ abbrev pub is_broken : Phase → Bool
 is_broken broken = true
 is_broken _ = false
 
--- 終わり方。**0 で終わるのは、頼まれたときだけ。1 で終わるのは、準備に失敗して、1 度も待たず、受け付けもしなかったときだけ。**
--- `calls` は、`main` が自分で呼んだものと、各 session の最初の呼び出しを、順に並べたもの（`own_calls`）。`accept` は必ずここに入る
-abbrev pub Exits : (status : ℕ) (calls : List Exchange) → Type 0
-Exits status calls = ((status ≡ 1) × (phase calls ≡ preparing)) ⊎ ((status ≡ 0) × (phase calls ≡ called))
+-- 受け付けた接続を、1 本残らず閉じ終えた。`main` の記録（`own_calls`）の n 番目が `accept` なら、session n+1 は、
+-- その呼び出しで始まり、もう閉じてある。受け付けに失敗したときは、その 1 回だけで終わっている
+abbrev pub AllClosed : Log → Type 0
+AllClosed log =
+    (n : ℕ) (call : Exchange) → get_elem? (own_calls log) n ≡ some call → is_accept call ≡ true
+    → ((rest : List Exchange) × (history (suc n) log ≡ call ∷ rest)) × (stage_in (suc n) (history (suc n) log) ≡ over)
+
+-- 終わり方。**0 で終わるのは、頼まれて、受け付けた接続を全部閉じたあとだけ。1 で終わるのは、準備に失敗して、1 度も待たず、受け付けもしなかったときだけ。**
+-- `own_calls` は、`main` が自分で呼んだものと、各 session の最初の呼び出しを、順に並べたもの。`accept` は、いつも session の最初の呼び出しなので（`accepts`）、必ずここに入る
+abbrev pub Exits : (status : ℕ) → Log → Type 0
+Exits status log =
+    ((status ≡ 1) × (phase (own_calls log) ≡ preparing)) ⊎ ((status ≡ 0) × (phase (own_calls log) ≡ called) × AllClosed log)
 
 -- 待ち受けをやめてよいのは、作ってからまだ 1 度もやめていない socket だけ。client の接続の受信側を閉じることはない
 abbrev pub MayStop : (calls : List Exchange) → Type 0
@@ -508,7 +516,8 @@ pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
   -- 待ち受けをやめる
   stops : (descriptor : ℕ) → IsShutdown descriptor 0 call → MayStop (history session earlier) → IsNext earlier call session
   begins : IsStart call → IsNext earlier call session
-  accepts : (listener : ℕ) → IsAccept listener accept_flags call → IsNext earlier call session
+  -- 受け付けると、いつも新しい session が始まる
+  accepts : (listener : ℕ) → IsAccept listener accept_flags call → history session earlier ≡ [] → IsNext earlier call session
   opens : (name : List ℕ) → OpensFile name call → Wants earlier name → IsNext earlier call session
   hears : (descriptor size : ℕ) → IsRead descriptor size call → MayHear earlier session descriptor
       → IsNext earlier call session

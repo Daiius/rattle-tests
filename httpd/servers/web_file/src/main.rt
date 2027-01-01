@@ -410,7 +410,8 @@ async fn send(connection: &mut Connection, response: &[u8], stays: bool) -> bool
     requires claim { specs.IsClaim File-ghosts.allows }
     requires made { specs.HasMade connection.old.file.session }
     requires answers { specs.Answers stays connection.old.file response.now }
-    ensures { result ≡ true → specs.IsSame connection.old.file connection.new.file × specs.SaidAll stays connection.old.file connection.new.file response.now }
+    ensures same { specs.IsSame connection.old.file connection.new.file }
+    ensures said { result ≡ true → specs.SaidAll stays connection.old.file connection.new.file response.now }
 {
     let Ok(started) = connection.now() else {
         return false;
@@ -442,6 +443,7 @@ async fn linger(connection: &mut Connection, place: &mut [u8])
     requires made { specs.HasMade connection.old.file.session }
     requires said { specs.IsDone connection.old.file }
     requires room { length place.old ≡ specs.room }
+    ensures same { specs.IsSame connection.old.file connection.new.file }
 {
     if connection.shutdown(Shutdown::Write).is_err() {
         return;
@@ -494,6 +496,7 @@ async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: 
     requires made { specs.HasMade connection.file.session }
     requires begun { specs.AllBegun connection.file.session.run sessions }
     requires few { length sessions ≤ 100 }
+    ensures closed { specs.IsClosed connection.file.session.run connection.file.session.id }
 {
     let mut input = [0; ROOM];
     let mut whole = Box::new([0; WHOLE]);
@@ -579,7 +582,7 @@ fn has_passed(before: Option<Instant>, now: Option<Instant>) -> bool {
 
 fn main() -> u8
     always io { specs.Kept specs.Serving io.log }
-    ensures io { specs.Exits result (specs.own_calls io.log) }
+    ensures io { specs.Exits result io.log }
 {
     let Some((mut listener, epoll)) = prepare() else {
         return 1;

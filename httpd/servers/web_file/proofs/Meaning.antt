@@ -18,10 +18,10 @@ from Rattle.std.specs.System.Sockets use address_bytes
 from Rattle.web_file.specs.Rules use
     Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, MayStop, OpensFile, Reads, Responds, Saying, Says, Serving, Wants, changed_for, changed_in, date_in, dated, dates, told, today_at, today_of, written_at,
     accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, blocks, catches, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, has_it, heard, hears, is_after, is_by, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
-    Exits, broken, called, is_broken, is_marked, is_told, phase, preparing, serving, stop_signals,
+    AllClosed, Exits, is_accept, broken, called, is_broken, is_marked, is_told, phase, preparing, serving, stop_signals,
     HasLogged, IsLog, MayLog, are_writes, logs, paused, ran_out, read, refused, refuses, reuses, said, says, sent, sets_up, stale, stops, shuts, skipped, tag_for, timed, timed_out, too_large, too_large_answer, unread, waited, waits, watches, watches_again, whole, whole_request
 from RattleDenotation.Platform use Exchange
-from RattleDescriptions.Io.Sessions use Log, a_start, history, own_calls, then_call
+from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, own_calls, then_call
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from Rattle.std.specs.System.Signals use as_bytes, bits
 from Rattle.std.types use signal-Signal as Signal
@@ -315,7 +315,7 @@ opens_only_wanted _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (creates it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 opens_only_wanted _ _ _ is (begins it) = absurd (cc only (is, it))
-opens_only_wanted _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+opens_only_wanted _ _ _ is (accepts _ it _) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ _ (opens name it wants) = (name, it, wants)
 opens_only_wanted _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (describes _ it _) = absurd (cc only (is, it))
@@ -344,7 +344,7 @@ writes_only_answers _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (creates it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 writes_only_answers _ _ _ is (begins it) = absurd (cc only (is, it))
-writes_only_answers _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (accepts _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 writes_only_answers _ _ _ is (describes _ it _) = absurd (cc only (is, it))
@@ -373,7 +373,7 @@ shuts_only_after_all _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (creates it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ _ (stops descriptor it may) = (descriptor, inr (it, may))
 shuts_only_after_all _ _ _ is (begins it) = absurd (cc only (is, it))
-shuts_only_after_all _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (accepts _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (describes _ it _) = absurd (cc only (is, it))
@@ -401,7 +401,7 @@ describes_only_opened _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (creates it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 describes_only_opened _ _ _ is (begins it) = absurd (cc only (is, it))
-describes_only_opened _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (accepts _ it _) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ _ (describes descriptor it may) = (descriptor, it, may)
@@ -431,7 +431,7 @@ reads_for_a_reason _ _ _ is (waits _ _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (creates it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 reads_for_a_reason _ _ _ is (begins it) = absurd (cc only (is, it))
-reads_for_a_reason _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ is (accepts _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ _ (hears descriptor size it may) = (descriptor, size, it, inl may)
 reads_for_a_reason _ _ _ is (describes _ it _) = absurd (cc only (is, it))
@@ -831,7 +831,7 @@ waits_only_when_sound _ _ _ _ (waits epoll limit it sound) = (sound, (epoll, lim
 waits_only_when_sound _ _ _ is (creates it) = absurd (cc only (is, it))
 waits_only_when_sound _ _ _ is (stops _ it _) = absurd (cc only (is, it.0))
 waits_only_when_sound _ _ _ is (begins it) = absurd (cc only (is, it))
-waits_only_when_sound _ _ _ is (accepts _ it) = absurd (cc only (is, it))
+waits_only_when_sound _ _ _ is (accepts _ it _) = absurd (cc only (is, it))
 waits_only_when_sound _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 waits_only_when_sound _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 waits_only_when_sound _ _ _ is (describes _ it _) = absurd (cc only (is, it))
@@ -882,13 +882,37 @@ only_broken_is_broken : (is_broken preparing ≡ false) × (is_broken serving �
 only_broken_is_broken = (refl, refl, refl, refl)
 
 -- 0 は頼まれたとき、1 は準備に失敗したとき。ほかの status では終わらない
-how_it_ends : (status : ℕ) (calls : List Exchange) → Exits status calls
-    → (status ≡ 0 → phase calls ≡ called) × (status ≡ 1 → phase calls ≡ preparing) × (status ≤ 1)
+how_it_ends : (status : ℕ) (log : Log) → Exits status log
+    → (status ≡ 0 → (phase (own_calls log) ≡ called) × AllClosed log) × (status ≡ 1 → phase (own_calls log) ≡ preparing) × (status ≤ 1)
 how_it_ends _ _ (inl (is, at)) = ((λ other. absurd (cc only (is, other))), (λ _. at), omega only is)
-how_it_ends _ _ (inr (is, at)) = ((λ _. at), (λ other. absurd (cc only (is, other))), omega only is)
+how_it_ends _ _ (inr (is, at, all)) = ((λ _. (at, all)), (λ other. absurd (cc only (is, other))), omega only is)
 
-both_ways_happen : Exits 1 [] × Exits 0 [ asked_to_stop ]
-both_ways_happen = (inl (refl, refl), inr (refl, refl))
+abbrev nothing_told : Exchange
+nothing_told = a_wait (pos 0) []
+
+abbrev a_connection : Exchange
+a_connection = record { request = record { name = "accept4_no_address"; arguments = [ 3, accept_flags ]; sent = [] }; received = []; result = pos 7 }
+
+abbrev its_close : Exchange
+its_close = record { request = record { name = "close"; arguments = [ 7 ]; sent = [] }; received = []; result = pos 0 }
+
+-- 待って、受け付けて、頼まれたところ。接続は session 2
+abbrev one_open : Log
+one_open = then_call (then_call (then_call no_calls 0 nothing_told) 2 a_connection) 0 asked_to_stop
+
+-- 何もせずに 1 で終わるのも、受け付けた接続を閉じて 0 で終わるのも、許されている。閉じる前に 0 で終わるのは、許されない
+both_ways_happen : Exits 1 no_calls × Exits 0 (then_call one_open 2 its_close) × (Exits 0 one_open → ⊥)
+both_ways_happen = (inl (refl, refl), inr (refl, refl, one_by_one), not_yet)
+  where
+    not_yet : Exits 0 one_open → ⊥
+    not_yet (inl (is, _)) = cc only is
+    not_yet (inr (_, _, all)) = cc only ((all 1 a_connection refl refl).1)
+
+    one_by_one : AllClosed (then_call one_open 2 its_close)
+    one_by_one zero call there isaccept = let same : nothing_told ≡ call = cc only there in absurd (cc only (ap is_accept same ∙ isaccept))
+    one_by_one (suc zero) call there _ = let same : a_connection ≡ call = cc only there in (([ its_close ], ap (λ call. [ call, its_close ]) same), refl)
+    one_by_one (suc (suc zero)) call there isaccept = let same : asked_to_stop ≡ call = cc only there in absurd (cc only (ap is_accept same ∙ isaccept))
+    one_by_one (suc (suc (suc _))) _ there _ = absurd (cc only there)
 
 -- 待ち受けをやめるのは、まだ作っただけの socket で、受け付けた接続ではない
 when_to_stop : (calls : List Exchange) → MayStop calls

@@ -341,6 +341,11 @@ WEB_FILE = {
     "ignores_stop": ("待ち受けはやめるが、頼まれたことを忘れて受け付け続け、終わらない。", "            stopping = true;\n", "            stopping = false;\n"),
     "leaves_unasked": ("頼まれていないのに、頼まれたつもりで始めて、すぐに 0 で終わる。", "let mut stopping = false;", "let mut stopping = true;"),
     "blames_itself": ("頼まれて終わるのに、失敗したと伝える。", "            return 0;\n", "            return 1;\n"),
+    "leaves_open": ("最初の slot しか見ないので、頼まれたら、まだ開いている接続があっても 0 で終わる。", "is_empty = is_empty && slots[number]", "is_empty = is_empty && slots[0]"),
+    "forgets_unwatched": ("epoll に登録できなかった接続を、閉じずに忘れる。",
+                          "                            has_news = true;\n                        }",
+                          "                            has_news = true;\n                        } else {\n                            std::mem::forget(connection);\n                        }"),
+    "forgets_running": ("待ちの途中の会話を slot に戻さず、閉じずに忘れる。", "                    slots[number] = Some(running);", "                    slots[number] = None;\n                    std::mem::forget(running);"),
     "mistakes_arrival": ("新しい接続の知らせを、終わるように頼まれたと読み違える。", "                arrived = true;\n", "                arrived = true;\n                called = true;\n"),
     "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]"),
 }
@@ -376,7 +381,7 @@ def make(source, short, why, changes, proof_changes=(), dropped=()):
             for old, new in proof_changes:
                 text = text.replace(old, new)
             for goal in dropped:
-                text = re.sub(rf"^pub {goal} .*?(?=\n\n|\Z)", "", text, flags=re.M | re.S)
+                text = re.sub(rf"^ *pub {goal} .*?(?=\n\n|\Z)", "", text, flags=re.M | re.S)
         file.write_text(text)
 
 

@@ -2,7 +2,8 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.std.specs.System.Linux use Appends, Gave
-from Rattle.web_file.specs.Rules use Phase, called, is_accept, is_broken, is_marked, is_told, is_wait, is_within, next_phase, phase, phase_from, preparing, serving, broken
+from Rattle.std.specs.System.Fs.Clauses use IsAccept, file_for
+from Rattle.web_file.specs.Rules use over, stage_in, accept_flags, Phase, called, is_accept, is_broken, is_marked, is_told, is_wait, is_within, next_phase, phase, phase_from, preparing, serving, broken
 from RattleDenotation.Platform use Exchange
 from RattleIntegers.Integer use negsuc, pos, ℤ, ◌<ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb, ltb
@@ -34,6 +35,10 @@ pub rests_at : {before after : List Exchange} (call : Exchange) → before ++ [ 
     → phase after ≡ phase before
 rests_at {before} call is no_wait no_accept = moves call is ∙ stays_at (phase before) call no_wait no_accept
 
+abbrev is_first : Phase → Bool
+is_first preparing = true
+is_first _ = false
+
 -- 頼まれているかどうかと、進み方が合っている
 abbrev pub IsAt : (stopping : Bool) → Phase → Type 0
 IsAt true at = at ≡ called
@@ -59,6 +64,55 @@ after_wait false at call (inr is) waits _ =
 pub settled : (stopping : Bool) (at : Phase) → at ≡ cond stopping called serving → IsAt stopping at
 settled true _ is = is
 settled false _ is = inr is
+
+-- まだ 1 度も待っていないなら、受け付けたこともない
+never_back : (from : Phase) (calls : List Exchange) → is_first from ≡ false → phase_from from calls ≡ preparing → ⊥
+never_back from [] later is = absurd (cc only (ap is_first is, later))
+never_back from (call ∷ rest) later is = never_back (next_phase from call) rest (stays_later from call later) is
+  where
+    when : (it : Bool) (one other : Phase) → is_first one ≡ false → is_first other ≡ false → is_first (cond it one other) ≡ false
+    when true _ _ is _ = is
+    when false _ _ _ is = is
+
+    stays_later : (from : Phase) (call : Exchange) → is_first from ≡ false → is_first (next_phase from call) ≡ false
+    stays_later preparing _ later = absurd (cc only later)
+    stays_later serving call _ = when (is_wait call) _ _ (when (is_told call) called serving refl refl) refl
+    stays_later called call _ = when (is_accept call) broken called refl refl
+    stays_later broken _ _ = refl
+
+pub none_accepted : (calls : List Exchange) → phase calls ≡ preparing → (n : ℕ) (call : Exchange) → get_elem? calls n ≡ some call → is_accept call ≡ false
+none_accepted [] _ _ _ there = absurd (cc only there)
+none_accepted (first ∷ rest) at n call there =
+    by_first (is_wait first) refl (is_accept first) refl (λ at n there. none_accepted rest at n call there)
+  where
+    told_or_not : (it : Bool) → is_first (cond it called serving) ≡ false
+    told_or_not true = refl
+    told_or_not false = refl
+
+    at_place : is_accept first ≡ false → ((n : ℕ) → get_elem? rest n ≡ some call → is_accept call ≡ false)
+        → (n : ℕ) → get_elem? (first ∷ rest) n ≡ some call → is_accept call ≡ false
+    at_place isn't _ zero there = let same : first ≡ call = cc only there in ap is_accept (sym same) ∙ isn't
+    at_place _ later (suc n) there = later n there
+
+    by_first : (waits : Bool) → is_wait first ≡ waits → (accepts : Bool) → is_accept first ≡ accepts
+        → (phase rest ≡ preparing → (n : ℕ) → get_elem? rest n ≡ some call → is_accept call ≡ false)
+        → is_accept call ≡ false
+    by_first true is _ _ _ =
+        absurd (never_back (next_phase preparing first) rest
+          (ap (λ it. is_first (cond it (cond (is_told first) called serving) (cond (is_accept first) broken preparing))) is ∙ told_or_not (is_told first)) at)
+    by_first false is true isn't _ =
+        absurd (never_back (next_phase preparing first) rest
+          (ap (λ it. is_first (cond it (cond (is_told first) called serving) (cond (is_accept first) broken preparing))) is
+            ∙ ap (λ it. is_first (cond it broken preparing)) isn't) at)
+    by_first false is false isn't later =
+        at_place isn't (later (ap (λ at. phase_from at rest) (sym (stays_at preparing first is isn't)) ∙ at)) n there
+
+-- 受け付けられなかったときの session は、その accept だけで終わっている
+pub refused_is_over : (call : Exchange) (session listener : ℕ) → IsAccept listener accept_flags call
+    → {file : _} → file_for file call.result ≡ none → stage_in (suc session) [ call ] ≡ over
+refused_is_over (record { request = _; received = _; result = pos _ }) _ _ _ is = absurd (cc only is)
+refused_is_over (record { request = asked; received = received; result = negsuc n }) session listener is _ =
+    subst (λ asked. stage_in (suc session) [ record { request = asked; received = received; result = negsuc n } ] ≡ over) is refl
 
 -- ---- 知らせの読み取り
 
