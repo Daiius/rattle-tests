@@ -28,6 +28,7 @@
 | `journal/` | アクセスログの 1 行を組み立てる。`epoll/` と `web_file/` が使う |
 | `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
 | `notes/` | 利用者ごとの note を預かり、自分の note だけを見せる。通信はしない。使うのは今は `servers/replay` だけ |
+| `replies/` | `notes` の応答を、HTTP の byte 列にする。通信はしない。使う server はまだない |
 
 依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
 
@@ -178,8 +179,8 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 `Authorization` の読み方は `parts/request` の `bearer` の契約で言う。
 
-まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること、`Cache-Control: no-store`、
-応答が token の中身を映さないこと（`respond` は token を受け取らないが、HTTP の応答全体についてはまだ言っていない）。
+まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること、
+応答が token の中身を映さないこと（`respond` も、応答を byte 列にする `parts/replies` も token を受け取らないが、server 全体についてはまだ言っていない）。
 
 述べないこと:
 
@@ -188,6 +189,27 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 壊した版は 11 件（`broken/notes_*`）。specs のほうを 1 か所ずつ間違えさせる `../tools/weaken_specs.py notes` では、9 か所すべてに補題が気付く。
 `Alone.antt` だけのときは 7 か所に気付かず、token の持ち主を取り違える specs も通っていた。`Useful.antt` はそれを塞ぐために足した。
+
+## `parts/replies/`: note の応答を HTTP の形にする（ライブラリ、作りかけ）
+
+読むのは `specs/Lib.antt` の `start_of`・`body_of`・`page`。応答の全文の例は `proofs/Meaning.antt` にある。
+
+| 応答 | 状態 | 本文 |
+|---|---|---|
+| 知らない token | 401（`WWW-Authenticate: Bearer`） | 決まった文。token がないときと違うときで変えない |
+| 一覧 | 200 | 1 件ごとに `長さ`、改行、中身、改行。中身に改行があっても区切りを取り違えない |
+| 1 件 | 200 | 送られたとおりの byte 列 |
+| 追加した | 201（`Location: /notes/番号`） | 番号。本人の note の中で数えたもの |
+| ない・多すぎる・長すぎる | 404・409・413 | 決まった文 |
+
+- **自分の note が同じなら、送る byte 列も同じ**（`same_bytes`）。知らない token に送る byte 列は、note にも頼みにもよらない（`stranger_bytes`）。
+- 一覧の byte 列からは、元の note の列が 1 通りに決まる（`same_notes`）。
+- どの応答にも `Cache-Control: no-store` がある（`never_stored`）。
+- HEAD への応答に本文を続けると、GET への応答になる（`head_then_body`）。
+
+述べないこと: note の中身が文字として正しいこと。ただの byte 列として預かり、`application/octet-stream` で返す。`Date` の行は、ここでは付けない。
+
+壊した版は 8 件（`broken/replies_*`）。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 

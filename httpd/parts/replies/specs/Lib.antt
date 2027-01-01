@@ -1,0 +1,76 @@
+-- **note の応答を、どんな HTTP の byte 列にするか。** 結論は、一番下の `written` である。
+-- 一覧から元の note に戻せることは `lemmas/Listing.antt`、どの応答にも言えることは `lemmas/Every.antt` が証明する。
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+pub from Rattle.core.specs.Numbers.Decimal use of_natural
+from Rattle.notes.types use Added, Found, Full, Listed, Missing, Reply, Stranger, TooLong
+pub from Rattle.request.specs.Text use line, new_line, text
+from RattleGenerated.Prelude use Bool, List, [], cond, length, ◌++◌, ◌∷◌
+
+pub mod Lemmas
+
+-- ---- 一覧
+
+-- note 1 件。**中身の長さを先に書く**ので、中に改行や数字があっても、どこまでが 1 件かを取り違えない
+abbrev pub block : (words : List ℕ) → List ℕ
+block words = of_natural (length words) ++ (10 ∷ (words ++ [ 10 ]))
+
+abbrev pub listing : List (List ℕ) → List ℕ
+listing [] = []
+listing (words ∷ rest) = block words ++ listing rest
+
+-- ---- 応答の形
+
+abbrev pub unless_staying : (stays : Bool) → List ℕ
+unless_staying stays = cond stays [] (line "Connection: close")
+
+-- どの応答にも付ける行と、ヘッダーの終わりの空行。**note を、途中の cache が残して別の人に渡すことがないようにする**
+abbrev pub ending : List ℕ
+ending = line "Cache-Control: no-store" ++ (line "X-Content-Type-Options: nosniff" ++ (line "Content-Security-Policy: default-src 'none'" ++ new_line))
+
+-- `Content-Length` は本文の長さから計算する。`with_body` が false なら HEAD 用で、本文だけがない
+abbrev pub page : (stays with_body : Bool) (start body : List ℕ) → List ℕ
+page stays with_body start body =
+    start ++ (text "Content-Length: " ++ (of_natural (length body) ++ (new_line ++ (unless_staying stays ++ (ending ++ cond with_body body [])))))
+
+-- 1 行目と、本文の種類。note の中身は client が書いたものなので、browser が実行も表示もしない種類にする
+abbrev pub opened : (status kind : String) → List ℕ
+opened status kind = text "HTTP/1.1 " ++ (line status ++ (text "Content-Type: " ++ line kind))
+
+abbrev pub plain : (status : String) → List ℕ
+plain status = opened status "text/plain; charset=utf-8"
+
+abbrev pub bytes : List ℕ
+bytes = opened "200 OK" "application/octet-stream"
+
+-- 401 には、名乗り方を示す `WWW-Authenticate` が要る（RFC 9110 15.5.2 節）。token がないときと違うときで、応答を変えない
+abbrev pub unauthorized : List ℕ
+unauthorized = plain "401 Unauthorized" ++ line "WWW-Authenticate: Bearer"
+
+-- 追加した note の場所。番号は、本人の note の中で数えたもの
+abbrev pub created : (place : ℕ) → List ℕ
+created place = plain "201 Created" ++ (text "Location: /notes/" ++ (of_natural place ++ new_line))
+
+-- 1 行目から、`Content-Length` の前まで
+abbrev pub start_of : Reply → List ℕ
+start_of Stranger = unauthorized
+start_of (Listed _) = bytes
+start_of (Found _) = bytes
+start_of (Added place) = created place
+start_of Missing = plain "404 Not Found"
+start_of Full = plain "409 Conflict"
+start_of TooLong = plain "413 Content Too Large"
+
+abbrev pub body_of : Reply → List ℕ
+body_of Stranger = line "unauthorized"
+body_of (Listed all) = listing all
+body_of (Found words) = words
+body_of (Added place) = of_natural place ++ new_line
+body_of Missing = line "not found"
+body_of Full = line "too many notes"
+body_of TooLong = line "note too long"
+
+-- **応答の全体。** `stays` は接続を続けるか、`with_body` は本文も付けるか
+abbrev pub written : (stays with_body : Bool) → Reply → List ℕ
+written stays with_body reply = page stays with_body (start_of reply) (body_of reply)

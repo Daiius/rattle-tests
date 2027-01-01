@@ -1,0 +1,3 @@
+-- ほかのクレートからも使える証明。
+pub mod Listing
+pub mod Every

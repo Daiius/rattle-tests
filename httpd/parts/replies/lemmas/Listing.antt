@@ -1,0 +1,63 @@
+-- **一覧の byte 列から、元の note の列が 1 通りに決まる。** 中身に改行や数字が入っていても、件数や区切りを取り違えない。
+-- 読むのは `same_notes` の文だけでよい。
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Decimal use is_numeral
+from Rattle.core.specs.Numbers.Decimal use AreDigits, of_natural, value_after
+from Rattle.replies.specs use block, listing
+from RattleGenerated.Prelude use List, [], length, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append_assoc
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- 数字の並びは、最初の改行までである
+cut : (a b c d : List ℕ) → AreDigits a → AreDigits c → a ++ (10 ∷ b) ≡ c ++ (10 ∷ d) → (a ≡ c) × (b ≡ d)
+cut [] b [] d _ _ is = (refl, cc only is)
+cut [] b (y ∷ c) d _ (some_digit, _) is = let same : 10 ≡ y = cc only is in absurd (omega only (same, some_digit.0))
+cut (x ∷ a) b [] d (some_digit, _) _ is = let same : x ≡ 10 = cc only is in absurd (omega only (same, some_digit.0))
+cut (x ∷ a) b (y ∷ c) d (_, one) (_, two) is =
+    let later : a ++ (10 ∷ b) ≡ c ++ (10 ∷ d) = cc only is in
+    let first : x ≡ y = cc only is in
+    let (front, back) = cut a b c d one two later in
+    (cc only (first, front), back)
+
+apart : (a b c d : List ℕ) → length a ≡ length c → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
+apart [] _ [] _ _ is = (refl, is)
+apart [] _ (_ ∷ _) _ long _ = absurd (omega only long)
+apart (_ ∷ _) _ [] _ long _ = absurd (omega only long)
+apart (x ∷ a) b (y ∷ c) d long is =
+    let later : a ++ b ≡ c ++ d = cc only is in
+    let first : x ≡ y = cc only is in
+    let (front, back) = apart a b c d (omega only long) later in
+    (cc only (first, front), back)
+
+same_number : (n m : ℕ) → of_natural n ≡ of_natural m → n ≡ m
+same_number n m is =
+    let (_, _, one) = is_numeral n in
+    let (_, _, two) = is_numeral m in
+    sym one ∙ ap (value_after 0) is ∙ two
+
+spread : (words rest : List ℕ) → block words ++ rest ≡ of_natural (length words) ++ (10 ∷ (words ++ (10 ∷ rest)))
+spread words rest =
+    append_assoc (of_natural (length words)) (10 ∷ (words ++ [ 10 ])) rest
+    ∙ ap (λ it. of_natural (length words) ++ (10 ∷ it)) (append_assoc words [ 10 ] rest)
+
+first_note : (w v r s : List ℕ) → block w ++ r ≡ block v ++ s → (w ≡ v) × (r ≡ s)
+first_note w v r s is =
+    let (_, one, _) = is_numeral (length w) in
+    let (_, two, _) = is_numeral (length v) in
+    let (sizes, others) = cut (of_natural (length w)) _ (of_natural (length v)) _ one two (sym (spread w r) ∙ is ∙ spread v s) in
+    let (words, rest) = apart w (10 ∷ r) v (10 ∷ s) (same_number (length w) (length v) sizes) others in
+    (words, cc only rest)
+
+something : (a b c : List ℕ) → (a ++ (10 ∷ b)) ++ c ≡ [] → ⊥
+something [] _ _ is = absurd (grind only is)
+something (_ ∷ _) _ _ is = absurd (grind only is)
+
+pub same_notes : (one two : List (List ℕ)) → listing one ≡ listing two → one ≡ two
+same_notes [] [] _ = refl
+same_notes [] (w ∷ rest) is = absurd (something (of_natural (length w)) _ (listing rest) (sym is))
+same_notes (w ∷ rest) [] is = absurd (something (of_natural (length w)) _ (listing rest) is)
+same_notes (w ∷ one) (v ∷ two) is =
+    let (words, others) = first_note w v (listing one) (listing two) is in
+    let rest = same_notes one two others in
+    cc only (words, rest)

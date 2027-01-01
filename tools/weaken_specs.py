@@ -30,6 +30,7 @@ CRATES = {
     "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
     "notes": ("httpd/parts/notes", ["Lib"], "copied"),
+    "replies": ("httpd/parts/replies", ["Lib"], "add"),
     "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges", "Dates", "Bearer"], "is_blank"),
     "web": ("runtime/servers/web", ["Talking"], "may_stay"),
     "web_file": ("httpd/servers/web_file", ["Rules"], "has_passed"),
