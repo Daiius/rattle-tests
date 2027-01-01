@@ -106,6 +106,11 @@ REQUEST = {
     "ignores_if_range": ("`If-Range` の印を比べない。file が変わったあとも続きだけを送り、client の手元で古い前半と新しい後半がつながる。",
                          "Some(Some(value)) => word(value) == tag,", "Some(Some(value)) => word(value).len() > 0,"),
     "first_of_two": ("`Range` が 2 つあるときに、断らずに後のほうを信じる。", "if found.is_some() {", "if found.is_some() && name.len() == 0 {"),
+    # ---- 名乗り
+    "any_scheme": ("`Basic` など、`Bearer` でない名乗り方の値も token とみなす。", "if !same_name(parts.0, &BEARER) {", "if parts.0.is_empty() {",
+                   ["credential-returns-then-not-same_name", "credential-returns"]),
+    "empty_token": ("token のない `Authorization: Bearer` を、空の token とみなす。", "if sent.is_empty() { None } else { Some(sent) }", "Some(sent)", ["credential-returns"]),
+    "token_and_more": ("token のあとに別の語が続いていても、まとめて token とみなす。", "let sent = word(parts.1);", "let sent = skip_blanks(parts.1);", ["credential-returns"]),
 }
 
 FILES = {

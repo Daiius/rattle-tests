@@ -100,6 +100,8 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `names_tag` は、`If-None-Match` にその印（`ETag`）があるかを答える（`specs/Tags.antt`）。いくつかの行に分かれていても、`W/` が付いていても読む。`*` は、値の全体が `*` のときだけ「何でもよい」と読む。
 - `lacks_tag` は、`If-Match` があるのにその印がないかを答える。こちらは `W/` の付いた印を、どれとも同じとみなさない。
 - `modified_since`・`unmodified_since` は、`If-Modified-Since`・`If-Unmodified-Since` の値を返す（`specs/Dates.antt`）。日付として読むのは `parts/dates/`。
+- `bearer` は、`Authorization: Bearer token` の token を返す（`specs/Bearer.antt`）。`Authorization` がちょうど 1 つで、`Bearer` のあとが 1 語のときだけで、
+  同じ token が 2 回書いてあっても断る。token が誰のものかは、ここでは決めない。
   それぞれ `If-None-Match`・`If-Match` があれば、そちらが優先なので返さない。2 つ以上あるときも返さない。
 - `asks_range` は、リクエストが頼んでいる範囲を答える（`specs/Ranges.antt`）。扱うのは `bytes=5-9`・`bytes=5-`・`bytes=-5` の形の、1 つの範囲だけ。
   複数の範囲、形の崩れたもの、2 つある `Range`、`If-Range` がいまの印と違うものは、「頼まれていない」とみなす（全体を返してよいことになっている）。
@@ -122,7 +124,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
 - `HTTP/1.0`、`https://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
-`broken/request_*` は、読み取りをわざと壊した 49 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
+`broken/request_*` は、読み取りをわざと壊した 52 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`parts/dates/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
@@ -174,7 +176,9 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 | 追加のほかは、表を変えない | `after`（同上） |
 | 本人とみなすのは、全部の byte が一致する token を持つ人だけ。表にある token は、必ず誰かのものと分かる | `holder` の契約、`only_by_token`・`known_token` |
 
-まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること、`Authorization` の読み方、`Cache-Control: no-store`、
+`Authorization` の読み方は `parts/request` の `bearer` の契約で言う。
+
+まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること、`Cache-Control: no-store`、
 応答が token の中身を映さないこと（`respond` は token を受け取らないが、HTTP の応答全体についてはまだ言っていない）。
 
 述べないこと:

@@ -1,0 +1,31 @@
+-- `Authorization: Bearer token` の読み方（RFC 9110 11.6.2 節、RFC 6750 2.1 節）。token が誰のものかは `notes` が決める。
+
+from Prim.Native.Nat use ℕ
+from Rattle.request.specs.Fields use skip_blanks, until_blank, word
+from Rattle.request.specs.Headers use Header, same_name
+from Rattle.request.specs.Parse use parse_headers, parse_line
+from Rattle.request.specs.Ranges use lone_in
+from Rattle.request.specs.Text use text
+from native.List use drop, length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- 空なら、ないものとする
+abbrev pub if_any : List ℕ → Option (List ℕ)
+if_any [] = none
+if_any (x ∷ rest) = some (x ∷ rest)
+
+-- 最初の語が `Bearer`（大文字と小文字は区別しない）で、そのあとの語がちょうど 1 つなら、その語。
+-- token に使ってよい文字かどうかは調べない。表の token と全部の byte で比べるので、違う文字があれば一致しないだけである
+abbrev pub credential : (value : List ℕ) → Option (List ℕ)
+credential value =
+    let inner = skip_blanks value in
+    cond (same_name (until_blank inner) (text "Bearer")) (if_any (word (drop (length (until_blank inner)) inner))) none
+
+abbrev pub bearer_among : Option (List Header) → Option (List ℕ)
+bearer_among headers = elim (lone_in (text "Authorization") headers) [ some (some value) ↦ credential value | _ ↦ none ]
+
+-- **リクエストが名乗るのに使った token。** `Authorization` がないとき、2 つ以上あるとき、形が違うときは none
+abbrev pub bearer : (input : List ℕ) → Option (List ℕ)
+bearer input = elim (parse_line input) [ some (_, _, rest) ↦ bearer_among (parse_headers rest) | none ↦ none ]

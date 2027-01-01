@@ -9,6 +9,7 @@ from Rattle.request.specs.Chunked use digit
 from Rattle.request.specs.Fields use framed, is_blank, is_digit, is_host_byte, one_host, values
 from Rattle.request.specs.Grammar use ends_host, is_method_byte, is_visible
 from Rattle.request.specs.Headers use all_good, header_lines, is_name_byte, is_value_byte, lower
+from Rattle.request.specs.Bearer use bearer
 from Rattle.request.specs.Dates use modified_since, trimmed, unmodified_since
 from Rattle.request.specs.Ranges use Asked, asks_range
 from Rattle.request.specs.Tags use lacks_tag, names_tag
@@ -464,3 +465,21 @@ not_since : (unmodified_since (get (line "If-Unmodified-Since: a b ")) ≡ some 
     × (unmodified_since (get (line "If-Unmodified-Since: a" ++ line "If-Unmodified-Since: b")) ≡ none)
     × (unmodified_since (get (line "If-Modified-Since: a")) ≡ none)
 not_since = (refl, refl, refl, refl, refl)
+
+-- ---- 名乗り
+
+-- scheme の大文字と小文字、前後と間の空白の数は問わない。token の大文字と小文字は、そのまま残る
+named : (bearer (get (line "Authorization: Bearer aB1")) ≡ some (text "aB1")) × (bearer (get (line "authorization:  bEARER   aB1 ")) ≡ some (text "aB1"))
+named = (refl, refl)
+
+-- 2 つあるときは、同じ token でも、片方が Bearer でなくても断る
+unnamed : (bearer (get []) ≡ none) × (bearer (get (line "Authorization: Bearer a" ++ line "Authorization: Bearer a")) ≡ none)
+    × (bearer (get (line "Authorization: Bearer a" ++ line "authorization: Basic a")) ≡ none)
+    × (bearer (get (line "Proxy-Authorization: Bearer a")) ≡ none) × (bearer (line "nonsense") ≡ none)
+unnamed = (refl, refl, refl, refl, refl)
+
+-- token がない、scheme が違う、scheme とくっついている、2 語以上ある
+misnamed : (bearer (get (line "Authorization: Bearer ")) ≡ none) × (bearer (get (line "Authorization: Basic a")) ≡ none)
+    × (bearer (get (line "Authorization: Bearera")) ≡ none) × (bearer (get (line "Authorization: a")) ≡ none)
+    × (bearer (get (line "Authorization: Bearer a b")) ≡ none) × (bearer (get (line "Authorization:")) ≡ none)
+misnamed = (refl, refl, refl, refl, refl, refl)

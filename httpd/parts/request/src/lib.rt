@@ -83,6 +83,8 @@ const CHUNKED: [u8; 7] = *b"chunked";
 const EXPECT: [u8; 6] = *b"Expect";
 const CONTINUE: [u8; 12] = *b"100-continue";
 const KEEP_ALIVE: [u8; 10] = *b"keep-alive";
+const AUTHORIZATION: [u8; 13] = *b"Authorization";
+const BEARER: [u8; 6] = *b"Bearer";
 const LARGEST: usize = 1000000000000000;
 
 /// 最初の `byte` より前の部分。`byte` がなければ全部。
@@ -960,4 +962,30 @@ pub fn unmodified_since<'a>(input: &'a [u8]) -> Option<&'a [u8]>
     ensures { (elim result [ Some value ↦ Some value.now | None ↦ None ]) ≡ specs.unmodified_since input.now }
 {
     value_unless(&IF_MATCH, &IF_UNMODIFIED_SINCE, input)
+}
+
+/// `Bearer token` の形の値から、token を取り出す。
+fn credential<'a>(value: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (elim result [ Some sent ↦ Some sent.now | None ↦ None ]) ≡ specs.credential value.now }
+{
+    let inner = skip_blanks(value);
+    let parts = inner.split_at(word_length(inner));
+    if !same_name(parts.0, &BEARER) {
+        return None;
+    }
+    let sent = word(parts.1);
+    if sent.is_empty() { None } else { Some(sent) }
+}
+
+/// リクエストが名乗るのに使った token。`Authorization` がちょうど 1 つで、`Bearer token` の形のときだけ返す。
+pub fn bearer<'a>(input: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (elim result [ Some sent ↦ Some sent.now | None ↦ None ]) ≡ specs.bearer input.now }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    match lone(line.rest, &AUTHORIZATION) {
+        Some(Some(value)) => credential(value),
+        _ => None,
+    }
 }
