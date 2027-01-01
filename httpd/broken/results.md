@@ -1435,11 +1435,10 @@ goal epoll_ctl_del-always, line 668 : AtEveryEvent (λ now. os-linux-epoll_ctl_d
 
 ## web_file_forgets_running
 
-source: `8e63ef1e48bfe6d9`、Rattle: `2d965fc88`
+source: `adad00f2ece7ed94`、Rattle: `2d965fc88`
 
 ```
-error: `main` has goals that its tactic doesn't prove
-goal loop-number-preserved, line 626 : main.loop-number { this-call = this-call; args = args; listener = after-if-called.listener; epoll = in-Some.field-0.1; co
+error: computed as far as they go, the two types differ only where one has `(Some way.borrow-as_mut.new)` (expected) and the other has `None` (found)
 ```
 
 ## web_file_forgets_sigterm
@@ -1460,11 +1459,10 @@ error: `record {connection : net-logged-Connection-Value; log : io-session-Stdou
 
 ## web_file_forgets_unwatched
 
-source: `b51199084cdd5a0c`、Rattle: `2d965fc88`
+source: `12631ca0b3694e76`、Rattle: `2d965fc88`
 
 ```
-error: `main` has goals that its tactic doesn't prove
-goal loop-number-preserved, line 626 : main.loop-number { this-call = this-call; args = args; listener = after-if-called.listener; epoll = in-Some.field-0.1; co
+error: `record {in-Ok : record {field-0 : net-logged-Connection-Value; is : Equal {𝓁} (result-Result-Value net-logged-Connection-Value io-Errno-Value) way.accep
 ```
 
 ## web_file_from_the_future
@@ -1506,11 +1504,10 @@ error: under `only` the hypotheses are just those that the goal binds: `cc` prov
 
 ## web_file_leaves_open
 
-source: `9f1e230ebf723275`、Rattle: `2d965fc88`
+source: `41903816a66a57ed`、Rattle: `2d965fc88`
 
 ```
-error: `main` has goals that its tactic doesn't prove
-goal returns-then-stopping, line 664 : main-io-ensures-as-written { } no_events loop-number.io (at_return this-call) 0
+error: as printed, the two types differ only where one has `known.loop-number.number` (expected), right after `get_elem? known.after-if-has_news.slots`, and the
 ```
 
 ## web_file_leaves_unasked
