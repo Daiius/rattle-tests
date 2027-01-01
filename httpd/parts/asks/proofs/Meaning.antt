@@ -1,0 +1,80 @@
+-- 仕様が意図どおりの意味になっているかの確認。コードには触れない。
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.answers.specs.Paths use path_in
+from Rattle.asks.specs use ask_of, asked, most, spot_of, text
+from Rattle.asks.types use All
+from Rattle.notes.types use Add, Ask, Elsewhere, Misused, One, Unmeasured, Whole
+from Rattle.request.specs.Body use body_in
+from Rattle.request.specs.Grammar use Request
+from Rattle.request.specs.Headers use Header
+from Rattle.request.specs.Lemmas.Body use body_is, expected
+from Rattle.request.specs.Lemmas.Meaning use complete
+from Rattle.request.specs.Parse use parse
+from Rattle.request.types use Counted
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, false, leb, length, take, true, ◌++◌, ◌≡◌
+from std.Path use ap, refl, ◌∙◌
+
+-- ---- 追加
+
+-- **追加されるのは、文法でいう本文そのもの。** 長さは `Content-Length` のとおりで、後ろに次のリクエストが届いていても混ざらない
+pub adds_body : {input target : List ℕ} {size n : ℕ} {headers : List Header} {body : List ℕ}
+    → (it : Request input (text "POST") target size headers body) → it.framing ≡ Counted n
+    → path_in target ≡ text "/notes" → size ≤ length input → asked input ≡ Some (Add (take n body))
+adds_body {input} {target} {size} {n} {headers} {body} it framing_is at_notes whole =
+    ap after_parse (complete input (text "POST") target size headers body it)
+    ∙ ap (λ it. cond it (ask_of (spot_of (path_in target)) (text "POST") (body_in input size)) None) {y = true} (grind only whole)
+    ∙ ap (λ path. ask_of (spot_of path) (text "POST") (body_in input size)) at_notes
+    ∙ ap (ask_of (Some All) (text "POST")) (body_is it ∙ ap (λ framing. expected framing body) framing_is)
+  where
+    after_parse : Option (List ℕ × List ℕ × ℕ) → Option Ask
+    after_parse found = elim found [
+        | Some (method, target, size) ↦ cond (leb size (length input)) (ask_of (spot_of (path_in target)) method (body_in input size)) None
+        | None ↦ None
+      ]
+
+-- ---- 例
+
+abbrev sent : (first more : List ℕ) → List ℕ
+sent first more = first ++ (text " HTTP/1.1\r\nHost: a\r\n" ++ more)
+
+reading : (asked (sent (text "GET /notes") (text "\r\n")) ≡ Some Whole) × (asked (sent (text "HEAD /notes?a=b") (text "\r\n")) ≡ Some Whole)
+    × (asked (sent (text "GET /notes/0") (text "\r\n")) ≡ Some (One 0)) × (asked (sent (text "HEAD /notes/12") (text "\r\n")) ≡ Some (One 12))
+unfolding std.List.all
+reading = (refl, refl, refl, refl)
+
+-- `%` を復号したあとの path で決める
+escaped : asked (sent (text "GET /%6eotes/%31") (text "\r\n")) ≡ Some (One 1)
+unfolding std.List.all
+escaped = refl
+
+-- 後ろに続くものは、中身に入らない。`Content-Length` がなければ、空の note になる
+adding : (asked (sent (text "POST /notes") (text "Content-Length: 2\r\n\r\nhi")) ≡ Some (Add (text "hi")))
+    × (asked (sent (text "POST /notes") (text "Content-Length: 2\r\n\r\nhiGET /")) ≡ Some (Add (text "hi")))
+    × (asked (sent (text "POST /notes") (text "\r\n")) ≡ Some (Add []))
+adding = (refl, refl, refl)
+
+-- 区切って送られてきたもの（chunked）は預からない
+in_chunks : asked (sent (text "POST /notes") (text "Transfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n")) ≡ Some Unmeasured
+in_chunks = refl
+
+wrong_method : (asked (sent (text "DELETE /notes") (text "\r\n")) ≡ Some (Misused true)) × (asked (sent (text "POST /notes/1") (text "\r\n")) ≡ Some (Misused false))
+unfolding std.List.all
+wrong_method = (refl, refl)
+
+-- `/notes/` の下の、番号でないもの
+no_number : (asked (sent (text "GET /notes/") (text "\r\n")) ≡ Some Elsewhere) × (asked (sent (text "GET /notes/a") (text "\r\n")) ≡ Some Elsewhere)
+    × (asked (sent (text "GET /notes/+1") (text "\r\n")) ≡ Some Elsewhere) × (asked (sent (text "GET /notes/1/2") (text "\r\n")) ≡ Some Elsewhere)
+    × (asked (sent (text "POST /notes/a") (text "\r\n")) ≡ Some Elsewhere)
+unfolding std.List.all
+no_number = (refl, refl, refl, refl, refl)
+
+-- note の場所ではないもの、正しくないもの、本文がまだ途中のもの
+not_ours : (asked (sent (text "GET /") (text "\r\n")) ≡ None) × (asked (sent (text "GET /notesx") (text "\r\n")) ≡ None)
+    × (asked (sent (text "GET /Notes") (text "\r\n")) ≡ None) × (asked (text "nonsense") ≡ None)
+    × (asked (sent (text "POST /notes") (text "Content-Length: 3\r\n\r\nhi")) ≡ None)
+    × (asked (sent (text "get /notes") (text "\r\n")) ≡ None)
+not_ours = (refl, refl, refl, refl, refl, refl)
+
+most_is : most ≡ 1000000
+most_is = refl

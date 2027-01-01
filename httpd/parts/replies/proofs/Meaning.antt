@@ -1,6 +1,6 @@
 -- 仕様が意図どおりの意味になっているかの確認。コードには触れない。応答の全文は、手で書いたもの。
 
-from Rattle.notes.types use Added, Found, Full, Listed, Missing, Stranger, TooLong
+from Rattle.notes.types use Added, Found, Full, Listed, Missing, NoLength, NotAllowed, Stranger, TooLong
 from Rattle.replies.specs use listing, text, written
 from RattleGenerated.Prelude use List, [], false, true, ◌∷◌, ◌≡◌
 from std.Path use refl
@@ -37,3 +37,12 @@ full = refl
 
 too_long : written true true TooLong ≡ text "HTTP/1.1 413 Content Too Large\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 15\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nnote too long\r\n"
 too_long = refl
+
+not_for_all : written true true (NotAllowed true) ≡ text "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: GET, HEAD, POST\r\nContent-Length: 20\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nmethod not allowed\r\n"
+not_for_all = refl
+
+not_for_one : written true true (NotAllowed false) ≡ text "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: GET, HEAD\r\nContent-Length: 20\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nmethod not allowed\r\n"
+not_for_one = refl
+
+no_length : written true true NoLength ≡ text "HTTP/1.1 411 Length Required\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 17\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nlength required\r\n"
+no_length = refl

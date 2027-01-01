@@ -10,6 +10,7 @@ from Rattle.request.specs.Fields use framed, is_blank, is_digit, is_host_byte, o
 from Rattle.request.specs.Grammar use ends_host, is_method_byte, is_visible
 from Rattle.request.specs.Headers use all_good, header_lines, is_name_byte, is_value_byte, lower
 from Rattle.request.specs.Bearer use bearer
+from Rattle.request.specs.Body use body_in
 from Rattle.request.specs.Dates use modified_since, trimmed, unmodified_since
 from Rattle.request.specs.Ranges use Asked, asks_range
 from Rattle.request.specs.Tags use lacks_tag, names_tag
@@ -483,3 +484,11 @@ misnamed : (bearer (get (line "Authorization: Bearer ")) ≡ none) × (bearer (g
     × (bearer (get (line "Authorization: Bearera")) ≡ none) × (bearer (get (line "Authorization: a")) ≡ none)
     × (bearer (get (line "Authorization: Bearer a b")) ≡ none) × (bearer (get (line "Authorization:")) ≡ none)
 misnamed = (refl, refl, refl, refl, refl, refl)
+
+-- ---- 本文の切り出し。`get` の付いたリクエストは、1 行目が 16 byte
+
+cut_bodies : (body_in (get (line "Content-Length: 2") ++ text "hiGET") 39 ≡ some (text "hi")) × (body_in (get []) 18 ≡ some [])
+    × (body_in (get (line "Transfer-Encoding: chunked") ++ text "0") 47 ≡ none)
+    × (body_in (get (line "Content-Length: 99")) 38 ≡ none)
+    × (body_in (get (line "Content-Length: 1" ++ line "Content-Length: 1") ++ text "a") 57 ≡ none) × (body_in (line "nonsense") 1 ≡ none)
+cut_bodies = (refl, refl, refl, refl, refl, refl)

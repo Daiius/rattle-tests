@@ -989,3 +989,34 @@ pub fn bearer<'a>(input: &'a [u8]) -> Option<&'a [u8]>
         _ => None,
     }
 }
+
+/// `Content-Length` が言う本文の長さ。なければ 0、`Transfer-Encoding` があれば `None`。
+fn counted_in(headers: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.counted_in (specs.parse_headers headers.now) }
+{
+    let Some(None) = lone(headers, &TRANSFER_ENCODING) else {
+        return None;
+    };
+    match lone(headers, &CONTENT_LENGTH) {
+        Some(Some(value)) => content_length(value),
+        Some(None) => Some(0),
+        None => None,
+    }
+}
+
+/// 長さ `size` のリクエストの本文。区切って送られてきたもの（chunked）なら `None`。
+pub fn body<'a>(input: &'a [u8], size: usize) -> Option<&'a [u8]>
+    requires { size ≤ length input.now }
+    ensures { (elim result [ Some it ↦ Some it.now | None ↦ None ]) ≡ specs.body_in input.now size }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    let Some(count) = counted_in(line.rest) else {
+        return None;
+    };
+    if count > size {
+        return None;
+    }
+    Some(input.split_at(size).0.split_at(size - count).1)
+}

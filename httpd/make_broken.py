@@ -110,6 +110,9 @@ REQUEST = {
     "any_scheme": ("`Basic` など、`Bearer` でない名乗り方の値も token とみなす。", "if !same_name(parts.0, &BEARER) {", "if parts.0.is_empty() {",
                    ["credential-returns-then-not-same_name", "credential-returns"]),
     "empty_token": ("token のない `Authorization: Bearer` を、空の token とみなす。", "if sent.is_empty() { None } else { Some(sent) }", "Some(sent)", ["credential-returns"]),
+    # ---- 本文の切り出し
+    "body_with_next": ("本文の後ろに届いた次のリクエストまで、本文に入れる。", "Some(input.split_at(size).0.split_at(size - count).1)", "Some(input.split_at(size - count).1)"),
+    "body_of_chunks": ("chunked の本文を、長さ 0 の本文とみなす。", "    let Some(None) = lone(headers, &TRANSFER_ENCODING) else {\n        return None;\n    };\n", ""),
     "token_and_more": ("token のあとに別の語が続いていても、まとめて token とみなす。", "let sent = word(parts.1);", "let sent = skip_blanks(parts.1);", ["credential-returns"]),
 }
 
@@ -412,6 +415,17 @@ DATES = {
 }
 
 
+ASKS = {
+    "any_write": ("`POST` でなくても、`GET` と `HEAD` のほかは追加とみなす。", '} else if request.method == b"POST" {', "} else if request.method.len() > 0 {"),
+    "head_adds": ("`HEAD` を読むだけの頼みとみなさない。", 'method == b"GET" || method == b"HEAD"', 'method == b"GET"'),
+    "half_body": ("本文が全部届く前に、あるだけを note にする。", "if request.size > input.len() {\n        return None;\n    }", "let size = if request.size > input.len() { input.len() } else { request.size };",),
+    "zero_for_bad": ("番号でないものを、0 番とみなす。", "None => Some(Spot::Nowhere),", "None => Some(Spot::At(0)),"),
+    "raw_path": ("`%` を復号する前の綴りで決める。同じ場所なのに、note の場所ではないとみなす。",
+                 "spot_of(decoded(target_path(request.target), &mut place))", "spot_of(target_path(request.target))"),
+    "near_path": ("`/notes` で始まれば、どこでも note の場所とみなす。", 'path.starts_with(b"/notes/")', 'path.starts_with(b"/notes")'),
+    "empty_for_chunks": ("区切って送られてきた本文を、空の note として預かる。", "return Ask::Unmeasured;", "return Ask::Add(Vec::new());"),
+}
+
 REPLIES = {
     "stored": ("`Cache-Control: no-store` を付けない。途中の cache が、note を別の人に渡しうる。", 'b"Cache-Control: no-store\\r\\nX-', 'b"X-'),
     "wrong_length": ("`Content-Length` に、本文ではないものの長さを書く。", "add_number(&mut page, body.len());", "add_number(&mut page, start.len());"),
@@ -442,7 +456,7 @@ NOTES = {
 
 
 TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
-          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "web_file": WEB_FILE}
+          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 

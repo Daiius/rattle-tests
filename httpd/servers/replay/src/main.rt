@@ -46,6 +46,8 @@ fn show(replies: Vec<Reply>) {
             Reply::Missing => println!("missing"),
             Reply::Full => println!("full"),
             Reply::TooLong => println!("too long"),
+            Reply::NotAllowed(_) => println!("not allowed"),
+            Reply::NoLength => println!("no length"),
         }
     }
 }

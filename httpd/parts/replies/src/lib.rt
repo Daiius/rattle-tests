@@ -51,6 +51,8 @@ fn page(stays: bool, with_body: bool, start: &[u8], body: &[u8]) -> Vec<u8>
 }
 
 const BYTES: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n";
+const READ_OR_ADD: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: GET, HEAD, POST\r\n";
+const READ: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: GET, HEAD\r\n";
 
 fn created(stays: bool, with_body: bool, place: usize) -> Vec<u8>
     ensures { result ≡ specs.page stays with_body (specs.created place) (specs.of_natural place ++ specs.new_line) }
@@ -90,5 +92,12 @@ pub fn write(stays: bool, with_body: bool, reply: &Reply) -> Vec<u8>
             b"HTTP/1.1 413 Content Too Large\r\nContent-Type: text/plain; charset=utf-8\r\n",
             b"note too long\r\n",
         ),
+        Reply::NotAllowed(whole) => {
+            let start: &[u8] = if *whole { READ_OR_ADD } else { READ };
+            page(stays, with_body, start, b"method not allowed\r\n")
+        }
+        Reply::NoLength => {
+            page(stays, with_body, b"HTTP/1.1 411 Length Required\r\nContent-Type: text/plain; charset=utf-8\r\n", b"length required\r\n")
+        }
     }
 }

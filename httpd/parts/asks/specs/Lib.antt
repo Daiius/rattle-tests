@@ -1,0 +1,51 @@
+-- **リクエストが、note への何の頼みか。** 結論は、一番下の `asked` である。誰の頼みかは、ここでは決めない。
+
+from Prim.Native.Nat use ℕ
+from Rattle.answers.specs.Paths use path_in
+from Rattle.asks.types use All, At, Nowhere, Spot
+from Rattle.core.specs.Numbers.Decimal use read
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.notes.types use Add, Ask, Elsewhere, Misused, One, Unmeasured, Whole
+from Rattle.request.specs use body_in, parse
+pub from Rattle.request.specs.Text use text
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, drop, eqb, false, leb, length, true, ◌||◌
+
+-- 番号として読む上限。これより大きい数は、どの note でもない
+abbrev pub most : ℕ
+most = 1000000
+
+abbrev pub numbered : Option ℕ → Spot
+numbered (Some place) = At place
+numbered None = Nowhere
+
+-- **path が指す場所。** `/notes` が一覧、`/notes/番号` が 1 件。None なら note の場所ではなく、ほかのページか file である。
+-- path は、`%` を復号したもの（`path_in`）。復号する前の綴りでは決めないので、`/%6eotes` も `/notes` と同じ場所になる
+abbrev pub spot_of : (path : List ℕ) → Option Spot
+spot_of path =
+    cond (list_eq eqb path (text "/notes")) (Some All)
+      (cond (starts_with eqb path (text "/notes/")) (Some (numbered (read most (drop 7 path)))) None)
+
+abbrev pub reads : (method : List ℕ) → Bool
+reads method = list_eq eqb method (text "GET") || list_eq eqb method (text "HEAD")
+
+-- 本文の長さが数えて決まらなければ（chunked）、区切りが中身に混ざってしまうので、預からない
+abbrev pub adding : (body : Option (List ℕ)) → Ask
+adding (Some words) = Add words
+adding None = Unmeasured
+
+abbrev pub ask_at : Spot → (method : List ℕ) (body : Option (List ℕ)) → Ask
+ask_at All method body = cond (reads method) Whole (cond (list_eq eqb method (text "POST")) (adding body) (Misused true))
+ask_at (At place) method _ = cond (reads method) (One place) (Misused false)
+ask_at Nowhere _ _ = Elsewhere
+
+abbrev pub ask_of : Option Spot → (method : List ℕ) (body : Option (List ℕ)) → Option Ask
+ask_of (Some spot) method body = Some (ask_at spot method body)
+ask_of None _ _ = None
+
+-- **頼み。** None になるのは、リクエストが正しくないとき、本文がまだ全部届いていないとき、note の場所ではないとき
+abbrev pub asked : (input : List ℕ) → Option Ask
+asked input = elim (parse input) [
+    | Some (method, target, size) ↦ cond (leb size (length input)) (ask_of (spot_of (path_in target)) method (body_in input size)) None
+    | None ↦ None
+  ]

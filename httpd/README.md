@@ -29,6 +29,7 @@
 | `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
 | `notes/` | 利用者ごとの note を預かり、自分の note だけを見せる。通信はしない。使うのは今は `servers/replay` だけ |
 | `replies/` | `notes` の応答を、HTTP の byte 列にする。通信はしない。使う server はまだない |
+| `asks/` | リクエストを `notes` への頼みに変える。通信はしない。使う server はまだない |
 
 依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
 
@@ -103,6 +104,8 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `modified_since`・`unmodified_since` は、`If-Modified-Since`・`If-Unmodified-Since` の値を返す（`specs/Dates.antt`）。日付として読むのは `parts/dates/`。
 - `bearer` は、`Authorization: Bearer token` の token を返す（`specs/Bearer.antt`）。`Authorization` がちょうど 1 つで、`Bearer` のあとが 1 語のときだけで、
   同じ token が 2 回書いてあっても断る。token が誰のものかは、ここでは決めない。
+- `body` は、届いた byte 列から本文を切り出す（`specs/Body.antt`）。**返すのは文法でいう本文とちょうど同じで、後ろに届いた次のリクエストは混ざらない**
+  （`lemmas/Body.antt` の `body_is`）。chunked の本文は区切りが混ざっているので返さない。
   それぞれ `If-None-Match`・`If-Match` があれば、そちらが優先なので返さない。2 つ以上あるときも返さない。
 - `asks_range` は、リクエストが頼んでいる範囲を答える（`specs/Ranges.antt`）。扱うのは `bytes=5-9`・`bytes=5-`・`bytes=-5` の形の、1 つの範囲だけ。
   複数の範囲、形の崩れたもの、2 つある `Range`、`If-Range` がいまの印と違うものは、「頼まれていない」とみなす（全体を返してよいことになっている）。
@@ -125,7 +128,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `%2F` などの復号や、`..` の整理はしない。request target は受け取ったバイト列のまま（復号は `parts/answers/` がする）。
 - `HTTP/1.0`、`https://` で始まる request target、`OPTIONS *` は断る（400）。小文字などを含むメソッドも、RFC では許されるが断る。
 
-`broken/request_*` は、読み取りをわざと壊した 52 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
+`broken/request_*` は、読み取りをわざと壊した 54 件。甘すぎるものだけでなく、厳しすぎるものも拒否される。
 `parts/request/`・`parts/answers/`・`parts/files/`・`parts/clock/`・`parts/dates/`・`parts/connection/`・`parts/journal/`・`servers/epoll/`・`servers/web_file/` を変えたら `./make_broken.py` で作り直す。
 忘れると、壊した箇所と関係のない理由で拒否されてしまうので、`check.sh` は、古いままなら検査せずに止まる。
 
@@ -201,6 +204,8 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 | 1 件 | 200 | 送られたとおりの byte 列 |
 | 追加した | 201（`Location: /notes/番号`） | 番号。本人の note の中で数えたもの |
 | ない・多すぎる・長すぎる | 404・409・413 | 決まった文 |
+| その場所ではできない | 405（`Allow` に、できるもの） | 決まった文 |
+| 本文の長さが分からない（chunked） | 411 | 決まった文 |
 
 - **自分の note が同じなら、送る byte 列も同じ**（`same_bytes`）。知らない token に送る byte 列は、note にも頼みにもよらない（`stranger_bytes`）。
 - 一覧の byte 列からは、元の note の列が 1 通りに決まる（`same_notes`）。
@@ -210,6 +215,28 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 述べないこと: note の中身が文字として正しいこと。ただの byte 列として預かり、`application/octet-stream` で返す。`Date` の行は、ここでは付けない。
 
 壊した版は 8 件（`broken/replies_*`）。
+
+## `parts/asks/`: リクエストを note への頼みにする（ライブラリ、作りかけ）
+
+読むのは `specs/Lib.antt` の `spot_of` と `ask_at`。リクエストの例は `proofs/Meaning.antt` にある。
+
+| path | `GET`・`HEAD` | `POST` | ほか |
+|---|---|---|---|
+| `/notes` | 一覧 | 本文を追加する。chunked なら 411 | 405 |
+| `/notes/番号` | その 1 件 | 405 | 405 |
+| `/notes/` の下のほかのもの | 404 | 404 | 404 |
+| それ以外 | note の場所ではない（`None`。ほかのページか file） | 同左 | 同左 |
+
+- **追加されるのは、文法でいう本文そのもの**（`adds_body`）。後ろに次のリクエストが届いていても混ざらない。
+- path は `%` を復号したもので決めるので、`/%6eotes` も `/notes` と同じ場所になる。file として探されることはない。
+- token がなければ、表のどれでも先に 401 になる。決めるのは `notes` の `respond` で、404 や 405 も note の応答の 1 つだからである。
+
+述べないこと・しないと決めたこと:
+
+- 正しくないリクエスト、大きすぎるリクエスト、本文がまだ途中のもの（`Expect: 100-continue` を含む）は `None`。400 や 413 は、token を見ずに `answers` が返す。
+- 本文の種類（`Content-Type`）は見ない。どれも、ただの byte 列として預かる。
+
+壊した版は 7 件（`broken/asks_*`）。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 

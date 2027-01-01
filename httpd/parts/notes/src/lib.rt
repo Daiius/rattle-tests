@@ -25,6 +25,10 @@ pub enum Ask {
     One(usize),
     Add(Vec<u8>),
     Elsewhere,
+    /// 場所はあるが、その頼み方はできない。`true` なら一覧の場所、`false` なら 1 件の場所
+    Misused(bool),
+    /// 追加したいが、どこまでが中身かを数えられない
+    Unmeasured,
 }
 
 /// 応答の中身。HTTP の形にするのは使う側。
@@ -37,6 +41,9 @@ pub enum Reply {
     Missing,
     Full,
     TooLong,
+    /// 何ならできるかは、場所による。意味は `Ask::Misused` と同じ
+    NotAllowed(bool),
+    NoLength,
 }
 
 fn copied(words: &[u8]) -> Vec<u8>
@@ -129,5 +136,7 @@ pub fn respond(caller: Option<u64>, notes: &mut Vec<Note>, ask: Ask) -> Reply
         Ask::One(place) => find(user, notes, place),
         Ask::Add(words) => add(user, notes, words),
         Ask::Elsewhere => Reply::Missing,
+        Ask::Misused(whole) => Reply::NotAllowed(whole),
+        Ask::Unmeasured => Reply::NoLength,
     }
 }

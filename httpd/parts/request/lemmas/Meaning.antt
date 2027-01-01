@@ -94,7 +94,7 @@ sound input method target size is = go (parse_line input) refl is
     go none _ is = absurd (clash is)
     go (some (m, t, rest)) first is = with_headers m t rest first (parse_headers rest) refl is
 
-headers_are : {input method target : List ℕ} {size : ℕ} {headers : List Header} {body : List ℕ}
+pub headers_are : {input method target : List ℕ} {size : ℕ} {headers : List Header} {body : List ℕ}
     → (it : Request input method target size headers body) → parse_headers it.rest ≡ some headers
 headers_are {headers} {body} it = ap parse_headers it.splits ∙ headers_complete headers body it.headers_are_good
 

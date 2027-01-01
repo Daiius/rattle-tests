@@ -1,0 +1,81 @@
+//! リクエストを、note への頼みに変える。何を保証しているかは `specs/Lib.antt` にある。通信はしない。
+
+#![targets("x86_64-linux")]
+#![total]
+
+use answers::decoded;
+use notes::Ask;
+use request::{body, parse, target_path};
+use std::digits::read_decimal;
+
+/// path が指す場所。
+#[derive(Drop)]
+enum Spot {
+    /// 一覧
+    All,
+    /// 本人の note の中での番号
+    At(usize),
+    /// `/notes/` の下だが、番号ではない
+    Nowhere,
+}
+
+fn spot_of(path: &[u8]) -> Option<Spot>
+    ensures { result ≡ specs.spot_of path.now }
+{
+    if path == b"/notes" {
+        return Some(Spot::All);
+    }
+    if !path.starts_with(b"/notes/") {
+        return None;
+    }
+    match read_decimal(path.split_at(7).1, 1000000) {
+        Some(place) => Some(Spot::At(place as usize)),
+        None => Some(Spot::Nowhere),
+    }
+}
+
+fn reads(method: &[u8]) -> bool
+    ensures { result ≡ specs.reads method.now }
+{
+    method == b"GET" || method == b"HEAD"
+}
+
+fn adding(words: Option<&[u8]>) -> Ask
+    ensures { result ≡ specs.adding (elim words [ Some it ↦ Some it.now | None ↦ None ]) }
+{
+    let Some(words) = words else {
+        return Ask::Unmeasured;
+    };
+    let mut copy = Vec::new();
+    copy.extend_from_slice(words);
+    Ask::Add(copy)
+}
+
+/// note への頼み。note の場所ではないか、正しいリクエストが全部そろっていなければ `None`。
+pub fn asked(input: &[u8]) -> Option<Ask>
+    ensures { result ≡ specs.asked input.now }
+{
+    let Some(request) = parse(input) else {
+        return None;
+    };
+    if request.size > input.len() {
+        return None;
+    }
+    let mut place = [0; 101];
+    let Some(spot) = spot_of(decoded(target_path(request.target), &mut place)) else {
+        return None;
+    };
+    Some(match spot {
+        Spot::All => {
+            if reads(request.method) {
+                Ask::Whole
+            } else if request.method == b"POST" {
+                adding(body(input, request.size))
+            } else {
+                Ask::Misused(true)
+            }
+        }
+        Spot::At(place) => if reads(request.method) { Ask::One(place) } else { Ask::Misused(false) },
+        Spot::Nowhere => Ask::Elsewhere,
+    })
+}

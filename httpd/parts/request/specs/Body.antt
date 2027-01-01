@@ -1,0 +1,32 @@
+-- 届いた byte 列から、本文を切り出す。文法でいう本文とちょうど同じであることは、`lemmas/Body.antt` が証明する。
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.request.specs.Fields use content_length
+from Rattle.request.specs.Headers use Header
+from Rattle.request.specs.Parse use parse_headers, parse_line
+from Rattle.request.specs.Ranges use lone_in
+from Rattle.request.specs.Text use text
+from native.Bool use leb
+from native.List use drop, take
+from std.Bool use cond
+from std.List use List, []
+from std.Option use Option, none, some
+
+-- `Content-Length` が言う長さ。なければ 0
+abbrev pub told : Option (Option (List ℕ)) → Option ℕ
+told (some none) = some 0
+told (some (some value)) = content_length value
+told none = none
+
+-- **`Transfer-Encoding` があれば none。** chunked の本文には区切りが混ざっていて、そのままでは本文と呼べない
+abbrev pub counted_in : Option (List Header) → Option ℕ
+counted_in headers = elim (lone_in (text "Transfer-Encoding") headers) [ some none ↦ told (lone_in (text "Content-Length") headers) | _ ↦ none ]
+
+-- 最初の `size` byte（リクエスト 1 つ分）の、最後の `count` byte
+abbrev pub last_of : (input : List ℕ) (size : ℕ) → (count : Option ℕ) → Option (List ℕ)
+last_of input size (some count) = cond (leb count size) (some (drop (size - count) (take size input))) none
+last_of _ _ none = none
+
+-- **長さ `size` のリクエストの本文。** chunked なら none
+abbrev pub body_in : (input : List ℕ) (size : ℕ) → Option (List ℕ)
+body_in input size = elim (parse_line input) [ some (_, _, rest) ↦ last_of input size (counted_in (parse_headers rest)) | none ↦ none ]

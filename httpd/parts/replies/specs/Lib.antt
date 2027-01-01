@@ -4,7 +4,7 @@
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
 pub from Rattle.core.specs.Numbers.Decimal use of_natural
-from Rattle.notes.types use Added, Found, Full, Listed, Missing, Reply, Stranger, TooLong
+from Rattle.notes.types use Added, Found, Full, Listed, Missing, NoLength, NotAllowed, Reply, Stranger, TooLong
 pub from Rattle.request.specs.Text use line, new_line, text
 from RattleGenerated.Prelude use Bool, List, [], cond, length, ◌++◌, ◌∷◌
 
@@ -52,6 +52,10 @@ unauthorized = plain "401 Unauthorized" ++ line "WWW-Authenticate: Bearer"
 abbrev pub created : (place : ℕ) → List ℕ
 created place = plain "201 Created" ++ (text "Location: /notes/" ++ (of_natural place ++ new_line))
 
+-- 405 には、使えるメソッドを示す `Allow` が要る（RFC 9110 15.5.6 節）
+abbrev pub not_allowed : (whole : Bool) → List ℕ
+not_allowed whole = plain "405 Method Not Allowed" ++ cond whole (line "Allow: GET, HEAD, POST") (line "Allow: GET, HEAD")
+
 -- 1 行目から、`Content-Length` の前まで
 abbrev pub start_of : Reply → List ℕ
 start_of Stranger = unauthorized
@@ -61,6 +65,8 @@ start_of (Added place) = created place
 start_of Missing = plain "404 Not Found"
 start_of Full = plain "409 Conflict"
 start_of TooLong = plain "413 Content Too Large"
+start_of (NotAllowed whole) = not_allowed whole
+start_of NoLength = plain "411 Length Required"
 
 abbrev pub body_of : Reply → List ℕ
 body_of Stranger = line "unauthorized"
@@ -70,6 +76,8 @@ body_of (Added place) = of_natural place ++ new_line
 body_of Missing = line "not found"
 body_of Full = line "too many notes"
 body_of TooLong = line "note too long"
+body_of (NotAllowed _) = line "method not allowed"
+body_of NoLength = line "length required"
 
 -- **応答の全体。** `stays` は接続を続けるか、`with_body` は本文も付けるか
 abbrev pub written : (stays with_body : Bool) → Reply → List ℕ
