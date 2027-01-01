@@ -1,2 +1,3 @@
 -- ほかのクレートからも使える証明。
 pub mod Alone
+pub mod Useful

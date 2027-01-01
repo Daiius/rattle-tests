@@ -5,7 +5,8 @@
 ### 実行ファイル（`servers/`）
 
 **本体は `web_file/`。** 新しい機能はここだけに足す。`epoll/` は、`web_file/` でまだ証明していないこと（下の `web_file/` の「保証しないこと」の、
-会話の進め方）を証明してあるので、手本として残している。それを `web_file/` に移したら消す。
+会話の進め方）を証明した例として残している。
+`web_file/` の会話は `async fn` で、待ちで止まったときに何をしたかを、いまの Rattle の契約では呼ぶ側に伝えられない。`epoll/` は会話を手で書いた状態機械にして、これを伝えている。
 その前に作った 3 つ（1 リクエストで終わる `server/` と `no_heap_parts/`、1 本ずつ処理する `listener/`）は、2026-12-30 に消した。git の履歴にある。
 
 | フォルダー | 待ち受け | 接続の扱い |
@@ -158,7 +159,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 ## `parts/notes/`: 自分の note だけが見える（ライブラリ、作りかけ）
 
-読むのは `specs/Lib.antt` の `answer`・`after` と、`lemmas/Alone.antt` の `alone`。
+読むのは `specs/Lib.antt` の `answer`・`after` と、`lemmas/Alone.antt` の `alone`、`lemmas/Useful.antt` の文。
 
 **ほかの人の頼みと note を全部取り除いても、自分が受け取る応答は変わらない**（`alone`）。note の表や頼みの列がどんなものでも成り立つ。
 日本語の law から始め、わざと間違えた小さな model で law の抜けを探してから、specs に移した。
@@ -169,9 +170,9 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 | 自分の note が同じなら、応答も、そのあとの自分の note も同じ | `same_answer`・`same_after` |
 | ほかの人の頼みは、自分の note を変えない | `others_leave` |
 | 一覧は自分の note の全部を、追加した順に返す。番号は自分の note の中で数える | `answer`（`respond` の契約） |
-| 追加は、4096 byte を超えるか、自分の note が 100 個なら断り、それ以外は必ず成功する | `answer`・`after`（同上） |
+| 追加は、4096 byte を超えるか、自分の note が 100 個なら断り、それ以外は必ず成功し、本人の一覧の最後に送ったとおりの 1 件だけが増える | `answer`・`after`（同上）、`accepted`・`too_long`・`full`・`kept` |
 | 追加のほかは、表を変えない | `after`（同上） |
-| token は全部の byte で比べる | `holder` の契約 |
+| 本人とみなすのは、全部の byte が一致する token を持つ人だけ。表にある token は、必ず誰かのものと分かる | `holder` の契約、`only_by_token`・`known_token` |
 
 まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること、`Authorization` の読み方、`Cache-Control: no-store`、
 応答が token の中身を映さないこと（`respond` は token を受け取らないが、HTTP の応答全体についてはまだ言っていない）。
@@ -181,7 +182,8 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 - **`respond` に渡す `caller` が、`holder` の答えであること。** 使う側が別の番号を渡せば、その人の note が見える。server を作るときに、その契約で言う。
 - 応答までの時間、メモリ不足で止まること、盗まれた token、server を動かす人から見えること。
 
-壊した版は 11 件（`broken/notes_*`）。
+壊した版は 11 件（`broken/notes_*`）。specs のほうを 1 か所ずつ間違えさせる `../tools/weaken_specs.py notes` では、9 か所すべてに補題が気付く。
+`Alone.antt` だけのときは 7 か所に気付かず、token の持ち主を取り違える specs も通っていた。`Useful.antt` はそれを塞ぐために足した。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 
@@ -463,7 +465,7 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 
 - 10 秒ちょうどに閉じること。会話が時計を読み直すのは `poll` されたときなので、2 秒ほど遅れうる。`main` が必ず `poll` することも、約束に入っていない。
 - 何も送らない接続が 32 本あれば、ほかはそれが時間切れになるまで待たされる。
-- 知らせのあった会話を必ず進めること、並んでいる接続を忘れないことは、約束に入っていない（`try_web_file.sh` で動かして確かめる）。
+- 知らせのあった会話を必ず進めること、並んでいる接続を忘れないこと、`epoll_wait` で眠るのが全部の会話が待ちのときだけであることは、約束に入っていない（動作は `try_web_file.sh` で確かめる）。
 - symlink をたどらないのは、最後の名前だけ。`public` という directory 自体が symlink なら、その先をたどる（`openat2` の `RESOLVE_BENEATH` を使っていない）。
 - **印が同じなら中身も同じこと。** 印は大きさとナノ秒の更新時刻で決まる。大きさも更新時刻も変えずに中身を変えれば、304 で古いものが見え続ける。
   Linux 6.13 以降の ext4・tmpfs などでは、fstat で見られたあとの書き換えに必ず新しい時刻が付く（[multigrain timestamps](https://docs.kernel.org/filesystems/multigrain-ts.html)）ので、

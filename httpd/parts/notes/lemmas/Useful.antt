@@ -1,0 +1,65 @@
+-- **役に立つこと。** `Alone.antt` だけなら、「いつも断る」でも成り立ってしまう。
+-- 読むのは `Owns` の定義と、それぞれの文だけでよい。契約の定義（`holder`・`fits` など）が正しいかを、別の言い方で確かめる。
+
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, length, ◌⊎◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.notes.specs.Lemmas.Alone use added_mine, next
+from Rattle.notes.specs use after, fits, has_room, holder, said, view
+from Rattle.notes.types use Add, Added, Full, Key, Note, TooLong
+from std.Logic use inl, inr
+from std.Path use ap, refl, ◌∙◌
+
+-- ---- 本人の決め方
+
+-- 表のどこかに、token が全部の byte で一致する `user` の行がある
+abbrev pub Owns : List Key → (sent : List ℕ) → (user : ℕ) → Type 0
+Owns [] _ _ = ⊥
+Owns (key ∷ rest) sent user = ((key.token ≡ sent) × (key.user ≡ user)) ⊎ Owns rest sent user
+
+-- **本人とみなすのは、その token を持つ人だけ**
+pub only_by_token : (keys : List Key) (sent : List ℕ) (user : ℕ) → holder keys sent ≡ Some user → Owns keys sent user
+only_by_token [] _ _ is = absurd cc
+only_by_token (key ∷ rest) sent user is = split (list_eq eqb key.token sent) alike is (only_by_token rest sent user)
+  where
+    alike : list_eq eqb key.token sent ≡ true → key.token ≡ sent
+    alike same = same_if_list_eq eqb key.token sent same (λ _ _ h. grind)
+    split : (b : Bool) → (b ≡ true → key.token ≡ sent) → cond b (Some key.user) (holder rest sent) ≡ Some user
+        → (holder rest sent ≡ Some user → Owns rest sent user)
+        → ((key.token ≡ sent) × (key.user ≡ user)) ⊎ Owns rest sent user
+    split true same is _ = inl (same refl, grind)
+    split false _ is later = inr (later is)
+
+-- **表にある token は、必ず誰かのものと分かる**
+pub known_token : (keys : List Key) (sent : List ℕ) (user : ℕ) → Owns keys sent user → holder keys sent ≡ None → ⊥
+known_token [] _ _ owns _ = elim owns [ ]
+known_token (key ∷ rest) sent user owns none = split (list_eq eqb key.token sent) unlike none (known_token rest sent user) owns
+  where
+    unlike : key.token ≡ sent → list_eq eqb key.token sent ≡ true
+    unlike same = ap (λ token. list_eq eqb token sent) same ∙ list_eq_itself eqb sent (λ _. grind)
+    split : (b : Bool) → (key.token ≡ sent → b ≡ true) → cond b (Some key.user) (holder rest sent) ≡ None
+        → (Owns rest sent user → holder rest sent ≡ None → ⊥)
+        → ((key.token ≡ sent) × (key.user ≡ user)) ⊎ Owns rest sent user → ⊥
+    split true _ is _ _ = absurd cc
+    split false same _ _ (inl it) = absurd (cc only (same it.0))
+    split false _ is never (inr later) = never later is
+
+-- ---- 追加
+
+pub accepted : (words : List ℕ) (mine : List (List ℕ)) → length words ≤ 4096 → length mine < 100
+    → said words mine ≡ Added (length mine)
+accepted words mine short room = grind
+
+pub too_long : (words : List ℕ) (mine : List (List ℕ)) → 4096 < length words → said words mine ≡ TooLong
+too_long words mine long = grind
+
+pub full : (words : List ℕ) (mine : List (List ℕ)) → length words ≤ 4096 → 100 ≤ length mine → said words mine ≡ Full
+full words mine short many = grind
+
+-- **受け付けた note は、本人の一覧の最後に、送ったとおりに 1 件だけ増える**
+pub kept : (user : ℕ) (words : List ℕ) (notes : List Note) → length words ≤ 4096 → length (view user notes) < 100
+    → view user (after (Some user) notes (Add words)) ≡ view user notes ++ words ∷ []
+kept user words notes short room = added_mine user words notes ∙ stays
+  where
+    stays : next words (view user notes) ≡ view user notes ++ words ∷ []
+    stays = grind
