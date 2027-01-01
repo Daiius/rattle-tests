@@ -1,0 +1,112 @@
+-- **note について、server 全体で言いたいこと。** コードには触れず、決まり（`IsNoteAnswer`）だけから導く。
+
+from RattleGenerated.Prelude use ThisTarget
+mod Privacy ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.notes.specs use answer, holder, view
+from Rattle.notes.specs.Lemmas.Alone use same_answer
+from Rattle.notes.types use Add, Ask, Note, Stranger
+from Rattle.replies.specs use written
+from Rattle.request.specs use bearer
+from Rattle.request.specs.Text use text
+from Rattle.web_file.crate.proofs.Meaning use heard_all
+from Rattle.web_file.specs.Notes use asked, caller_of, keys, shows_body
+from Rattle.web_file.specs.Rules use AllCameFrom, CameFrom, Hearing, IsNoteAnswer, IsReady, Responds, fixed, from_file, from_notes
+from RattleDenotation.Platform use Exchange
+from RattleDescriptions.Io.Sessions use Log, history
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ◌++◌, ◌∷◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- その note は `user` のもので、**`user` の token を持つリクエストが、ある接続に最後まで届いて、この中身の追加を頼んでいる**。
+-- `CameFrom` を使わずに書き下す。同じ定義を使うと、定義の間違いに一緒に引っかかる
+abbrev pub AddedBy : (log : Log) (user : ℕ) → Note → Type 0
+AddedBy log user note =
+    (note.owner ≡ user)
+    × (connection descriptor started served : ℕ) × (last : Option ℕ) × (calls later : List Exchange) × (input token : List ℕ)
+    × (calls ++ later ≡ history connection log) × Hearing calls descriptor started last input served × IsReady input
+    × (bearer input ≡ Some token) × (holder keys token ≡ Some user) × (asked input ≡ Some (Add note.words))
+
+abbrev pub AllMine : (log : Log) (user : ℕ) → List Note → Type 0
+AllMine _ _ [] = Unit {0}
+AllMine log user (note ∷ rest) = AddedBy log user note × AllMine log user rest
+
+-- 送り主が分かったなら、token を 1 つ名乗り、それが表にある
+by_token : (input : List ℕ) (user : ℕ) → caller_of input ≡ Some user → (token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
+by_token input user is = go (bearer input) refl is
+  where
+    go : (sent : Option (List ℕ)) → bearer input ≡ sent → elim sent [ Some token ↦ holder keys token | None ↦ None ] ≡ Some user
+        → (token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
+    go (Some token) sent known = (token, sent, known)
+    go None _ never = absurd (cc only never)
+
+added_by : (log : Log) (user : ℕ) (note : Note) → note.owner ≡ user → CameFrom log note → AddedBy log user note
+added_by log user note owned (input, (connection, descriptor, served, calls, later, joined, has_heard), caller, asks) =
+    let (ready, started, last, hearing) = heard_all calls descriptor input has_heard in
+    let (token, sent, known) = by_token input user (caller ∙ ap Some owned) in
+    (owned, connection, descriptor, started, served, last, calls, later, input, token, joined, hearing, ready, sent, known, asks)
+
+mine : (user : ℕ) → List Note → List Note
+mine _ [] = []
+mine user (note ∷ rest) = cond (eqb note.owner user) (note ∷ mine user rest) (mine user rest)
+
+are_mine : (log : Log) (user : ℕ) (notes : List Note) → AllCameFrom log notes → AllMine log user (mine user notes)
+unfolding mine
+are_mine _ _ [] _ = tt
+are_mine log user (note ∷ rest) (this, others) = go (eqb note.owner user) refl (are_mine log user rest others)
+  where
+    go : (b : Bool) → eqb note.owner user ≡ b → AllMine log user (mine user rest) → AllMine log user (cond b (note ∷ mine user rest) (mine user rest))
+    go true is later = (added_by log user note (grind only is) this, later)
+    go false _ later = later
+
+same_view : (user : ℕ) (notes : List Note) → view user (mine user notes) ≡ view user notes
+unfolding mine
+same_view _ [] = refl
+same_view user (note ∷ rest) = go (eqb note.owner user) refl (same_view user rest)
+  where
+    go : (b : Bool) → eqb note.owner user ≡ b → view user (mine user rest) ≡ view user rest
+        → view user (cond b (note ∷ mine user rest) (mine user rest)) ≡ cond b (note.words ∷ view user rest) (view user rest)
+    go true is later = ap (λ it. cond it (note.words ∷ view user (mine user rest)) (view user (mine user rest))) is ∙ ap (λ it. note.words ∷ it) later
+    go false _ later = later
+
+-- note の場所への応答は、`IsNoteAnswer` だけ。決まったページでも file でもない
+only_note_answers : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ) (ask : Ask)
+    → asked input ≡ Some ask → Responds log today input stays false changed response → IsNoteAnswer log input stays response × (changed ≡ None)
+only_note_answers _ _ _ _ _ _ _ _ (from_notes _ _ it) = (it, refl)
+only_note_answers _ _ _ _ _ _ _ is (fixed _ nothing _) = absurd (cc only (is, nothing))
+only_note_answers _ _ _ _ _ _ _ is (from_file _ _ _ _ _ nothing _ _ _) = absurd (cc only (is, nothing))
+
+-- **本人への応答は、本人が自分の token で追加した note だけから決まる。** ほかの人の note は、応答の byte 列に何の影響も与えない
+pub only_mine : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (user : ℕ)
+    → caller_of input ≡ Some user → IsNoteAnswer log input stays response
+    → (ask : Ask) × (own : List Note) × (asked input ≡ Some ask) × AllMine log user own
+      × (response ≡ written stays (shows_body input) (answer (Some user) own ask))
+only_mine log input stays response user is (ask, notes, asks, all, answers) =
+    (ask, mine user notes, asks, are_mine log user notes all,
+      answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) is
+      ∙ ap (written stays (shows_body input)) (same_answer user ask notes (mine user notes) (sym (same_view user notes))))
+
+-- **token のない人、知らない token の人への応答は、note によらず同じ 401**
+pub nothing_to_strangers : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ)
+    → caller_of input ≡ None → IsNoteAnswer log input stays response → response ≡ written stays (shows_body input) Stranger
+nothing_to_strangers _ input stays _ is (ask, notes, _, _, answers) =
+    answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) is
+
+-- HEAD への応答にだけ、本文がない
+head_only : (shows_body (text "HEAD /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ false) × (shows_body (text "GET /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ true)
+    × (shows_body (text "HEADS /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ true)
+head_only = (refl, refl, refl)
+
+-- 試すための token の表
+who : (caller_of (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer ann-token\r\n\r\n") ≡ Some 1)
+    × (caller_of (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer bob-token\r\n\r\n") ≡ Some 2)
+    × (caller_of (text "GET /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ None)
+who = (refl, refl, refl)
+
+-- 決まったページと file は、note の場所でないときにだけ返す
+fixed_elsewhere : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ)
+    → Responds log today input stays false changed response → (asked input ≡ None) ⊎ IsNoteAnswer log input stays response
+fixed_elsewhere _ _ _ _ _ _ (from_notes _ _ it) = inr it
+fixed_elsewhere _ _ _ _ _ _ (fixed _ nothing _) = inl nothing
+fixed_elsewhere _ _ _ _ _ _ (from_file _ _ _ _ _ nothing _ _ _) = inl nothing

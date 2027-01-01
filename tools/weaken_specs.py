@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""約束（specs）を 1 か所ずつ間違えさせ、約束だけを試す補題（`proofs/Meaning.antt`・`proofs/Guarantee.antt`・`lemmas/`）が気付くかを見る。
+"""約束（specs）を 1 か所ずつ間違えさせ、約束だけを試す補題（`proofs/Meaning.antt`・`proofs/Privacy.antt`・`proofs/Guarantee.antt`・`lemmas/`）が気付くかを見る。
 
 コードではなく仕様のほうを変えるので、「約束のどこが、どの補題にも守られていないか」が分かる。変え方は 2 通り。
   条件  条件を 1 つずつ外す
@@ -34,7 +34,7 @@ CRATES = {
     "replies": ("httpd/parts/replies", ["Lib"], "add"),
     "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges", "Dates", "Bearer", "Body"], "is_blank"),
     "web": ("runtime/servers/web", ["Talking"], "may_stay"),
-    "web_file": ("httpd/servers/web_file", ["Rules"], "has_passed"),
+    "web_file": ("httpd/servers/web_file", ["Rules", "Notes"], "has_passed"),
 }
 # `request` では、文法（`Grammar`・`Chunked`）と計算方法（`Parse`・`Walk`）が食い違わないことを `lemmas/` が見る。
 # しかし、両方が使う定義の間違いは、たまたま証明の書き方に引っかかったときしか `lemmas/` では落ちない。
@@ -209,7 +209,7 @@ def trial(folder, crate, rules, text, alone):
         # コードの証明は空にしたので、終了コードでは分からない
         noticed = bool(re.search(rf"proofs/{EXAMPLES[crate]}\.antt:\d+", log))
         return bool(re.search(r"^found \d+ error", log, re.M)) and not re.search(r"\.antt:\d+", log), noticed, log
-    return ran.returncode == 0, bool(re.search(r"(proofs/Meaning|lemmas/\w+)\.antt:\d+", log)), log
+    return ran.returncode == 0, bool(re.search(r"(proofs/(?:Meaning|Privacy)|lemmas/\w+)\.antt:\d+", log)), log
 
 
 def changes_of(crate, whole):

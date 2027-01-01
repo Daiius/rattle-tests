@@ -15,7 +15,9 @@ from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read
 from Rattle.std.specs.System.Sockets use address_bytes
+from Rattle.web_file.specs.Notes use asked
 from Rattle.web_file.specs.Rules use
+    from_notes,
     Between, CanSend, Draining, Fetched, FetchedIn, Found, HasHeard, Hearing, IsNext, IsNothingYet, IsReady, IsRight, Loading, MayDescribe, MayDrain, MayHear, MayLoad, MaySay, MayShut, MayStop, OpensFile, Reads, Responds, Saying, Says, Serving, Wants, changed_for, changed_in, date_in, dated, dates, told, today_at, today_of, written_at,
     accept_flags, address, accepted, accepts, adds, answered, answering, asks_clock, begins, binds, blocks, catches, checked, clocked, closes, creates, described, describes, drained, drains, file_answer, failed, fixed, from_file, full, half_closed, has_it, heard, hears, is_after, is_by, is_late, listening, listens, loaded, loads, missing, no_file, no_status, not_file, opens, oversized,
     AllClosed, Exits, is_accept, broken, called, is_broken, is_marked, is_told, phase, preparing, serving, stop_signals,
@@ -205,7 +207,7 @@ saying_just_checked _ _ _ _ _ _ _ _ _ _ (timed _ _ _ _ _ before _ _ _ _ clock _ 
 -- ---- 何に、どう応答するか（answers_early、forgets_late、says_close_then_stays、claims_keep_alive）
 
 -- 時間切れでないなら、`input` はその接続から実際に届いたもので、リクエストはそろっている
-heard_all : {served : ℕ} (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → HasHeard calls descriptor input false served
+pub heard_all : {served : ℕ} (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → HasHeard calls descriptor input false served
     → IsReady input × (started : ℕ) × (last : Option ℕ) × Hearing calls descriptor started last input served
 heard_all _ _ _ (whole_request _ _ _ started last hearing ready) = (ready, started, last, hearing)
 
@@ -214,11 +216,12 @@ late_is_408 : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool)
     → (stays ≡ false) × (changed ≡ none) × (response ≡ late_answer input)
 late_is_408 _ _ _ _ _ _ timed_out = (refl, refl, refl)
 
--- file でない応答に書いてある「続ける/閉じる」は、実際にそうするかと同じ
-says_what_it_does : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ) → wanted input ≡ none
+-- file でも note でもない応答に書いてある「続ける/閉じる」は、実際にそうするかと同じ
+says_what_it_does : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ) → asked input ≡ none → wanted input ≡ none
     → Responds log today input stays false changed response → (response ≡ respond stays input) × (changed ≡ none)
-says_what_it_does _ _ _ _ _ _ _ (fixed _ _) = (refl, refl)
-says_what_it_does _ _ _ _ _ _ nothing (from_file _ _ _ _ _ is _ _) = absurd (cc only (nothing, is))
+says_what_it_does _ _ _ _ _ _ no_note _ (from_notes _ _ (_, _, is, _, _)) = absurd (cc only (no_note, is))
+says_what_it_does _ _ _ _ _ _ _ _ (fixed _ _ _) = (refl, refl)
+says_what_it_does _ _ _ _ _ _ _ nothing (from_file _ _ _ _ _ _ is _ _) = absurd (cc only (nothing, is))
 
 -- 「続ける」と伝えたなら、時間切れではなく、届いたのはちょうど 1 リクエスト分で、client も閉じるよう頼んでいない。応答も、まだ 99 個目までである
 stays_when_it_may : {served : ℕ} (late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ)
@@ -287,15 +290,16 @@ late_means_late _ _ _ (ran_out _ _ _ started now hearing is _) = (started, now, 
 
 -- ---- 応答と file のつながり（opens_unasked、always_unmodified など）
 
--- 頼まれた file への応答は、**この process がその名前で開いて得た結果**から作られ、その結果は条件に合っている
+-- note の場所ではない、頼まれた file への応答は、**この process がその名前で開いて得た結果**から作られ、その結果は条件に合っている
 answers_the_file : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response name : List ℕ) (with_body : Bool)
-    → wanted input ≡ some (name, with_body) → Responds log today input stays false changed response
+    → asked input ≡ none → wanted input ≡ some (name, with_body) → Responds log today input stays false changed response
     → (asked : List ℕ) × (body : Bool) × (file : ℕ) × (found : Found) × (wanted input ≡ some (asked, body))
       × FetchedIn log file asked found × IsRight today input found × (response ≡ file_answer stays input asked body found)
       × (changed ≡ changed_in found)
-answers_the_file _ _ _ _ _ _ _ _ is (fixed _ nothing) = absurd (cc only (is, nothing))
-answers_the_file _ _ _ _ _ _ _ _ _ (from_file _ asked body file found wants fetched right) =
-    (asked, body, file, found, wants, fetched, right, refl, refl)
+answers_the_file _ _ _ _ _ _ _ _ no_note _ (from_notes _ _ (_, _, is, _, _)) = absurd (cc only (no_note, is))
+answers_the_file _ _ _ _ _ _ _ _ _ is (fixed _ _ nothing) = absurd (cc only (is, nothing))
+answers_the_file _ _ _ _ _ _ _ _ _ _ (from_file _ name body file found _ wants fetched right) =
+    (name, body, file, found, wants, fetched, right, refl, refl)
 
 -- ---- どの system call にも、許される理由がある（opens_unasked、shuts_after_cut、sends_when_late）
 

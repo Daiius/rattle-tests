@@ -27,9 +27,9 @@
 | `talk/` | **接続 1 本の会話の約束**（実行するコードはない）。`epoll/` がこれを満たす |
 | `journal/` | アクセスログの 1 行を組み立てる。`epoll/` と `web_file/` が使う |
 | `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
-| `notes/` | 利用者ごとの note を預かり、自分の note だけを見せる。通信はしない。使うのは今は `servers/replay` だけ |
-| `replies/` | `notes` の応答を、HTTP の byte 列にする。通信はしない。使う server はまだない |
-| `asks/` | リクエストを `notes` への頼みに変える。通信はしない。使う server はまだない |
+| `notes/` | 利用者ごとの note を預かり、自分の note だけを見せる。通信はしない。使うのは `servers/web_file` と `servers/replay` |
+| `replies/` | `notes` の応答を、HTTP の byte 列にする。通信はしない。使うのは `servers/web_file` |
+| `asks/` | リクエストを `notes` への頼みに変える。通信はしない。使うのは `servers/web_file` |
 
 依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
 
@@ -53,7 +53,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try_requests.sh`（リクエストごとの応答。111 項目）、`try_slow_client.sh`（送信の timeout）、`try_epoll.sh`（`epoll` の並行動作）、`try_keepalive.sh`（keep-alive）、
-  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）。どれも 1 分以内に終わり、並べて実行できる。
+  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）、`try_notes.sh`（`web_file` の note の API。25 項目）。どれも 1 分以内に終わり、並べて実行できる。
   `try_requests.sh` と `try_slow_client.sh` は `web_file` を試し、引数に `epoll` を付けるとその版を試す。`try_keepalive.sh` は逆で、`web_file` を付ける
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`web_file` は `Date` を付ける。`epoll` と `web_file` はアクセスログを書く（捨て先は `/dev/null`）。
@@ -163,7 +163,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 - llhttp と同じ所を同じように間違えていて、一覧にもないもの。
 - 前段に置く proxy が llhttp と違う読み方をする場合。比べた相手は 1 つだけである。
 
-## `parts/notes/`: 自分の note だけが見える（ライブラリ、作りかけ）
+## `parts/notes/`: 自分の note だけが見える（ライブラリ）
 
 読むのは `specs/Lib.antt` の `answer`・`after` と、`lemmas/Alone.antt` の `alone`、`lemmas/Useful.antt` の文。
 
@@ -182,18 +182,18 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 `Authorization` の読み方は `parts/request` の `bearer` の契約で言う。
 
-まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること、
-応答が token の中身を映さないこと（`respond` も、応答を byte 列にする `parts/replies` も token を受け取らないが、server 全体についてはまだ言っていない）。
+まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること。
+応答が token の中身を映さないことは、`respond` も `parts/replies` も token を受け取らないことから分かるが、補題にはしていない。
 
 述べないこと:
 
-- **`respond` に渡す `caller` が、`holder` の答えであること。** 使う側が別の番号を渡せば、その人の note が見える。server を作るときに、その契約で言う。
+- **`respond` に渡す `caller` が、`holder` の答えであること。** 使う側が別の番号を渡せば、その人の note が見える。`web_file` では、その契約（`IsNoteAnswer`）が言う。
 - 応答までの時間、メモリ不足で止まること、盗まれた token、server を動かす人から見えること。
 
 壊した版は 11 件（`broken/notes_*`）。specs のほうを 1 か所ずつ間違えさせる `../tools/weaken_specs.py notes` では、9 か所すべてに補題が気付く。
 `Alone.antt` だけのときは 7 か所に気付かず、token の持ち主を取り違える specs も通っていた。`Useful.antt` はそれを塞ぐために足した。
 
-## `parts/replies/`: note の応答を HTTP の形にする（ライブラリ、作りかけ）
+## `parts/replies/`: note の応答を HTTP の形にする（ライブラリ）
 
 読むのは `specs/Lib.antt` の `start_of`・`body_of`・`page`。応答の全文の例は `proofs/Meaning.antt` にある。
 
@@ -216,7 +216,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 壊した版は 8 件（`broken/replies_*`）。
 
-## `parts/asks/`: リクエストを note への頼みにする（ライブラリ、作りかけ）
+## `parts/asks/`: リクエストを note への頼みにする（ライブラリ）
 
 読むのは `specs/Lib.antt` の `spot_of` と `ask_at`。リクエストの例は `proofs/Meaning.antt` にある。
 
@@ -559,3 +559,25 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - 補題が気付いても、その値が望ましい値かどうかまでは分からない。10 秒や 64 KiB は、決めた値と同じだと言っているだけである。
 
 補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（26 件）で見る。
+
+### note の API
+
+`/notes` と `/notes/番号` への頼みには、`parts/notes` の表で答える。token と表は、全部の接続が共有する。読むのは `specs/Rules.antt` の `IsNoteAnswer` と、
+`proofs/Privacy.antt` の文。
+
+- **本人への応答は、本人が自分の token で追加した note だけから決まる**（`only_mine`）。ほかの人の note は、応答の byte 列に何の影響も与えない。
+  「追加した」とは、その token を名乗るリクエストが、ある接続に最後まで届いて、その中身の追加を頼んでいること（`AddedBy`）。
+- **token がない人と、知らない token の人への応答は、note によらず同じ 401**（`nothing_to_strangers`）。
+- note の場所への応答はこれだけで、`public/notes` という file があっても返さない（`only_note_answers`）。
+
+表がいつ誰に書き換えられたかは追わない。代わりに、表の型が「どの note にも出どころがある」という、実行時には残らない条件を持つ。
+一度成り立てば変わらない事実なので、ほかの接続が表を書き換えても壊れない。表を取り出して戻すまでの間に待ちはない。
+
+note について述べないこと:
+
+- **答えに使った表が、いまの表であること。** 自分の note をなくす実装でも、古い表で答える実装でも、契約には反しない。ほかの人の note が混ざらないことには影響しない。
+  追加した note が見えることは、`try_notes.sh` で動かして確かめる。
+- 保存。表はメモリの中だけにあり、終わると消える。
+
+**token はまだ、試すための決まった値である**（`specs/Notes.antt` の `keys`）。source に書いてあるので秘密ではない。起動時に読み込む形にするまで、試すほかには使わない。
+note のほかのページと file は、これまでどおり token なしで返す。1 つの note は 2048 byte まで。受け取れるのは、ヘッダーも含めて 4096 byte までである。

@@ -356,6 +356,15 @@ WEB_FILE = {
     "forgets_running": ("待ちの途中の会話を slot に戻さず、閉じずに忘れる。", "                    slots[number] = Some(running);", "                    slots[number] = None;\n                    std::mem::forget(running);"),
     "mistakes_arrival": ("新しい接続の知らせを、終わるように頼まれたと読み違える。", "                arrived = true;\n", "                arrived = true;\n                called = true;\n"),
     "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]"),
+    # ---- note。部品の中の間違いは、`notes`・`replies`・`asks`・`request` の版で確かめる
+    "notes_as_first": ("誰にでも、利用者 1 として答える。", "let caller = caller_of(book, request);", "let caller = Some(1);", ["answer_note-invariant_of", "answer_note-returns"]),
+    "notes_planted": ("頼まれていない note を、利用者 1 のものとして足す。", "    let reply = reply_to(caller,", "    notes.push(Note { owner: 1, words: Vec::new() });\n    let reply = reply_to(caller,",
+                      ["answer_note-invariant_of", "answer_note-returns"]),
+    "notes_reads_leftover": ("届いた分だけでなく、置き場の全部を読む。同じ接続の前のリクエストの token で答えうる。", "answer_note(book, request, stays)", "answer_note(book, &input, stays)",
+                             ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
+    "notes_from_file": ("note への頼みに、`public/notes` という file で答える。token は見ない。", "answer_note(book, request, stays)", "{\n            let nothing: Option<Vec<u8>> = None;\n            nothing\n        }", ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
+    "notes_say_stay": ("note の応答では、閉じるときにも「閉じる」と伝えない。", "write(&mut page, stays, shows_body(request), &reply);", "write(&mut page, true, shows_body(request), &reply);", ["answer_note-returns"]),
+    "notes_drop_date": ("note の応答に `Date` を付けない。", "stamp(page, size, today)", "stamp(page, size, None)", ["converse-send-requires-clause-answers"]),
 }
 
 

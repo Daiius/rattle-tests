@@ -2,7 +2,9 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.dates.specs use end_of_time
 from Rattle.files.specs use largest
-from Rattle.web_file.specs.Rules use Between, FetchedIn, Found, Dated, HasHeard, HasLogged, IsLog, MayShut, MayStay, Reads, Saying, Says, Wants, is_past, log_of, missing, most, read, stale, today_of, too_large, unread
+from Rattle.notes.types use Note
+from Rattle.web_file.specs.Notes use asked
+from Rattle.web_file.specs.Rules use AllCameFrom, Heard, IsNoteAnswer, Between, FetchedIn, Found, Dated, HasHeard, HasLogged, IsLog, MayShut, MayStay, Reads, Saying, Says, Wants, is_past, log_of, missing, most, read, stale, today_of, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Added, IsOver, IsWrite, Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Time use reading
@@ -11,7 +13,7 @@ from std.Bool use Bool
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start
 use Rattle.web_file.types as types
-from native.List use length, take
+from native.List use drop, length, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -132,3 +134,18 @@ IsDone connection = MayShut connection.session.calls connection.descriptor
 -- ログに `bytes` を書こうとした。書けたかどうかは問わない
 abbrev pub Logs : (before : Session) (bytes : List ℕ) (after : Session) → Type 0
 Logs before bytes after = (call : Exchange) × IsWrite 1 bytes call × Added before call after
+
+abbrev pub HeardFromNowOn : Run → (input : List ℕ) → Type 0
+HeardFromNowOn run input = FromNowOn run λ now. Heard now input
+
+-- どの note にも出どころがある
+abbrev pub AreHonest : Run → List Note → Type 0
+AreHonest run notes = FromNowOn run λ now. AllCameFrom now notes
+
+-- note への応答。先頭の 37 byte は、`Date` の行を入れる場所。`none` なら、note の場所への頼みではない
+abbrev pub AnswersNote : Run → (input : List ℕ) (stays : Bool) → Option (List ℕ) → Type 0
+AnswersNote _ input _ none = asked input ≡ none
+AnswersNote run input stays (some page) = (37 ≤ length page) × FromNowOn run λ now. IsNoteAnswer now input stays (drop 37 page)
+
+abbrev pub run_of : OpenFile → Run
+run_of file = file.session.run

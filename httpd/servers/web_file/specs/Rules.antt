@@ -6,6 +6,9 @@ from Rattle.answers.specs use late_answer
 from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.dates.specs use end_of_time, noted, read_date, stamped
 from Rattle.journal.specs use line
+from Rattle.notes.specs use answer
+from Rattle.notes.types use Add, Ask, Note
+from Rattle.replies.specs use written
 from Rattle.files.specs use largest, located, not_modified, not_the_same, outside, partial_page, path_of, tag_of, tagged_page
 from Rattle.request.specs use asks_range, lacks_tag, modified_since, names_tag, unmodified_since
 from Rattle.std.specs.Lemmas.Fs use Means
@@ -16,6 +19,7 @@ from Rattle.std.specs.System.Fs.Clauses use IsSocket
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Time use reading
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of
+from Rattle.web_file.specs.Notes use asked, caller_of, shows_body
 from RattleDenotation.Platform use Exchange, SystemRequest
 pub from RattleDescriptions.Io.Sessions use own_calls
 from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
@@ -332,13 +336,39 @@ pub data Draining : (calls : List Exchange) (descriptor started : ℕ) (last : O
       → Draining calls descriptor started last total → IsRead descriptor size call → IsNothingYet call
       → Draining (calls ++ [ call ]) descriptor started none total
 
--- `input` への正しい応答。時間切れなら 408 だけ。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの
+-- ---- note
+
+-- `input` は、ある接続に実際に届いた、そろったリクエストである
+abbrev pub Heard : (log : Log) (input : List ℕ) → Type 0
+Heard log input =
+    (connection descriptor served : ℕ) × (calls later : List Exchange)
+    × (calls ++ later ≡ history connection log) × HasHeard calls descriptor input false served
+
+-- **その note には出どころがある。** 持ち主の token を持つリクエストが、この中身の追加を頼んだ
+abbrev pub CameFrom : (log : Log) → Note → Type 0
+CameFrom log note =
+    (input : List ℕ) × Heard log input × (caller_of input ≡ some note.owner) × (asked input ≡ some (Add note.words))
+
+abbrev pub AllCameFrom : (log : Log) → List Note → Type 0
+AllCameFrom _ [] = Unit {0}
+AllCameFrom log (note ∷ rest) = CameFrom log note × AllCameFrom log rest
+
+-- note への頼みの、正しい応答。**出どころのある note だけからなる、ある表での答え**である。
+-- そこから「本人には、本人が自分の token で追加した note しか見せない」が出る（`proofs/Privacy.antt`）。その表が、いまの表だとは言っていない
+abbrev pub IsNoteAnswer : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → Type 0
+IsNoteAnswer log input stays response =
+    (ask : Ask) × (notes : List Note) × (asked input ≡ some ask) × AllCameFrom log notes
+    × (response ≡ written stays (shows_body input) (answer (caller_of input) notes ask))
+
+-- `input` への正しい応答。時間切れなら 408 だけ。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの。
+-- **note の場所への頼みには、`IsNoteAnswer` だけ。** `public/notes` という file があっても、それは返さない
 -- `today` は、条件の日付を読むときの時刻。`changed` は、応答で伝えてよい更新時刻
 pub data Responds (log : Log) (today : Option ℕ) (input : List ℕ) : (stays late : Bool) (changed : Option ℕ) (response : List ℕ) → Type 0 where
   timed_out : Responds log today input false true none (late_answer input)
-  fixed : (stays : Bool) → wanted input ≡ none → Responds log today input stays false none (respond stays input)
+  from_notes : (stays : Bool) (response : List ℕ) → IsNoteAnswer log input stays response → Responds log today input stays false none response
+  fixed : (stays : Bool) → asked input ≡ none → wanted input ≡ none → Responds log today input stays false none (respond stays input)
   from_file : (stays : Bool) (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Found)
-      → wanted input ≡ some (name, with_body) → FetchedIn log file name found → IsRight today input found
+      → asked input ≡ none → wanted input ≡ some (name, with_body) → FetchedIn log file name found → IsRight today input found
       → Responds log today input stays false (changed_in found) (file_answer stays input name with_body found)
 
 -- 実際に送る応答。正しい応答に、いま読んだ時刻の `Date` を入れたもの（RFC 9110 6.6.1 節）。時計が読めなければ、`Date` は付けない。
