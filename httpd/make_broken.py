@@ -344,8 +344,8 @@ WEB_FILE = {
     "leaves_open": ("頼まれたら、まだ開いている接続があっても 0 で終わる。", "if stopping && is_empty {", "if stopping {", ["main-returns-then-is_empty"]),
     "forgets_unwatched": ("epoll に登録できなかった接続を、閉じずに忘れる。",
                           "                            has_news = true;\n                        }",
-                          "                            has_news = true;\n                        } else {\n                            std::mem::forget(connection);\n                        }"),
-    "forgets_running": ("待ちの途中の会話を slot に戻さず、閉じずに忘れる。", "                    slots[number] = Some(running);", "                    std::mem::forget(running);"),
+                          "                            has_news = true;\n                        } else {\n                            std::mem::forget(connection);\n                        }", ["main-loop-number-preserved"]),
+    "forgets_running": ("待ちの途中の会話を slot に戻さず、閉じずに忘れる。", "                    slots[number] = Some(running);", "                    std::mem::forget(running);", ["main-loop-number-preserved"]),
     "mistakes_arrival": ("新しい接続の知らせを、終わるように頼まれたと読み違える。", "                arrived = true;\n", "                arrived = true;\n                called = true;\n"),
     "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]"),
 }

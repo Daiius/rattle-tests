@@ -1435,10 +1435,11 @@ goal epoll_ctl_del-always, line 668 : AtEveryEvent (λ now. os-linux-epoll_ctl_d
 
 ## web_file_forgets_running
 
-source: `868c7bcd40c6ff4a`、Rattle: `2d965fc88`
+source: `8e63ef1e48bfe6d9`、Rattle: `2d965fc88`
 
 ```
-error: `record {if-is_pending : record {is : Equal {𝓁} Bool way.is_pending.result true}; forget : record {result : ⊤}; in_a_hurry-is : Equal {𝓁} Bool way.if-is_
+error: `main` has goals that its tactic doesn't prove
+goal loop-number-preserved, line 626 : main.loop-number { this-call = this-call; args = args; listener = after-if-called.listener; epoll = in-Some.field-0.1; co
 ```
 
 ## web_file_forgets_sigterm
@@ -1459,10 +1460,11 @@ error: `record {connection : net-logged-Connection-Value; log : io-session-Stdou
 
 ## web_file_forgets_unwatched
 
-source: `12631ca0b3694e76`、Rattle: `2d965fc88`
+source: `b51199084cdd5a0c`、Rattle: `2d965fc88`
 
 ```
-error: `record {in-Ok : record {field-0 : net-logged-Connection-Value; is : Equal {𝓁} (result-Result-Value net-logged-Connection-Value io-Errno-Value) way.accep
+error: `main` has goals that its tactic doesn't prove
+goal loop-number-preserved, line 626 : main.loop-number { this-call = this-call; args = args; listener = after-if-called.listener; epoll = in-Some.field-0.1; co
 ```
 
 ## web_file_from_the_future
