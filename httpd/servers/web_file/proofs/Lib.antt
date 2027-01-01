@@ -6,6 +6,7 @@ pub mod Files
 pub mod Meaning
 pub mod Naming
 pub mod Pieces
+pub mod Table
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web_file.crate.needs as needs
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
@@ -13,16 +14,19 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌
 from Rattle.answers.specs use is_ready, late_answer, persists, respond, wanted
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some
 from Rattle.web_file.crate.proofs.Pieces use drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
-from Rattle.web_file.crate.proofs.Ending use IsAt, after_wait, beyond, is_there, moves, not_broken, quiet, rests_at, same_end, settled, told_is, within
+from Rattle.web_file.crate.proofs.Ending use IsAt, after_wait, beyond, is_there, moves, none_accepted, refused_is_over, not_broken, quiet, rests_at, same_end, settled, told_is, within
 from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, opened_ok, path_built, run_kept, tagged, was_no_status, was_opened, was_status
+from Rattle.web_file.crate.invariants use Reaches
+from Rattle.web_file.crate.proofs.Table use AllSettled, AreEmpty, Holds, change, ends_closed, none_is, one_more, past, pending_is, polled, put, ready_is, set_twice, still_empty, took
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
 from Rattle.journal.specs use line
 from RattleGuarantees.Calls use is_named
 from Rattle.web_file.specs.Rules use
-    IsLog, are_writes, log_of, logs, Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, HasLogged, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Says, Dated, dated, dates, today_of, told, Serving, accepted, answered, listening,
+    IsLog, accept_flags, are_writes, log_of, logs, Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, HasLogged, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Says, Dated, dated, dates, today_of, told, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, blocks, catches, checked, closes, creates, fixed, from_file, full, heard, hears,
     is_late, describes, file_answer, IsRight, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, stops, is_broken, is_marked, is_told, is_wait, is_accept, is_within, phase, next_phase, own_calls, serving, called, preparing, Phase, MayStop, timed, timed_out,
     waited, waits, watches, watches_again, whole, whole_request
-from Rattle.web_file.specs.Steps use AllBegun, Came, Beside, Checks, IsBetween, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs, WantedFromNowOn, found_as
+from Rattle.web_file.specs.Steps use AllBegun, Came, Beside, Checks, IsBetween, IsClosed, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs, WantedFromNowOn, found_as
 from Rattle.web_file.specs use date_in, instant
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Fs.Paths use done
@@ -36,7 +40,7 @@ from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.dates.specs use noted, stamped
 from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.System.Fs.Clauses use
-    Starts, IsAccept, Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok, next, progress
+    Starts, IsAccept, Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, file_for, if_ok, next, progress
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start, history
@@ -47,7 +51,7 @@ from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
 from native.Bool use eqb
 from RattleLanguage.Target use address_space
-from native.List use drop, get_elem?, get_or, length, length-append, length-drop, length-replicate, take
+from native.List use drop, get_elem?, get_or, length, length-append, length-drop, length-replicate, set, take
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
 from std.Bool use Bool, beq, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -485,18 +489,21 @@ take_all (suc count) (x ∷ rest) few = ap (x ∷◌) (take_all count rest (omeg
 
 mod _ {𝓁} where
   pub send-returns : needs.send-returns-goal {𝓁}
-  send-returns generics known = record { lower = λ it_stays.
+  send-returns generics known =
       let inv = known.loop-start.invariant in
       let response = known.args.response.now in
       let connection = known.loop-start.connection.file in
       let all_sent : take known.loop-start.start response ≡ response =
         take_all known.loop-start.start response (omega only (known.loop-start-test.is, known.len.ensures.value)) in
       let first = known.args.connection.old.file in
-      subst (λ it. IsSame first it.file × SaidAll known.args.stays first it.file response)
-        (sym known.end-connection)
-        (inv.4, λ late input today served has_heard may_stay. (instant known.in-Ok.field-0, inv.2,
-          subst (λ sent. Saying known.args.stays late input today response connection.session.calls connection.descriptor (instant known.in-Ok.field-0) inv.2 sent served)
-            all_sent (inv.3 late input today served has_heard may_stay))) }
+      record { lower = record {
+        same = subst (λ it. IsSame first it.file) (sym known.end-connection) inv.4;
+        said = λ _.
+            subst (λ it. SaidAll known.args.stays first it.file response) (sym known.end-connection)
+              (λ late input today served has_heard may_stay. (instant known.in-Ok.field-0, inv.2,
+                subst (λ sent. Saying known.args.stays late input today response connection.session.calls connection.descriptor (instant known.in-Ok.field-0) inv.2 sent served)
+                  all_sent (inv.3 late input today served has_heard may_stay)));
+      } }
 
 -- ---- 残りを読み捨てる
 
@@ -561,7 +568,7 @@ mod _ {𝓁} where
       let moved : Draining (half.session.calls ++ [ clock ]) half.descriptor (reading clock) (some (reading clock)) 0 =
         subst (λ file. Draining (file.session.calls ++ [ clock ]) file.descriptor (reading clock) (some (reading clock)) 0)
           shut.made.is base in
-      (known.requires.room, kept_log made, some (reading clock),
+      (known.requires.room, still_same {first = old} (still_same {first = old} (refl, refl, refl, known.requires.made) shut.made) made, some (reading clock),
         subst (λ started. Draining new.session.calls new.descriptor started (some (reading clock)) 0) (sym at)
           (subst (λ file. Draining file.session.calls file.descriptor (reading clock) (some (reading clock)) 0) made.is
             moved))
@@ -597,7 +604,8 @@ mod _ {𝓁} where
                 (subst (λ file. Draining file.session.calls file.descriptor started none total) made.is
                   (paused _ _ _ _ _ _ call draining isread nothing))
         ] in
-      (known.read.ensures.same_length ∙ inv.0, kept_log made, none, moved)
+      (known.read.ensures.same_length ∙ inv.0,
+        still_same {first = known.args.connection.old.file} (still_same {first = known.args.connection.old.file} inv.1 asked) made, none, moved)
 
 -- ---- file を開いて読む
 
@@ -1130,7 +1138,8 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
       let has_dated = dates_on (has_heard served (inv.0, logged_beside inv.4)) asks dated_it today_is in
       let may_stay : MayStay stays late input served =
         subst (λ input. MayStay stays late input served) known.split_at-request.ensures.front known.may_stay-stays.ensures.value in
-      let (same, said_all) = known.await-send.ensures.lower.value known.if-not.is in
+      let same = known.await-send.ensures.lower.same in
+      let said_all = known.await-send.ensures.lower.said known.if-not.is in
       let (started, last, saying) = said_all late input today served has_dated may_stay in
       -- 受け付けてから、ここまで同じ接続
       let whole_way = same_trip {a = known.loop-session.connection.file} {b = known.borrow-read_today.new.file} {c = new}
@@ -1158,7 +1167,8 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
       let has_dated = dates_on (has_heard served (inv.0, logged_beside inv.4)) asks dated_it today_is in
       let may_stay : MayStay stays late input served =
         subst (λ input. MayStay stays late input served) known.split_at-request.ensures.front known.may_stay-stays.ensures.value in
-      let (same, said_all) = known.await-send.ensures.lower.value known.if-not.is in
+      let same = known.await-send.ensures.lower.same in
+      let said_all = known.await-send.ensures.lower.said known.if-not.is in
       let (started, last, saying) = said_all late input today served has_dated may_stay in
       -- 受け付けてから、ここまで同じ接続
       let whole_way = same_trip {a = known.loop-session.connection.file} {b = known.borrow-read_today.new.file} {c = new}
@@ -1185,7 +1195,8 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
       let has_dated = dates_on (has_heard served (inv.0, logged_beside inv.4)) asks dated_it today_is in
       let may_stay : MayStay stays late input served =
         subst (λ input. MayStay stays late input served) known.split_at-request.ensures.front known.may_stay-stays.ensures.value in
-      let (same, said_all) = known.await-send.ensures.lower.value known.if-not.is in
+      let same = known.await-send.ensures.lower.same in
+      let said_all = known.await-send.ensures.lower.said known.if-not.is in
       let (started, last, saying) = said_all late input today served has_dated may_stay in
       -- 受け付けてから、ここまで同じ接続
       let whole_way = same_trip {a = known.loop-session.connection.file} {b = known.borrow-read_today.new.file} {c = new}
@@ -1202,7 +1213,8 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
         same.3,
         subst (λ run. AllBegun run rest) (sym whole_way.1) (subst (AllBegun _) is inv.2).2,
         omega only (inv.3, ap length is, counts),
-        subst (Beside new known.borrow-journal.new) (sym counts) (beside_after (beside_on whole_way inv.4) known.journal.ensures.value))
+        subst (Beside new known.borrow-journal.new) (sym counts) (beside_after (beside_on whole_way inv.4) known.journal.ensures.value),
+        same_trip {a = known.args.connection.file} {b = known.loop-session.connection.file} {c = new} inv.5 whole_way)
 
 mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
   main-expected : (session : Session) (Is : Exchange → Type 0)
@@ -1227,6 +1239,24 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
       moves call appended ∙ ap (λ at. next_phase at call) was
       ∙ ap (λ asked. cond (is_named "epoll_wait" asked.name) (cond (is_told call) called serving) serving) (sym isaccept)
 
+  -- 受け付けることのない呼び出しを、1 つ呼んだ
+  goes_past : {except : ℕ} {run : Run} {asked : _} {before after : List Exchange} {slots : List (Option (converse-future-Hidden.Value the-converse-future))} (it : Appends asked before after)
+      → is_named "accept4_no_address" asked.name ≡ false
+      → AllSettled (Reaches the-converse-future) except run before slots → AllSettled (Reaches the-converse-future) except run after slots
+  goes_past it isn't = past (Reaches the-converse-future) it.call it.is_next (ap (λ asked. is_named "accept4_no_address" asked.name) it.is_call.0 ∙ isn't)
+
+  -- 受け付けて、ログを始め、epoll に登録しようとしたところ。その接続だけが、まだ手元にある
+  in_hand : {run : Run} {own one two three : List Exchange} (call : Exchange) {file : OpenFile} {log : Session} {asked : _}
+      {slots : List (Option (converse-future-Hidden.Value the-converse-future))}
+      → HasMade (after (next (progress run own)) call) → file_for (after (next (progress run own)) call) call.result ≡ some file → own ++ [ call ] ≡ one
+      → Starts run one two log → (it : Appends asked two three) → is_named "accept4_no_address" asked.name ≡ false
+      → AllSettled (Reaches the-converse-future) 0 run own slots → AllSettled (Reaches the-converse-future) file.session.id run three slots
+  in_hand {run} {own} {three} call {file} {slots} made found appended starts it isn't all =
+      let (_, is_session) = opened_ok (after (next (progress run own)) call) file call.result found in
+      goes_past it isn't (past (Reaches the-converse-future) a_start starts.1 refl
+        (subst (λ (session : Session). AllSettled (Reaches the-converse-future) session.id run _ slots) is_session
+          (took (Reaches the-converse-future) call appended made all)))
+
   -- 始めただけの session は、進み方を変えない
   begins_one : {run : Run} {old new : List Exchange} {session : Session} → Starts run old new session → phase new ≡ phase old
   begins_one (_, appended) = rests_at a_start appended refl refl
@@ -1241,7 +1271,8 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
   pub main-loop-stopping-init : needs.main-loop-stopping-init-goal {𝓁}
   main-loop-stopping-init known =
       (inl known.prepare-listener.ensures.io,
-        λ _. subst (λ it. elim it as (λ _. Type 0) [ Some it ↦ MayStop it.0.file.session.calls | None ↦ Unit {0} ]) known.in-Some.is known.prepare-listener.ensures.plain.value)
+        λ _. subst (λ it. elim it as (λ _. Type 0) [ Some it ↦ MayStop it.0.file.session.calls | None ↦ Unit {0} ]) known.in-Some.is known.prepare-listener.ensures.plain.value,
+        λ n call there isaccept. absurd (cc only (none_accepted _ known.prepare-listener.ensures.io n call there, isaccept)))
 
   -- まだやめていない listener なので、待ち受けをやめてよい
   pub main-shutdown-requires : needs.main-shutdown-requires-goal {𝓁}
@@ -1274,7 +1305,9 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
         λ surely. elim known.after-if-not-stopping.branch [
           | inl way ↦ absurd (cc only (way.if-not-stopping-2.is, surely))
           | inr way ↦ way.value-is
-        ])
+        ],
+        goes_past known.try_now.ensures.io.0 refl (goes_past wait refl known.loop-stopping.invariant.2),
+        λ _ _ below. absurd (omega only below))
 
   pub main-loop-stopping-preserved : needs.main-loop-stopping-preserved-goal {𝓁}
   main-loop-stopping-preserved known =
@@ -1287,6 +1320,10 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
         λ open_yet. elim known.after-if-called.branch [
           | inl way ↦ absurd (cc only (way.stopping-is, open_yet))
           | inr way ↦ subst (λ listener. MayStop listener.file.session.calls) (sym way.listener-is) (known.loop-stopping.invariant.1 (sym way.stopping-is ∙ open_yet))
+        ],
+        elim known.after-if-is_full-2.branch [
+          | inl way ↦ subst (λ io. AllSettled (Reaches the-converse-future) 0 known.this-call.ends io known.loop-number.slots) (sym way.io-is) (goes_past way.epoll_ctl_mod.ensures.io.0 refl known.loop-number.invariant.2)
+          | inr way ↦ subst (λ io. AllSettled (Reaches the-converse-future) 0 known.this-call.ends io known.loop-number.slots) (sym way.io-is) known.loop-number.invariant.2
         ])
 
   -- `pending` なので、まだ頼まれていない。だから受け付けてよく、進み方も変わらない
@@ -1296,29 +1333,157 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
         let ((call, isaccept, _, _, _), appended) = known.accept.ensures.io in
         quiet known.epoll_ctl_add.ensures.io.0 refl refl
         ∙ begins_one known.stdout_session-log.ensures.io ∙ took_one call isaccept appended
-            (known.loop-number.invariant.0 ∙ ap (λ it. cond it called serving) (still_open known.loop-number.invariant.1 known.if-pending-2.is)))
+            (known.loop-number.invariant.0 ∙ ap (λ it. cond it called serving) (still_open known.loop-number.invariant.1 known.if-pending-2.is)),
+        let ((call, _, made, found, _), appended) = known.accept.ensures.io in
+        in_hand call made (found ∙ ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) known.in-Ok.is) appended
+          known.stdout_session-log.ensures.io known.epoll_ctl_add.ensures.io.0 refl known.loop-number.invariant.2)
 
   pub main-loop-number-preserved : needs.main-loop-number-preserved-goal {𝓁}
   main-loop-number-preserved known =
-      let inv = known.loop-number.invariant in
-      let end = known.after-if-pending-2 in
-      elim end.branch [
-        | inr way ↦ (ap phase way.io-is ∙ inv.0, λ surely. way.pending-is ∙ inv.1 surely)
-        | inl way ↦
-            let open_yet = still_open inv.1 way.if-pending-2.is in
-            let is_serving : cond known.after-if-called.stopping called serving ≡ serving = ap (λ it. cond it called serving) open_yet in
-            let ((call, isaccept, _, _, _), appended) = way.accept.ensures.io in
-            let accepted_one = took_one call isaccept appended (inv.0 ∙ is_serving) in
-            let still : phase way.match-accept.io ≡ serving =
+      let Goes = Reaches the-converse-future in
+      let run = known.this-call.ends in
+      let number = known.loop-number.number in
+      let slots = known.loop-number.slots in
+      let (_, _, all, empty) = known.loop-number.invariant in
+      let mid = known.after-if-pending-2 in
+      let end_of = known.after-if-has_news in
+      -- 受け付けたあと
+      let (all_mid, empty_mid) : AllSettled Goes 0 run mid.io mid.slots × (known.loop-number.is_empty ≡ true → AreEmpty Goes number mid.slots) =
+        elim mid.branch [
+          | inr way ↦ (subst (λ io. AllSettled Goes 0 run io mid.slots) (sym way.io-is) (subst (AllSettled Goes 0 run known.loop-number.io) (sym way.slots-is) all),
+              λ is. subst (AreEmpty Goes number) (sym way.slots-is) (empty is))
+          | inl way ↦
+              let to_mid = λ (io : List Exchange) (now : _) (io_is : way.match-accept.io ≡ io) (is : way.match-accept.slots ≡ now) (it : AllSettled Goes 0 run io now).
+                subst (λ io. AllSettled Goes 0 run io mid.slots) (sym (way.io-is ∙ io_is)) (subst (AllSettled Goes 0 run io) (sym (way.slots-is ∙ is)) it) in
               elim way.match-accept.branch [
-                | inr arm ↦ ap phase arm.io-is ∙ accepted_one
-                | inl arm ↦ ap phase arm.io-is ∙ elim arm.if-epoll_ctl_add-eq0.branch [
-                    | inl it ↦ ap phase it.io-is ∙ it.loop-_request.invariant.2
-                    | inr it ↦ ap phase it.io-is ∙ quiet arm.epoll_ctl_add.ensures.io.0 refl refl ∙ begins_one arm.stdout_session-log.ensures.io ∙ accepted_one
-                  ]
-              ] in
-            (ap phase way.io-is ∙ still ∙ sym is_serving, λ surely. absurd (cc only (surely, open_yet)))
-      ]
+                | inl arm ↦
+                    let file = arm.in-Ok.field-0.file in
+                    let ((call, _, made, found, _), appended) = way.accept.ensures.io in
+                    let is_it = ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) arm.in-Ok.is in
+                    let (_, is_session) = opened_ok (after (next (progress run known.loop-number.io)) call) file call.result (found ∙ is_it) in
+                    let to_run : file.session.run ≡ run = ap (λ (it : Session). it.run) (sym is_session) in
+                    elim arm.if-epoll_ctl_add-eq0.branch [
+                      | inl it ↦
+                          let same = arm.slots-is ∙ it.slots-is in
+                          let was_none : get_elem? slots number ≡ some none = way.element-slots.is ∙ ap some (none_is Goes way.element-slots.value (sym way.is_none.ensures.value ∙ way.if-is_none.is)) in
+                          let inside : number < length slots = omega only (known.loop-number-test.is, known.ranges-loop-number.slots-length) in
+                          let kept = change Goes slots number none (some it.pin.result) inside was_none (λ _ _ wrong _. absurd (cc only wrong)) it.loop-_request.invariant.3 in
+                          let newest : Holds Goes run file.session.id it.pin.result =
+                            subst (Holds Goes run file.session.id) (sym it.pin.ensures.value)
+                              (it.converse.result, it.converse.ensures.promises.can_poll, λ last output reached.
+                                subst (λ run. IsClosed run file.session.id) to_run
+                                  (it.converse.ensures.promises.ensures last output reached).lower.closed) in
+                          (to_mid _ _ (arm.io-is ∙ it.io-is) same (put Goes (inr (number, it.pin.result, at_set_same slots number (some it.pin.result) inside, newest)) kept),
+                            λ is. subst (AreEmpty Goes number) (sym (way.slots-is ∙ same)) (still_empty Goes number _ _ (empty is)))
+                      | inr it ↦
+                          -- 登録できなかったので、そのまま閉じた
+                          let same = arm.slots-is ∙ it.slots-is in
+                          let closed : IsClosed run file.session.id = elim arm.if-connection.branch [
+                            | inl gone ↦
+                                let (close, _, is_over) = gone.drop-connection.lower in
+                                subst (λ run. IsClosed run file.session.id) to_run (file.session.calls ++ [ close ], is_over)
+                            | inr kept ↦ absurd (cc only (kept.if-connection.is, it.connection-is_full-is))
+                          ] in
+                          (to_mid _ _ (arm.io-is ∙ it.io-is) same
+                            (put Goes (inl closed) (in_hand call made (found ∙ is_it) appended arm.stdout_session-log.ensures.io arm.epoll_ctl_add.ensures.io.0 refl all)),
+                            λ is. subst (AreEmpty Goes number) (sym (way.slots-is ∙ same)) (empty is))
+                    ]
+                | inr arm ↦
+                    let ((call, isaccept, made, found, _), appended) = way.accept.ensures.io in
+                    let is_over = refused_is_over call (length known.loop-number.io) _ isaccept (found ∙ ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) arm.in-Err.is) in
+                    (to_mid _ _ arm.io-is arm.slots-is (put Goes (inl ([ call ], (made, is_over))) (took Goes call appended made all)),
+                      λ is. subst (AreEmpty Goes number) (sym (way.slots-is ∙ arm.slots-is)) (empty is))
+              ]
+        ] in
+      let inside : number < length mid.slots = omega only (known.loop-number-test.is, known.ranges-after-if-pending-2.slots-length) in
+      -- 進めたあと。変わるのは、この slot だけ
+      let to_end : (new : Option (converse-future-Hidden.Value the-converse-future)) → end_of.slots ≡ set mid.slots number new
+          → AllSettled Goes 0 run mid.io (set mid.slots number new)
+          → AllSettled Goes 0 run mid.io end_of.slots × (AreEmpty Goes number mid.slots → AreEmpty Goes number end_of.slots) =
+        λ new is it.
+          (subst (AllSettled Goes 0 run mid.io) (sym is) it,
+            λ empty. subst (AreEmpty Goes number) (sym is) (still_empty Goes number new mid.slots empty)) in
+      let (all_now, empty_now) : AllSettled Goes 0 run mid.io end_of.slots × (AreEmpty Goes number mid.slots → AreEmpty Goes number end_of.slots) =
+        elim end_of.branch [
+          | inl way ↦
+              let old = way.element-slots.value in
+              let took : way.take.result ≡ old = way.take.ensures.value in
+              elim way.if-is_pending.branch [
+                | inl arm ↦
+                    to_end (some way.borrow-as_mut.new) (way.slots-is ∙ arm.slots-is ∙ set_twice Goes mid.slots number _ _)
+                      (change Goes mid.slots number old (some way.borrow-as_mut.new) inside way.element-slots.is
+                        (λ session running is holds.
+                          let same : way.in-Some-take.field-0 ≡ running = cc only (is, took, way.in-Some-take.is) in
+                          let (start, reached, at_end) = subst (Holds Goes run session) (sym same) holds in
+                          let pending = pending_is Goes way.poll.result (sym way.is_pending.ensures.value ∙ arm.if-is_pending.is) in
+                          inr (way.borrow-as_mut.new, refl,
+                            (start, subst (Goes start way.borrow-as_mut.new) pending
+                              (polled Goes way.as_mut.ensures.value (λ start. way.poll.ensures.advances start) start reached), at_end)))
+                        all_mid)
+                | inr arm ↦
+                    to_end way.borrow-take.new (way.slots-is ∙ arm.slots-is)
+                      (change Goes mid.slots number old way.borrow-take.new inside way.element-slots.is
+                        (λ session running is holds.
+                          let same : way.in-Some-take.field-0 ≡ running = cc only (is, took, way.in-Some-take.is) in
+                          let (start, reached, at_end) = subst (Holds Goes run session) (sym same) holds in
+                          let (output, ready) = ready_is Goes way.poll.result (sym way.is_pending.ensures.value ∙ arm.if-is_pending.is) in
+                          inl (at_end way.borrow-as_mut.new output (subst (Goes start way.borrow-as_mut.new) ready
+                            (polled Goes way.as_mut.ensures.value (λ start. way.poll.ensures.advances start) start reached))))
+                        all_mid)
+              ]
+          | inr way ↦ elim way.not-then-has_news.branch [
+              | inl arm ↦
+                  let same = way.slots-is ∙ arm.slots-is in
+                  (subst (AllSettled Goes 0 run mid.io) (sym same) all_mid, subst (AreEmpty Goes number) (sym same))
+              | inr arm ↦
+                  let took : arm.take.result ≡ arm.element-slots.value = arm.take.ensures.value in
+                  to_end arm.borrow-take.new (way.slots-is ∙ arm.slots-is)
+                    (change Goes mid.slots number arm.element-slots.value arm.borrow-take.new inside arm.element-slots.is
+                      (λ _ _ is _. absurd (cc only (is, took, arm.in-None-take.is))) all_mid)
+            ]
+        ] in
+      -- 進み方
+      let (phase_is, closed) : (phase mid.io ≡ cond known.after-if-called.stopping called serving) × (known.after-if-called.stopping ≡ true → mid.pending ≡ false) =
+        let inv = known.loop-number.invariant in
+        let end = known.after-if-pending-2 in
+        elim end.branch [
+          | inr way ↦ (ap phase way.io-is ∙ inv.0, λ surely. way.pending-is ∙ inv.1 surely)
+          | inl way ↦
+              let open_yet = still_open inv.1 way.if-pending-2.is in
+              let is_serving : cond known.after-if-called.stopping called serving ≡ serving = ap (λ it. cond it called serving) open_yet in
+              let ((call, isaccept, _, _, _), appended) = way.accept.ensures.io in
+              let accepted_one = took_one call isaccept appended (inv.0 ∙ is_serving) in
+              let still : phase way.match-accept.io ≡ serving =
+                elim way.match-accept.branch [
+                  | inr arm ↦ ap phase arm.io-is ∙ accepted_one
+                  | inl arm ↦ ap phase arm.io-is ∙ elim arm.if-epoll_ctl_add-eq0.branch [
+                      | inl it ↦ ap phase it.io-is ∙ it.loop-_request.invariant.2
+                      | inr it ↦ ap phase it.io-is ∙ quiet arm.epoll_ctl_add.ensures.io.0 refl refl ∙ begins_one arm.stdout_session-log.ensures.io ∙ accepted_one
+                    ]
+                ] in
+              (ap phase way.io-is ∙ still ∙ sym is_serving, λ surely. absurd (cc only (surely, open_yet)))
+        ] in
+      (phase_is, closed, all_now,
+        λ is. elim known.after-if-is_empty.branch [
+          | inr way ↦ absurd (cc only (is, way.value-is))
+          | inl way ↦
+              let here = way.element-slots.is ∙ ap some (none_is Goes way.element-slots.value (sym way.is_none-then-is_empty.ensures.value ∙ way.if-is_none-then-is_empty.is)) in
+              let no_wrap : suc number ≡ (number + 1) % address_space known.target = grind in
+              subst (λ n. AreEmpty Goes n end_of.slots) no_wrap (one_more Goes number end_of.slots (empty_now (empty_mid way.if-is_empty.is)) here)
+        ])
+
+  -- 終わるときは、どの slot も空なので、受け付けた接続は全部閉じてある
+  pub main-returns-then-is_empty : needs.main-returns-then-is_empty-goal {𝓁}
+  main-returns-then-is_empty known log last = record {
+    plain = tt;
+    io =
+        let (at, _, all, empty) = known.loop-number.invariant in
+        let upto : known.loop-number.number ≡ length known.loop-number.slots =
+          omega only (known.loop-number-test.is, known.loop-number.is-between, known.ranges-loop-number.slots-length) in
+        inr (refl, ap phase last.has_own ∙ at ∙ ap (λ it. cond it called serving) known.if-stopping-2.is,
+          ends_closed (Reaches the-converse-future) known.loop-number.slots log last
+            (subst (λ n. AreEmpty (Reaches the-converse-future) n known.loop-number.slots) upto (empty known.if-is_empty-then-stopping.is)) all);
+  }
 
   pub main-try_now-always : needs.main-try_now-always-goal {𝓁}
   main-try_now-always _ = may_set_up asks_clock
@@ -1326,7 +1491,9 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
   pub main-accept-requires : needs.main-accept-requires-goal {𝓁}
   main-accept-requires known = record {
     plain = tt;
-    io = (may_begin, main-expected (next (progress known.this-call.ends known.loop-number.io)) _ λ _ _. accepts _);
+    io = (may_begin,
+        may_do (ghost_for Serving) Serving (means_it Serving) (next (progress known.this-call.ends known.loop-number.io)) _
+          λ call it now _ kept so_far. (kept.1, accepts _ it so_far));
   }
 
   pub main-accept-always : needs.main-accept-always-goal {𝓁}
@@ -1371,7 +1538,8 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
         ap length known.push.ensures.value ∙ longer
           ∙ subst (λ size. length old + 1 ≡ (known.loop-_request._request + 1) % size) (sym known.wide_words.address_space)
               (omega (inv.1, known.loop-_request-test.is)),
-        begun ∙ inv.2)
+        begun ∙ inv.2,
+        past (Reaches the-converse-future) a_start known.file_session.ensures.io.1 refl inv.3)
 
   pub main-stdout_session-log-requires : needs.main-stdout_session-log-requires-goal {𝓁}
   main-stdout_session-log-requires known = record {

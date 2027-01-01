@@ -7,6 +7,8 @@ from std.Bool use Bool, cond, false, true
 from std.Option use Option
 from Rattle.web_file.specs.Rules use Between, Dated, Draining, Hearing, Loading, MayStay, MayStop, Saying, Serving, called, is_marked, phase, serving
 from Rattle.web_file.crate.proofs.Ending use IsAt
+from Rattle.web_file.crate.proofs.Table use AllSettled, AreEmpty
+from RattleGenerated.Prelude use Poll, ⊤
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
 from Rattle.web_file.specs.Steps use AllBegun, Beside, IsBetween, IsSame
@@ -43,7 +45,7 @@ send _ = record {
 abbrev pub linger {𝓁} : (generics : _) → linger-given {𝓁, _} generics
 linger _ = record {
   loop-total = λ now.
-      (length now.place.old ≡ room) × HasMade now.connection.old.file.session × (last : Option ℕ)
+      (length now.place.old ≡ room) × IsSame now.args.connection.old.file now.connection.old.file × (last : Option ℕ)
       × Draining now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last now.total;
 }
 
@@ -64,7 +66,8 @@ converse _ = record {
       Between now.connection.file.session.calls now.connection.file.descriptor now.served × HasMade now.connection.file.session
       × AllBegun now.connection.file.session.run now.session-iterator
       × (now.served + length now.session-iterator ≤ 100)
-      × Beside now.connection.file now.log now.served;
+      × Beside now.connection.file now.log now.served
+      × IsSame now.args.connection.file now.connection.file;
 }
 
 -- 見た分に signal の知らせがあったかどうかが、`called` に入っている
@@ -73,12 +76,20 @@ read_news = record {
   loop-index = λ now. now.called ≡ is_marked now.events.now now.count now.index;
 }
 
+-- 会話を `poll` で進められること
+abbrev pub Reaches {𝓁} : (hidden : converse-future-Hidden {𝓁}) → hidden.Value → hidden.Value → Poll ⊤ → Type 𝓁
+Reaches hidden = (hidden.Future (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving })).reaches
+
 abbrev pub main {𝓁} : ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ → main-given {𝓁, _}
-main = record {
+main ⦃the-converse-future = hidden⦄ = record {
   File-ghosts = record { allows = ghost_for Serving };
   FileSession-ghosts = record { allows = ghost_for Serving };
   StdoutSession-ghosts = record { allows = ghost_for Serving };
-  loop-stopping = λ now. IsAt now.stopping (phase now.io.now) × (now.stopping ≡ false → MayStop now.listener.file.session.calls);
-  loop-number = λ now. (phase now.io.now ≡ cond now.stopping called serving) × (now.stopping ≡ true → now.pending ≡ false);
-  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request) × (phase now.io.now ≡ serving);
+  loop-stopping = λ now. IsAt now.stopping (phase now.io.now) × (now.stopping ≡ false → MayStop now.listener.file.session.calls)
+      × AllSettled (Reaches hidden) 0 now.this-call.ends now.io.now now.slots;
+  loop-number = λ now. (phase now.io.now ≡ cond now.stopping called serving) × (now.stopping ≡ true → now.pending ≡ false)
+      × AllSettled (Reaches hidden) 0 now.this-call.ends now.io.now now.slots
+      × (now.is_empty ≡ true → AreEmpty (Reaches hidden) now.number now.slots);
+  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request) × (phase now.io.now ≡ serving)
+      × AllSettled (Reaches hidden) now.connection.file.session.id now.this-call.ends now.io.now now.slots;
 }
