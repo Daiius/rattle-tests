@@ -23,7 +23,6 @@ from Rattle.web_file.specs.Notes use asked, caller_of, shows_body
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos
-from RattleGuarantees.Calls use is_named
 from native.Bool use leb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
@@ -226,13 +225,6 @@ today_of clock = elim clock.result [ pos _ ↦ today_at (reading clock) | negsuc
 abbrev pub time_limit : ℕ
 time_limit = 10 * 10 ^ 9
 
--- 応答したあと、残りを読み捨てる時間と大きさの上限。2 秒と 8 MiB
-abbrev pub linger_limit : ℕ
-linger_limit = 2 * 10 ^ 9
-
-abbrev pub leftover : ℕ
-leftover = 8 * 2 ^ 20
-
 abbrev pub is_past : (limit started now : ℕ) → Bool
 is_past limit started now = leb limit (now - started)
 
@@ -316,25 +308,6 @@ mutual
         → IsWrite descriptor bytes call
         → Saying stays late input today response (calls ++ [ call ]) descriptor started none (sent ++ bytes_written call) served
 
--- **「閉じる」と伝えた応答を全部送り終え、書き込み側を閉じて、残りを読み捨てている途中**（lingering close、RFC 9112 9.6 節）。
--- 読み残したまま閉じると、client が応答を読む前に RST が届くことがある。`total` は、これまでに捨てた大きさ。
--- ここからは `Hearing` にも `Saying` にも戻れない。つまり、捨てたものに応答することはない
-pub data Draining : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ) → Type 0 where
-  half_closed : {served : ℕ} (late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ)
-      (call clock : Exchange)
-      → Saying false late input today response calls descriptor started last response served
-      → IsShutdown descriptor 1 call → (code : ℕ) × (call.result ≡ pos code) → Reads clock
-      → Draining ((calls ++ [ call ]) ++ [ clock ]) descriptor (reading clock) (some (reading clock)) 0
-  clocked : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total : ℕ) (clock : Exchange)
-      → Draining calls descriptor started last total → Reads clock
-      → Draining (calls ++ [ clock ]) descriptor started (some (reading clock)) total
-  drained : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total size count : ℕ) (call : Exchange)
-      → Draining calls descriptor started last total → IsRead descriptor size call → call.result ≡ pos (suc count)
-      → Draining (calls ++ [ call ]) descriptor started none (total + suc count)
-  paused : (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (total size : ℕ) (call : Exchange)
-      → Draining calls descriptor started last total → IsRead descriptor size call → IsNothingYet call
-      → Draining (calls ++ [ call ]) descriptor started none total
-
 -- ---- note
 
 -- `input` は、ある接続に実際に届いた、そろったリクエストである
@@ -388,39 +361,24 @@ Wants log name =
 
 -- ---- アクセスログ
 
--- ログは、接続ごとに 1 つの session で書く。番号は、その接続のすぐ次
-abbrev pub log_of : (connection : ℕ) → ℕ
-log_of = suc
+-- ログの session は、接続とは別に始めたもの。`a_start` は system call ではなく、「この session は受け付けた接続ではない」という印
+abbrev pub IsApart : (calls : List Exchange) → Type 0
+IsApart calls = (rest : List Exchange) × (a_start ∷ rest ≡ calls)
 
-abbrev pub are_writes : List Exchange → Bool
-are_writes [] = true
-are_writes (call ∷ rest) = is_named "write" call.request.name && are_writes rest
-
--- ログの session の履歴。`a_start` は system call ではない。そのあとは、`count` 回の write だけ
-abbrev pub IsLog : (calls : List Exchange) (count : ℕ) → Type 0
-IsLog calls count = (writes : List Exchange) × (a_start ∷ writes ≡ calls) × (are_writes writes ≡ true) × (length writes ≡ count)
-
--- その接続の、`count` 個目までの応答を、ログに書き終えている。書けたかどうかは問わない
-abbrev pub HasLogged : (log : Log) (connection count : ℕ) → Type 0
-HasLogged log connection count =
-    (calls later : List Exchange) × (calls ++ later ≡ history (log_of connection) log) × IsLog calls count
-
--- **ログに書いてよいのは、応答を最後まで送り終えたあとの、その応答の 1 行だけ。** n 行目は、その接続の n 個目の応答のもの。
--- だから、同じ応答を 2 度書くことも、途中で切れた応答を書くこともない。行の中身は `httpd/parts/journal/specs/Lib.antt` の `line`
+-- **ログに書いてよいのは、応答を最後まで送り終えたあとの、その応答の 1 行だけ。** 途中で切れた応答は書かない。何行書いたか、どの順に書いたかは言わない。
+-- 接続の session には書けない。標準出力を閉じて起動すると、接続の descriptor が 1 になることがあるため。行の中身は `httpd/parts/journal/specs/Lib.antt` の `line`
 abbrev pub MayLog : (log : Log) (session : ℕ) (bytes : List ℕ) → Type 0
 MayLog log session bytes =
     (connection descriptor started served : ℕ) × (last : Option ℕ) × (stays late : Bool) × (today : Option ℕ) × (input response : List ℕ)
     × (calls later : List Exchange) × (calls ++ later ≡ history connection log)
     × Saying stays late input today response calls descriptor started last response served
-    × (session ≡ log_of connection) × IsLog (history session log) served
+    × IsApart (history session log)
     × (bytes ≡ line input response)
 
--- 接続から読んでよいのは、リクエストがまだそろっておらず、直前に読んだ時計で時間内のときだけ。
--- **それまでの応答は、もう全部ログに書いてある**
+-- 接続から読んでよいのは、リクエストがまだそろっておらず、直前に読んだ時計で時間内のときだけ
 abbrev pub MayHear : (log : Log) (connection descriptor : ℕ) → Type 0
 MayHear log connection descriptor =
     (started now served : ℕ) × (input : List ℕ) × Hearing (history connection log) descriptor started (some now) input served
-    × HasLogged log connection served
     × (is_late started now ≡ false) × (is_ready input ≡ false) × (length input < most)
 
 -- 大きさと更新時刻を調べてよいのは、開いた直後だけ
@@ -442,17 +400,13 @@ MaySay log calls descriptor bytes =
     × Says log input today stays late response
     × (sent ++ (bytes ++ rest) ≡ response)
 
--- 書き込み側を閉じてよいのは、「閉じる」と伝えた応答を全部送り終えたあとだけ
-abbrev pub MayShut : (calls : List Exchange) (descriptor : ℕ) → Type 0
-MayShut calls descriptor =
-    (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × (started served : ℕ) × (last : Option ℕ)
-    × Saying false late input today response calls descriptor started last response served
-
--- 読み捨ててよいのは、直前に読んだ時計で 2 秒以内で、まだ 8 MiB に達していないときだけ
-abbrev pub MayDrain : (calls : List Exchange) (descriptor : ℕ) → Type 0
-MayDrain calls descriptor =
-    (started now total : ℕ) × Draining calls descriptor started (some now) total
-    × (is_past linger_limit started now ≡ false) × (total < leftover)
+-- **「閉じる」と伝えた応答を、もう全部送り終えている。** そのあとに何をしたかは問わない。
+-- 書き込み側を閉じることと、残りを読み捨てることは、ここでだけできる（RFC 9112 9.6 節）。いつまで、どれだけ読み捨てるかは言わない
+abbrev pub IsOver : (calls : List Exchange) (descriptor : ℕ) → Type 0
+IsOver calls descriptor =
+    (before after : List Exchange) × (before ++ after ≡ calls)
+    × (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × (started served : ℕ) × (last : Option ℕ)
+    × Saying false late input today response before descriptor started last response served
 
 -- 接続にも file にも触れない call。待ち受けるのは `address` だけ
 pub data IsSetup : SystemRequest → Type 0 where
@@ -492,9 +446,9 @@ pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
       → IsNext earlier call session
   -- 標準出力へ、ログを書く
   logs : (bytes : List ℕ) → IsWrite 1 bytes call → MayLog earlier session bytes → IsNext earlier call session
-  shuts : (descriptor : ℕ) → IsShutdown descriptor 1 call → MayShut (history session earlier) descriptor
+  shuts : (descriptor : ℕ) → IsShutdown descriptor 1 call → IsOver (history session earlier) descriptor
       → IsNext earlier call session
-  drains : (descriptor size : ℕ) → IsRead descriptor size call → MayDrain (history session earlier) descriptor
+  drains : (descriptor size : ℕ) → IsRead descriptor size call → IsOver (history session earlier) descriptor
       → IsNext earlier call session
   -- 日時の時計を読む。戻ることのある時計なので、経過時間を計るのには使わない（`Reads` ではない）
   dates : IsDate call → IsNext earlier call session

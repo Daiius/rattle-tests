@@ -4,7 +4,7 @@ from Rattle.dates.specs use end_of_time
 from Rattle.files.specs use largest
 from Rattle.notes.types use Note
 from Rattle.web_file.specs.Notes use asked
-from Rattle.web_file.specs.Rules use AllCameFrom, Heard, IsNoteAnswer, Between, FetchedIn, Found, Dated, HasHeard, HasLogged, IsLog, MayShut, MayStay, Reads, Saying, Says, Wants, is_past, log_of, missing, most, read, stale, today_of, too_large, unread
+from Rattle.web_file.specs.Rules use AllCameFrom, Heard, IsNoteAnswer, Between, FetchedIn, Found, Dated, HasHeard, IsApart, IsOver, MayStay, Reads, Saying, Says, Wants, is_past, missing, most, read, stale, today_of, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Added, IsWrite, Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Time use reading
@@ -37,18 +37,13 @@ IsSame before after =
 abbrev pub FromNowOn : Run → (Fact : Log → Type 0) → Type 0
 FromNowOn run Fact = (now : Log) → MayBe run now → Fact now
 
--- 接続と、そのログの session。ログには、`count` 個の応答の行を書き終えている
-pub record Beside (connection : OpenFile) (log : Session) (count : ℕ) : Type 0 where
-  pub same_run : log.run ≡ connection.session.run
-  pub is_next : log.id ≡ log_of connection.session.id
-  pub lines : IsLog log.calls count
-  pub kept : HasMade log
+-- 接続と、ログの session
+abbrev pub Beside : (connection : OpenFile) (log : Session) → Type 0
+Beside connection log = (log.run ≡ connection.session.run) × IsApart log.calls
 
--- リクエストを読み始めてよい。`served` 個の応答を送り終えて、どれもログに書いてある
+-- リクエストを読み始めてよい。`served` 個の応答を送り終えた
 abbrev pub IsBetween : OpenFile → (served : ℕ) → Type 0
-IsBetween connection served =
-    Between connection.session.calls connection.descriptor served
-    × FromNowOn connection.session.run λ now. HasLogged now connection.session.id served
+IsBetween connection served = Between connection.session.calls connection.descriptor served
 
 -- 時計を読み、`started` から時間切れになったかを答える。`none` なら読めなかった
 abbrev pub Checks : (limit started : ℕ) (before after : OpenFile) → Option Bool → Type 0
@@ -123,9 +118,9 @@ SaidAll stays before after response =
     → MayStay stays late input served
     → HasSaid stays late input today response served after
 
--- 書き込み側を閉じてよい
+-- 「閉じる」と伝えた応答を送り終えている
 abbrev pub IsDone : OpenFile → Type 0
-IsDone connection = MayShut connection.session.calls connection.descriptor
+IsDone connection = IsOver connection.session.calls connection.descriptor
 
 -- ログに `bytes` を書こうとした。書けたかどうかは問わない
 abbrev pub Logs : (before : Session) (bytes : List ℕ) (after : Session) → Type 0

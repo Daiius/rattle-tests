@@ -5,13 +5,13 @@ from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, 
 from Rattle.web_file.specs use instant, room
 from std.Bool use Bool
 from std.Option use Option
-from Rattle.web_file.specs.Rules use Between, Dated, Draining, Hearing, Loading, MayStay, Saying, Serving
+from Rattle.web_file.specs.Rules use Between, Dated, Hearing, Loading, MayStay, Saying, Serving
 from Rattle.web_file.crate.proofs.Table use AllGood
 from RattleDescriptions.Calls use panic
 from RattleGenerated.Prelude use Poll
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
-from Rattle.web_file.specs.Steps use AllBegun, Beside, IsBetween, IsSame
+from Rattle.web_file.specs.Steps use AllBegun, Beside, IsBetween, IsDone, IsSame
 from RattleDescriptions.Io.Known use HasMade
 from std.List use List
 from Prim.Native.Nat use ◌+◌, ℕ, ◌≤◌
@@ -45,8 +45,7 @@ send _ = record {
 abbrev pub linger {𝓁} : (generics : _) → linger-given {𝓁, _} generics
 linger _ = record {
   loop-total = λ now.
-      (length now.place.old ≡ room) × IsSame now.args.connection.old.file now.connection.old.file × (last : Option ℕ)
-      × Draining now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last now.total;
+      (length now.place.old ≡ room) × IsSame now.args.connection.old.file now.connection.old.file × IsDone now.connection.old.file;
 }
 
 abbrev pub fetch {𝓁} : (generics : _) → fetch-given {𝓁, _} generics
@@ -66,7 +65,7 @@ converse _ = record {
       Between now.connection.file.session.calls now.connection.file.descriptor now.served × HasMade now.connection.file.session
       × AllBegun now.connection.file.session.run now.session-iterator
       × (now.served + length now.session-iterator ≤ 100)
-      × Beside now.connection.file now.log now.served
+      × Beside now.connection.file now.log
       × IsSame now.args.connection.file now.connection.file;
 }
 

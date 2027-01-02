@@ -580,7 +580,7 @@ fn answer_note(book: &Book, request: &[u8], stays: bool) -> Option<Vec<u8>>
 async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: Vec<FileSession>, crowded: &Cell<bool>, book: &Book)
     requires claim { specs.IsClaim File-ghosts.allows × specs.IsClaim FileSession-ghosts.allows × specs.IsClaim StdoutSession-ghosts.allows }
     requires between { specs.IsBetween connection.file 0 }
-    requires beside { specs.Beside connection.file log 0 }
+    requires beside { specs.Beside connection.file log }
     requires made { specs.HasMade connection.file.session }
     requires begun { specs.AllBegun connection.file.session.run sessions }
     requires few { length sessions ≤ 100 }
@@ -718,7 +718,7 @@ fn main() -> u8
                 match accept(listener.descriptor(), ACCEPT_FLAGS) {
                     Ok(connection) => {
                         has_accepted = true;
-                        // 接続のすぐ次の session を、その接続のログにする
+                        // この接続の応答を書くログ
                         let log = stdout_session();
                         let news = [5, 0, 0, 128, number as u8, 0, 0, 0, 0, 0, 0, 0];
                         if linux::epoll_ctl_add(epoll, 1, connection.descriptor(), Some(&news)) == 0 {
