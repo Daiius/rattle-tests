@@ -1,0 +1,266 @@
+-- Each law as a test of one step. `act` is what the server does; no law uses the model's own functions, only its data.
+
+from Prim.Native.Nat use ℕ, suc
+from native.Bool use eqb, leb
+from sessions.Model use
+    Bytes, Key, Proof, Reply, Request, Result, Session, Who, add, bearer, bearer_and_cookie, cookie, elsewhere, here, key, login, logout
+  , nobody, nothing, read, reply, request, result, session, two_cookies, unsaid, user
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub Act : Type 0
+Act = List Session → Bytes → Request → Result
+
+abbrev pub Law : Type 0
+Law = List Key → Act → List Session → Bytes → Request → Bool
+
+abbrev pub same_who : Who → Who → Bool
+same_who nobody nobody = true
+same_who (user a) (user b) = eqb a b
+same_who nobody (user _) = false
+same_who (user _) nobody = false
+
+-- Written again here: with the model's own comparison, a mistake in it would go unseen
+abbrev pub equal : (xs ys : Bytes) → Bool
+equal [] [] = true
+equal (x ∷ xs) (y ∷ ys) = eqb x y && equal xs ys
+equal [] (_ ∷ _) = false
+equal (_ ∷ _) [] = false
+
+abbrev pub same_all : (xs ys : List Bytes) → Bool
+same_all [] [] = true
+same_all (x ∷ xs) (y ∷ ys) = equal x y && same_all xs ys
+same_all [] (_ ∷ _) = false
+same_all (_ ∷ _) [] = false
+
+abbrev pub same_reply : Reply → Reply → Bool
+same_reply (reply s w a b c) (reply t v x y z) = eqb s t && same_who w v && same_all a x && same_all b y && same_all c z
+
+abbrev pub same_sessions : List Session → List Session → Bool
+same_sessions [] [] = true
+same_sessions (session a i ∷ xs) (session b j ∷ ys) = equal a b && eqb i j && same_sessions xs ys
+same_sessions [] (_ ∷ _) = false
+same_sessions (_ ∷ _) [] = false
+
+abbrev pub answer : Result → Reply
+answer (result now _) = now
+
+abbrev pub after : Result → List Session
+after (result _ sessions) = sessions
+
+abbrev pub status : Reply → ℕ
+status (reply code _ _ _ _) = code
+
+abbrev pub passed : Reply → Who
+passed (reply _ it _ _ _) = it
+
+abbrev pub given : Reply → List Bytes
+given (reply _ _ it _ _) = it
+
+abbrev pub shown : Reply → List Bytes
+shown (reply _ _ _ it _) = it
+
+abbrev pub logged : Reply → List Bytes
+logged (reply _ _ _ _ it) = it
+
+abbrev pub among : Bytes → List Bytes → Bool
+among _ [] = false
+among x (y ∷ ys) = cond (equal x y) true (among x ys)
+
+abbrev pub has : Bytes → ℕ → List Session → Bool
+has _ _ [] = false
+has value id (session other owner ∷ rest) = cond (equal value other && eqb id owner) true (has value id rest)
+
+abbrev pub whose_token : List Key → Bytes → Who
+whose_token [] _ = nobody
+whose_token (key token id ∷ rest) sent = cond (equal sent token) (user id) (whose_token rest sent)
+
+abbrev pub whose_session : List Session → Bytes → Who
+whose_session [] _ = nobody
+whose_session (session value id ∷ rest) sent = cond (equal sent value) (user id) (whose_session rest sent)
+
+abbrev pub caller : List Key → List Session → Proof → Who
+caller _ _ nothing = nobody
+caller keys _ (bearer token) = whose_token keys token
+caller _ sessions (cookie value) = whose_session sessions value
+caller _ _ (two_cookies _ _) = nobody
+caller _ _ (bearer_and_cookie _ _) = nobody
+
+-- Who a login is for
+abbrev pub starting : List Key → Request → Who
+starting keys (request (bearer token) _ login) = whose_token keys token
+starting _ (request nothing _ _) = nobody
+starting _ (request (cookie _) _ _) = nobody
+starting _ (request (two_cookies _ _) _ _) = nobody
+starting _ (request (bearer_and_cookie _ _) _ _) = nobody
+starting _ (request (bearer _) _ logout) = nobody
+starting _ (request (bearer _) _ read) = nobody
+starting _ (request (bearer _) _ add) = nobody
+
+-- The cookie a browser may have been made to send from another site
+abbrev pub is_forged : Request → Bool
+is_forged (request (cookie _) elsewhere _) = true
+is_forged (request (cookie _) unsaid _) = true
+is_forged (request (cookie _) here _) = false
+is_forged (request nothing _ _) = false
+is_forged (request (bearer _) _ _) = false
+is_forged (request (two_cookies _ _) _ _) = false
+is_forged (request (bearer_and_cookie _ _) _ _) = false
+
+abbrev pub is_add : Request → Bool
+is_add (request _ _ add) = true
+is_add (request _ _ login) = false
+is_add (request _ _ logout) = false
+is_add (request _ _ read) = false
+
+-- What a login, and a logout, does is not about `passed`
+abbrev pub is_note : Request → Bool
+is_note (request _ _ add) = true
+is_note (request _ _ read) = true
+is_note (request _ _ login) = false
+is_note (request _ _ logout) = false
+
+abbrev pub proof_of : Request → Proof
+proof_of (request proof _ _) = proof
+
+abbrev pub without_proof : Request → Request
+without_proof (request _ from_ ask) = request nothing from_ ask
+
+abbrev pub implies : Bool → Bool → Bool
+implies a b = cond a b true
+
+abbrev pub is_nobody : Who → Bool
+is_nobody nobody = true
+is_nobody (user _) = false
+
+-- 1. The note part is asked by nobody, or by the owner of the token or of the session.
+abbrev pub law_1 : Law
+law_1 keys act sessions fresh asked = ok (passed (answer (act sessions fresh asked)))
+  where
+    ok : Who → Bool
+    ok nobody = true
+    ok (user id) = is_note asked && same_who (user id) (caller keys sessions (proof_of asked))
+
+-- 2. Every session afterwards was there, or is the fresh one, of the user whose token logs in.
+abbrev pub law_2 : Law
+law_2 keys act sessions fresh asked = all_ok (after (act sessions fresh asked))
+  where
+    new : Bytes → ℕ → Who → Bool
+    new _ _ nobody = false
+    new value id (user owner) = equal value fresh && eqb id owner
+    all_ok : List Session → Bool
+    all_ok [] = true
+    all_ok (session value id ∷ rest) = cond (has value id sessions) true (new value id (starting keys asked)) && all_ok rest
+
+-- 3. A session's value is given only by the login that starts it, and is nowhere else: not in the reply, not in the log.
+abbrev pub law_3 : Law
+law_3 keys act sessions fresh asked =
+  gives (starting keys asked) (given now) && hidden (shown now) && hidden (logged now)
+  where
+    now : Reply
+    now = answer (act sessions fresh asked)
+    gives : Who → List Bytes → Bool
+    gives _ [] = true
+    gives (user _) (value ∷ []) = equal value fresh
+    gives (user _) (_ ∷ _ ∷ _) = false
+    gives nobody (_ ∷ _) = false
+    values : List Session → List Bytes
+    values [] = fresh ∷ []
+    values (session value _ ∷ rest) = value ∷ values rest
+    hidden : List Bytes → Bool
+    hidden [] = true
+    hidden (it ∷ rest) = not (among it (values sessions)) && hidden rest
+
+-- 4. With nobody behind it, a request gets the same 401 as with nothing at all, and changes nothing.
+abbrev pub law_4 : Law
+law_4 keys act sessions fresh asked = implies (is_nobody (caller keys sessions (proof_of asked)))
+  (eqb (status (answer (act sessions fresh asked))) 401
+    && same_reply (answer (act sessions fresh asked)) (answer (act [] fresh (without_proof asked)))
+    && same_sessions (after (act sessions fresh asked)) sessions)
+
+-- 5. A cookie sent from another site adds no note, and changes no session.
+abbrev pub law_5 : Law
+law_5 _ act sessions fresh asked = implies (is_forged asked)
+  (implies (is_add asked) (is_nobody (passed (answer (act sessions fresh asked)))) && same_sessions (after (act sessions fresh asked)) sessions)
+
+-- 6. The sessions of everybody but the caller stay.
+abbrev pub others : Who → List Session → List Session
+others _ [] = []
+others nobody sessions = sessions
+others (user id) (session value owner ∷ rest) = cond (eqb id owner) (others (user id) rest) (session value owner ∷ others (user id) rest)
+
+abbrev pub law_6 : Law
+law_6 keys act sessions fresh asked =
+  same_sessions (others (caller keys sessions (proof_of asked)) (after (act sessions fresh asked))) (others (caller keys sessions (proof_of asked)) sessions)
+
+-- 7. Useful: the owner of a token or a session reaches the notes, unless the request may be forged.
+abbrev pub law_7 : Law
+law_7 keys act sessions fresh asked = implies (is_note asked && not (is_forged asked && is_add asked))
+  (same_who (passed (answer (act sessions fresh asked))) (caller keys sessions (proof_of asked)))
+
+-- 8. Useful: a login gives the fresh value, and a request with it then reads as that user.
+abbrev pub law_8 : Law
+law_8 keys act sessions fresh asked = ok (starting keys asked)
+  where
+    ok : Who → Bool
+    ok nobody = true
+    ok (user id) = same_all (given (answer (act sessions fresh asked))) (fresh ∷ [])
+      && same_who (passed (answer (act (after (act sessions fresh asked)) [] (request (cookie fresh) here read)))) (user id)
+
+-- 9. After a logout, the session reads nothing; the caller's other sessions stay.
+abbrev pub law_9 : Law
+law_9 keys act sessions fresh (request (cookie value) here logout) =
+  implies (not (is_nobody (whose_session sessions value)))
+    (same_who (passed (answer (act then_ fresh (request (cookie value) here read)))) nobody && rest_stays sessions)
+  where
+    then_ : List Session
+    then_ = after (act sessions fresh (request (cookie value) here logout))
+    rest_stays : List Session → Bool
+    rest_stays [] = true
+    rest_stays (session other id ∷ rest) = cond (equal other value) true (has other id then_) && rest_stays rest
+law_9 _ _ _ _ (request (cookie _) elsewhere _) = true
+law_9 _ _ _ _ (request (cookie _) unsaid _) = true
+law_9 _ _ _ _ (request (cookie _) here login) = true
+law_9 _ _ _ _ (request (cookie _) here read) = true
+law_9 _ _ _ _ (request (cookie _) here add) = true
+law_9 _ _ _ _ (request nothing _ _) = true
+law_9 _ _ _ _ (request (bearer _) _ _) = true
+law_9 _ _ _ _ (request (two_cookies _ _) _ _) = true
+law_9 _ _ _ _ (request (bearer_and_cookie _ _) _ _) = true
+
+-- 10. One user has at most two sessions, if it was so before.
+abbrev pub number : ℕ → List Session → ℕ
+number _ [] = 0
+number id (session _ owner ∷ rest) = cond (eqb id owner) (suc (number id rest)) (number id rest)
+
+abbrev pub law_10 : Law
+law_10 keys act sessions fresh asked = ok (starting keys asked)
+  where
+    ok : Who → Bool
+    ok nobody = true
+    ok (user id) = implies (leb (number id sessions) 2) (leb (number id (after (act sessions fresh asked))) 2)
+
+-- 11. The reply, and the caller's own sessions afterwards, are as if nobody else had a session.
+abbrev pub own : ℕ → List Session → List Session
+own _ [] = []
+own id (session value owner ∷ rest) = cond (eqb id owner) (session value owner ∷ own id rest) (own id rest)
+
+abbrev pub law_11 : Law
+law_11 keys act sessions fresh asked = ok (caller keys sessions (proof_of asked))
+  where
+    ok : Who → Bool
+    ok nobody = true
+    ok (user id) = same_reply (answer (act sessions fresh asked)) (answer (act (own id sessions) fresh asked))
+      && same_sessions (own id (after (act sessions fresh asked))) (own id (after (act (own id sessions) fresh asked)))
+
+-- 12. Reading and adding leave every session, and so does a login while its user has fewer than two.
+abbrev pub law_12 : Law
+law_12 keys act sessions fresh asked =
+  implies (is_note asked) (same_sessions (after (act sessions fresh asked)) sessions) && ok (starting keys asked)
+  where
+    all_stay : List Session → Bool
+    all_stay [] = true
+    all_stay (session value id ∷ rest) = has value id (after (act sessions fresh asked)) && all_stay rest
+    ok : Who → Bool
+    ok nobody = true
+    ok (user id) = implies (leb (suc (number id sessions)) 2) (all_stay sessions)

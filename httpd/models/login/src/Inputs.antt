@@ -1,0 +1,62 @@
+-- Every table of up to 3 sessions with different values, with every one of these requests. `misses` has, for each law, the first that breaks it.
+
+from sessions.Laws use Law, law_1, law_10, law_11, law_12, law_2, law_3, law_4, law_5, law_6, law_7, law_8, law_9
+from sessions.Model use
+    Bytes, From, Key, Proof, Request, Session, add, bearer, bearer_and_cookie, cookie, elsewhere, here, key, login, logout, nothing, read, request
+  , respond, session, two_cookies, unsaid
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev keys : List Key
+keys = [ key [ 1, 1 ] 1, key [ 2, 2 ] 2, key [ 1, 2 ] 1 ]
+
+abbrev fresh : Bytes
+fresh = [ 9, 9 ]
+
+-- The first, second and third session, each of either user
+abbrev pub tables : List (List Session)
+tables =
+    [ [], [ session [ 5, 5 ] 1 ], [ session [ 5, 5 ] 2 ]
+    , [ session [ 5, 5 ] 1, session [ 6, 6 ] 1 ], [ session [ 5, 5 ] 1, session [ 6, 6 ] 2 ]
+    , [ session [ 5, 5 ] 2, session [ 6, 6 ] 1 ], [ session [ 5, 5 ] 2, session [ 6, 6 ] 2 ]
+    , [ session [ 5, 5 ] 1, session [ 6, 6 ] 1, session [ 7, 7 ] 2 ], [ session [ 5, 5 ] 1, session [ 6, 6 ] 2, session [ 7, 7 ] 1 ]
+    , [ session [ 5, 5 ] 2, session [ 6, 6 ] 1, session [ 7, 7 ] 1 ], [ session [ 5, 5 ] 2, session [ 6, 6 ] 2, session [ 7, 7 ] 1 ]
+    , [ session [ 5, 5 ] 2, session [ 6, 6 ] 1, session [ 7, 7 ] 2 ], [ session [ 5, 5 ] 1, session [ 6, 6 ] 2, session [ 7, 7 ] 2 ]
+    ]
+
+-- A token as a cookie, and a session's value as a token, are wrong
+abbrev proofs : List Proof
+proofs =
+    [ nothing, bearer [ 1, 1 ], bearer [ 1, 2 ], bearer [ 2, 2 ], bearer [ 8, 8 ], bearer [ 1, 8 ], bearer [ 8, 1 ], bearer [ 5, 5 ], bearer []
+    , cookie [ 5, 5 ], cookie [ 6, 6 ], cookie [ 7, 7 ], cookie [ 8, 8 ], cookie [ 5, 8 ], cookie [ 8, 5 ], cookie [ 1, 1 ], cookie [ 5 ], cookie [ 5, 5, 5 ], cookie []
+    , two_cookies [ 5, 5 ] [ 5, 5 ], two_cookies [ 5, 5 ] [ 6, 6 ], two_cookies [ 8, 8 ] [ 5, 5 ]
+    , bearer_and_cookie [ 1, 1 ] [ 5, 5 ], bearer_and_cookie [ 2, 2 ] [ 5, 5 ], bearer_and_cookie [ 8, 8 ] [ 5, 5 ]
+    ]
+
+abbrev for_from : Proof → From → List Request
+for_from proof from_ = [ request proof from_ login, request proof from_ logout, request proof from_ read, request proof from_ add ]
+
+abbrev for_proofs : List Proof → List Request
+for_proofs [] = []
+for_proofs (proof ∷ rest) = for_from proof here ++ for_from proof elsewhere ++ for_from proof unsaid ++ for_proofs rest
+
+abbrev pub requests : List Request
+requests = for_proofs proofs
+
+abbrev pub Miss : Type 0
+Miss = List Session × Request
+
+abbrev in_requests : (Request → Bool) → List Session → List Request → List Miss → List Miss
+in_requests _ _ [] later = later
+in_requests law sessions (asked ∷ rest) later = cond (law asked) (in_requests law sessions rest later) ((sessions, asked) ∷ [])
+
+abbrev in_tables : Law → List (List Session) → List Miss
+in_tables _ [] = []
+in_tables law (sessions ∷ rest) = in_requests (law keys (respond keys) sessions fresh) sessions requests (in_tables law rest)
+
+abbrev pub misses : List (List Miss)
+misses =
+    [ in_tables law_1 tables, in_tables law_2 tables, in_tables law_3 tables, in_tables law_4 tables, in_tables law_5 tables
+    , in_tables law_6 tables, in_tables law_7 tables, in_tables law_8 tables, in_tables law_9 tables, in_tables law_10 tables
+    , in_tables law_11 tables, in_tables law_12 tables
+    ]

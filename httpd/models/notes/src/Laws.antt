@@ -1,0 +1,189 @@
+-- Each law as a test. `act` is what the server does; no law uses the model's own functions, only its data.
+
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb, leb
+from native.List use length
+from notes.Model use
+    Ask, Bytes, Field, Key, Note, Reply, Request, Result, User, Who, add, bearer, key, nobody, note, one, reply, request, result, unknown, unread, user, whole
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub Act : Type 0
+Act = List Note → Request → Result
+
+-- Written again here: with the model's own comparison, a mistake in it would go unseen
+abbrev pub equal : (xs ys : Bytes) → Bool
+equal [] [] = true
+equal (x ∷ xs) (y ∷ ys) = eqb x y && equal xs ys
+equal [] (_ ∷ _) = false
+equal (_ ∷ _) [] = false
+
+abbrev pub same_all : (xs ys : List Bytes) → Bool
+same_all [] [] = true
+same_all (x ∷ xs) (y ∷ ys) = equal x y && same_all xs ys
+same_all [] (_ ∷ _) = false
+same_all (_ ∷ _) [] = false
+
+abbrev pub both : Bool → Bool → Bool
+both a b = cond a b (not b)
+
+abbrev pub same_reply : Reply → Reply → Bool
+same_reply (reply s xs c) (reply t ys d) = eqb s t && same_all xs ys && both c d
+
+abbrev pub same_notes : List Note → List Note → Bool
+same_notes [] [] = true
+same_notes (note a x ∷ xs) (note b y ∷ ys) = eqb a b && equal x y && same_notes xs ys
+same_notes [] (_ ∷ _) = false
+same_notes (_ ∷ _) [] = false
+
+abbrev pub answer : Result → Reply
+answer (result now _) = now
+
+abbrev pub after : Result → List Note
+after (result _ notes) = notes
+
+abbrev pub status : Reply → ℕ
+status (reply code _ _) = code
+
+-- The notes of `id`, and those of everybody else
+abbrev pub own : User → List Note → List Note
+own _ [] = []
+own id (note owner words ∷ rest) = cond (eqb owner id) (note owner words ∷ own id rest) (own id rest)
+
+abbrev pub others : User → List Note → List Note
+others _ [] = []
+others id (note owner words ∷ rest) = cond (eqb owner id) (others id rest) (note owner words ∷ others id rest)
+
+abbrev pub words_of : List Note → List Bytes
+words_of [] = []
+words_of (note _ words ∷ rest) = words ∷ words_of rest
+
+-- 7. Whose the token is: the only field, and equal to a token of the table
+abbrev pub whose : List Key → Bytes → Who
+whose [] _ = nobody
+whose (key token id ∷ rest) sent = cond (equal sent token) (user id) (whose rest sent)
+
+abbrev pub caller : List Key → Request → Who
+caller keys (request (bearer sent ∷ []) _) = whose keys sent
+caller _ (request (unread ∷ []) _) = nobody
+caller _ (request [] _) = nobody
+caller _ (request (_ ∷ _ ∷ _) _) = nobody
+
+abbrev pub when_nobody : Who → Bool → Bool
+when_nobody nobody test = test
+when_nobody (user _) _ = true
+
+abbrev pub when_user : Who → (User → Bool) → Bool
+when_user nobody _ = true
+when_user (user id) test = test id
+
+abbrev pub ask_of : Request → Ask
+ask_of (request _ ask) = ask
+
+-- 1. Nobody: the same 401 as with no notes at all, and the notes stay.
+abbrev pub law_1 : List Key → Act → List Note → Request → Bool
+law_1 keys act notes asked = when_nobody (caller keys asked)
+  (eqb (status (answer (act notes asked))) 401
+    && same_reply (answer (act notes asked)) (answer (act [] asked)) && same_notes (after (act notes asked)) notes)
+
+-- 2. The reply, and the user's own notes afterwards, are as if nobody else had a note.
+abbrev pub law_2 : List Key → Act → List Note → Request → Bool
+law_2 keys act notes asked = when_user (caller keys asked) (λ id.
+  same_reply (answer (act notes asked)) (answer (act (own id notes) asked))
+    && same_notes (own id (after (act notes asked))) (own id (after (act (own id notes) asked))))
+
+-- 3. The notes of everybody else stay.
+abbrev pub law_3 : List Key → Act → List Note → Request → Bool
+law_3 keys act notes asked = when_user (caller keys asked) (λ id. same_notes (others id (after (act notes asked))) (others id notes))
+
+-- 4. The reply is the one for any other token of this user, or for no token if there is no user.
+abbrev pub first_token : List Key → User → List Field
+first_token [] _ = []
+first_token (key token owner ∷ rest) id = cond (eqb owner id) (bearer token ∷ []) (first_token rest id)
+
+abbrev pub usual : List Key → Who → List Field
+usual _ nobody = []
+usual keys (user id) = first_token keys id
+
+abbrev pub law_4 : List Key → Act → List Note → Request → Bool
+law_4 keys act notes asked =
+  same_reply (answer (act notes asked)) (answer (act notes (request (usual keys (caller keys asked)) (ask_of asked))))
+
+-- 5. What is read
+abbrev pub is_at : List Bytes → ℕ → Reply → Bool
+is_at [] _ now = eqb (status now) 404
+is_at (words ∷ _) zero now = same_reply now (reply 200 (words ∷ []) true)
+is_at (_ ∷ rest) (suc place) now = is_at rest place now
+
+abbrev pub reads : Ask → List Bytes → Reply → Bool
+reads whole mine now = same_reply now (reply 200 mine true)
+reads (one place) mine now = is_at mine place now
+reads (add _) _ _ = true
+reads unknown _ _ = true
+
+abbrev pub law_5 : List Key → Act → List Note → Request → Bool
+law_5 keys act notes asked =
+  when_user (caller keys asked) (λ id. reads (ask_of asked) (words_of (own id notes)) (answer (act notes asked)))
+
+-- 6. What is added: refused if too long, or if the user has 2 notes; else it is last, and the reply has its place.
+abbrev pub adds : Ask → List Bytes → List Bytes → Reply → Bool
+adds (add words) before now said =
+  cond (leb (length words) 2)
+    (cond (leb 2 (length before))
+      (same_reply said (reply 409 [] true) && same_all now before)
+      (same_reply said (reply 201 ((length before ∷ []) ∷ []) true) && same_all now (before ++ words ∷ [])))
+    (same_reply said (reply 413 [] true) && same_all now before)
+adds whole _ _ _ = true
+adds (one _) _ _ _ = true
+adds unknown _ _ _ = true
+
+abbrev pub law_6 : List Key → Act → List Note → Request → Bool
+law_6 keys act notes asked = when_user (caller keys asked) (λ id.
+  adds (ask_of asked) (words_of (own id notes)) (words_of (own id (after (act notes asked)))) (answer (act notes asked)))
+
+-- 10. Nothing but an addition changes the notes.
+abbrev pub keeps : Ask → Bool → Bool
+keeps (add _) _ = true
+keeps whole kept = kept
+keeps (one _) kept = kept
+keeps unknown kept = kept
+
+abbrev pub law_10 : List Key → Act → List Note → Request → Bool
+law_10 _ act notes asked = keeps (ask_of asked) (same_notes (after (act notes asked)) notes)
+
+-- 11. Any other path is a 404 for a user.
+abbrev pub other_path : Ask → Reply → Bool
+other_path unknown now = same_reply now (reply 404 [] true)
+other_path whole _ = true
+other_path (one _) _ = true
+other_path (add _) _ = true
+
+abbrev pub law_11 : List Key → Act → List Note → Request → Bool
+law_11 keys act notes asked = when_user (caller keys asked) (λ _. other_path (ask_of asked) (answer (act notes asked)))
+
+-- 7, as seen from outside: a 401 exactly for nobody
+abbrev pub refuses : Who → Bool → Bool
+refuses nobody refused = refused
+refuses (user _) refused = not refused
+
+abbrev pub law_7 : List Key → Act → List Note → Request → Bool
+law_7 keys act notes asked = refuses (caller keys asked) (eqb (status (answer (act notes asked))) 401)
+
+-- 8. The server starts exactly if no token is short, and none comes twice.
+abbrev pub times : Bytes → List Key → ℕ
+times _ [] = zero
+times sent (key token _ ∷ rest) = cond (equal sent token) (suc (times sent rest)) (times sent rest)
+
+abbrev pub each_good : List Key → List Key → Bool
+each_good _ [] = true
+each_good all (key token _ ∷ rest) = leb 2 (length token) && eqb (times token all) 1 && each_good all rest
+
+abbrev pub law_8 : (List Key → Bool) → List Key → Bool
+law_8 starts keys = both (starts keys) (each_good keys keys)
+
+-- 9. No shared cache keeps a reply.
+abbrev pub is_kept_out : Reply → Bool
+is_kept_out (reply _ _ no_store) = no_store
+
+abbrev pub law_9 : List Key → Act → List Note → Request → Bool
+law_9 _ act notes asked = is_kept_out (answer (act notes asked))

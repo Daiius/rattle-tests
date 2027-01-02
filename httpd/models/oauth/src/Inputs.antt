@@ -1,0 +1,87 @@
+-- Every one of the histories below, then every one or two more events. `misses` has, for each law, a history that breaks it.
+
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌
+from oauth.Laws use Law, Step, law_1, law_10, law_11, law_12, law_2, law_3, law_4, law_5, law_6, law_7, law_8, law_9, step
+from oauth.Model use Event, Fresh, Out, Result, Server, answered, callback, drawn, elsewhere, here, logout, respond, result, server, start, visit
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+
+-- The values drawn for the event number `n` end in 1, 2, 3 and 4
+abbrev drawn_at : ℕ → Fresh
+drawn_at n = drawn (10 * n + 1) (10 * n + 2) (10 * n + 3) (10 * n + 4)
+
+pub data Record : Type 0 where
+  record_of : (next : ℕ) (now : Server) (steps : List Step) → Record
+
+abbrev nothing_yet : Record
+nothing_yet = record_of 0 (server [] [] []) []
+
+abbrev after : Event → Record → Record
+after event (record_of at it steps) = go (respond at (drawn_at at) it event)
+  where
+    go : Result → Record
+    go (result sent next) = record_of (suc at) next (step at (drawn_at at) event sent ∷ steps)
+
+abbrev after_all : List Event → Record → Record
+after_all [] it = it
+after_all (event ∷ rest) it = after_all rest (after event it)
+
+-- The browser of login 0 comes back, and the provider answers
+abbrev in_as : ℕ → ℕ → List Event
+in_as at subject = start here ∷ callback (some (10 * at + 2)) (10 * at + 1) 501 ∷ answered (suc at) (some subject) ∷ []
+
+abbrev pub histories : List (List Event)
+histories =
+    [ [], [ start here ], [ start here, start here ], [ start here, start here, start here ]
+    , [ start here, callback (some 2) 1 501 ], [ start here, start here, callback (some 2) 1 501 ], [ start here, callback (some 2) 1 501, start here ]
+    , [ start here, start here, callback (some 2) 1 501, callback (some 12) 11 502 ]
+    , in_as 0 71, in_as 0 72, in_as 0 71 ++ logout 24 here ∷ []
+    , in_as 0 71 ++ in_as 3 71, in_as 0 71 ++ in_as 3 72, in_as 0 71 ++ in_as 3 71 ++ in_as 6 71, in_as 0 71 ++ in_as 3 72 ++ in_as 6 71
+    , in_as 0 72 ++ in_as 3 71 ++ in_as 6 71 ++ start here ∷ callback (some 92) 91 501 ∷ []
+    ]
+
+abbrev pub events : List Event
+events =
+    [ start here, start elsewhere
+    , callback (some 2) 1 501, callback (some 2) 1 502, callback (some 12) 11 501, callback (some 12) 1 501, callback (some 2) 11 501, callback none 1 501
+    , callback (some 22) 21 501, callback (some 2) 9 501, callback (some 1) 1 501
+    , answered 1 (some 71), answered 1 (some 72), answered 1 (some 79), answered 1 none, answered 2 (some 71), answered 2 (some 72), answered 3 (some 72), answered 4 (some 71), answered 10 (some 71)
+    , visit 24, visit 34, visit 54, visit 84, visit 114, visit 2, visit 1
+    , logout 24 here, logout 54 here, logout 24 elsewhere, logout 9 here
+    ]
+
+-- The events of the first history that breaks the law, the last first
+abbrev pub Miss : Type 0
+Miss = List (Event × Out)
+
+abbrev events_of : List Step → Miss
+events_of [] = []
+events_of (step _ _ event sent ∷ rest) = (event, sent) ∷ events_of rest
+
+abbrev tested : Law → Server → Record → List Miss → List Miss
+tested _ _ (record_of _ _ []) later = later
+tested law before (record_of _ now (one ∷ earlier)) later = cond (law one earlier before now) later (events_of (one ∷ earlier) ∷ [])
+
+abbrev server_of : Record → Server
+server_of (record_of _ now _) = now
+
+abbrev last_events : Law → List Event → Record → List Miss → List Miss
+last_events _ [] _ later = later
+last_events law (event ∷ rest) it later = tested law (server_of it) (after event it) (last_events law rest it later)
+
+abbrev two_events : Law → List Event → Record → List Miss → List Miss
+two_events _ [] _ later = later
+two_events law (event ∷ rest) it later =
+  tested law (server_of it) (after event it) (last_events law events (after event it) (two_events law rest it later))
+
+abbrev in_histories : Law → List (List Event) → List Miss
+in_histories _ [] = []
+in_histories law (history ∷ rest) = two_events law events (after_all history nothing_yet) (in_histories law rest)
+
+abbrev pub misses : List (List Miss)
+misses =
+    [ in_histories law_1 histories, in_histories law_2 histories, in_histories law_3 histories, in_histories law_4 histories
+    , in_histories law_5 histories, in_histories law_6 histories, in_histories law_7 histories, in_histories law_8 histories
+    , in_histories law_9 histories, in_histories law_10 histories, in_histories law_11 histories, in_histories law_12 histories
+    ]

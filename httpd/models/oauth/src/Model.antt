@@ -1,0 +1,143 @@
+-- An OAuth client as a function: what it remembers, fresh random values and an event, to what it sends and what it remembers next.
+-- A value (a state, a cookie, a verifier, a code) is a number. What the note part does is left out: `passed` is who it is asked by.
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+pub data From : Type 0 where
+  here : From
+  elsewhere : From
+
+-- The random values drawn for one event
+pub data Fresh : Type 0 where
+  drawn : (state browser verifier session : ℕ) → Fresh
+
+-- `answered` is the provider's answer to the question that the event number `asked_at` made the server ask
+pub data Event : Type 0 where
+  start : (from_ : From) → Event
+  callback : (browser : Option ℕ) (state code : ℕ) → Event
+  answered : (asked_at : ℕ) (subject : Option ℕ) → Event
+  logout : (session : ℕ) (from_ : From) → Event
+  visit : (session : ℕ) → Event
+
+-- What leaves the server. `redirect` is the state and the challenge in the provider's address, `for_login` and `for_session` are the two
+-- cookies, `asks` is the code and the verifier sent to the provider, `shown` is what else a body or the log says. Status 0: no reply yet
+pub data Out : Type 0 where
+  out : (status : ℕ) (passed : Option ℕ) (redirect : List (ℕ × ℕ)) (for_login for_session : List ℕ) (asks : List (ℕ × ℕ)) (shown : List ℕ) → Out
+
+pub data Waiting : Type 0 where
+  waiting : (state browser verifier : ℕ) → Waiting
+
+pub data Session : Type 0 where
+  session : (value user : ℕ) → Session
+
+pub data Server : Type 0 where
+  server : (begun : List Waiting) (asking : List ℕ) (sessions : List Session) → Server
+
+pub data Result : Type 0 where
+  result : (sent : Out) (after : Server) → Result
+
+abbrev pub users : List (ℕ × ℕ)
+users = (71, 1) ∷ (72, 2) ∷ []
+
+abbrev pub most_begun : ℕ
+most_begun = 2
+
+abbrev pub most_sessions : ℕ
+most_sessions = 2
+
+-- One way: the challenge does not give the verifier away
+abbrev pub challenge : ℕ → ℕ
+challenge verifier = 1000 + verifier
+
+abbrev pub user_of : List (ℕ × ℕ) → Option ℕ → Option ℕ
+user_of _ none = none
+user_of [] (some _) = none
+user_of ((subject, user) ∷ rest) (some sent) = cond (eqb subject sent) (some user) (user_of rest (some sent))
+
+abbrev pub size {ℓ} : {A : Type ℓ} → List A → ℕ
+size [] = 0
+size (_ ∷ rest) = suc (size rest)
+
+abbrev pub newest {ℓ} : {A : Type ℓ} → List A → List A
+newest [] = []
+newest (one ∷ rest) = cond (leb most_begun (size (one ∷ rest))) rest (one ∷ rest)
+
+abbrev pub same_browser : Option ℕ → ℕ → Bool
+same_browser none _ = false
+same_browser (some sent) browser = eqb sent browser
+
+-- The verifier of the login with this state, if this browser began it
+abbrev pub verifier_for : List Waiting → Option ℕ → ℕ → Option ℕ
+verifier_for [] _ _ = none
+verifier_for (waiting state browser verifier ∷ rest) sent named =
+  cond (eqb state named && same_browser sent browser) (some verifier) (verifier_for rest sent named)
+
+abbrev pub without_state : ℕ → List Waiting → List Waiting
+without_state _ [] = []
+without_state named (waiting state browser verifier ∷ rest) = cond (eqb state named) (without_state named rest) (waiting state browser verifier ∷ without_state named rest)
+
+abbrev pub is_asking : ℕ → List ℕ → Bool
+is_asking _ [] = false
+is_asking at (one ∷ rest) = cond (eqb one at) true (is_asking at rest)
+
+abbrev pub not_asking : ℕ → List ℕ → List ℕ
+not_asking _ [] = []
+not_asking at (one ∷ rest) = cond (eqb one at) (not_asking at rest) (one ∷ not_asking at rest)
+
+abbrev pub owner : List Session → ℕ → Option ℕ
+owner [] _ = none
+owner (session value user ∷ rest) sent = cond (eqb value sent) (some user) (owner rest sent)
+
+abbrev pub number : ℕ → List Session → ℕ
+number _ [] = 0
+number user (session _ other ∷ rest) = cond (eqb other user) (suc (number user rest)) (number user rest)
+
+abbrev pub drop_oldest : ℕ → List Session → List Session
+drop_oldest _ [] = []
+drop_oldest user (session value other ∷ rest) = cond (eqb other user) rest (session value other ∷ drop_oldest user rest)
+
+abbrev pub make_room : ℕ → List Session → List Session
+make_room user sessions = cond (leb most_sessions (number user sessions)) (drop_oldest user sessions) sessions
+
+abbrev pub without : ℕ → List Session → List Session
+without _ [] = []
+without sent (session value user ∷ rest) = cond (eqb value sent) (without sent rest) (session value user ∷ without sent rest)
+
+abbrev pub refusal : ℕ → Out
+refusal status = out status none [] [] [] [] []
+
+abbrev pub starting : From → Fresh → Server → Result
+starting elsewhere _ it = result (refusal 401) it
+starting here (drawn state browser verifier _) (server begun asking sessions) =
+  result (out 303 none ((state, challenge verifier) ∷ []) (browser ∷ []) [] [] []) (server (newest begun ++ waiting state browser verifier ∷ []) asking sessions)
+
+abbrev pub calling : (at : ℕ) → Option ℕ → (state code : ℕ) → Server → Result
+calling _ none _ _ it = result (refusal 401) it
+calling at (some verifier) state code (server begun asking sessions) =
+  result (out 0 none [] [] [] ((code, verifier) ∷ []) []) (server (without_state state begun) (at ∷ asking) sessions)
+
+abbrev pub beginning : Option ℕ → (at : ℕ) → Fresh → Server → Result
+beginning none at _ (server begun asking sessions) = result (refusal 401) (server begun (not_asking at asking) sessions)
+beginning (some user) at (drawn _ _ _ value) (server begun asking sessions) =
+  result (out 200 none [] [] (value ∷ []) [] []) (server begun (not_asking at asking) (make_room user sessions ++ session value user ∷ []))
+
+abbrev pub leaving : From → ℕ → Server → Result
+leaving elsewhere _ it = result (refusal 401) it
+leaving here value (server begun asking sessions) = result (refusal 200) (server begun asking (without value sessions))
+
+abbrev pub visiting : Option ℕ → Server → Result
+visiting none it = result (refusal 401) it
+visiting (some user) it = result (out 200 (some user) [] [] [] [] []) it
+
+abbrev pub respond : (at : ℕ) → Fresh → Server → Event → Result
+respond _ fresh it (start from_) = starting from_ fresh it
+respond at _ (server begun asking sessions) (callback browser state code) =
+  calling at (verifier_for begun browser state) state code (server begun asking sessions)
+respond _ fresh (server begun asking sessions) (answered at subject) =
+  cond (is_asking at asking) (beginning (user_of users subject) at fresh (server begun asking sessions)) (result (refusal 0) (server begun asking sessions))
+respond _ _ it (logout value from_) = leaving from_ value it
+respond _ _ (server begun asking sessions) (visit value) = visiting (owner sessions value) (server begun asking sessions)

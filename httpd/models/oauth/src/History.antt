@@ -1,0 +1,394 @@
+-- After any events at all. Two theorems to read: `whoever` (who a session's user is) and `only_once` (a state sends a code once).
+
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff, leb
+from oauth.Model use
+    Event, Fresh, Result, Server, Session, Waiting, answered, beginning, callback, calling, drawn, drop_oldest, elsewhere, here, is_asking
+  , logout, make_room, most_begun, most_sessions, newest, not_asking, number, out, owner, refusal, respond, result, same_browser, server, session, size, start
+  , user_of, users, verifier_for, visit, visiting, waiting, without, without_state
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The events so far, the last first, each with what was drawn for it. An event's number is how many came before it
+abbrev pub History : Type 0
+History = List (Fresh × Event)
+
+abbrev pub after : Result → Server
+after (result _ next) = next
+
+abbrev pub asks : Result → List (ℕ × ℕ)
+asks (result (out _ _ _ _ _ it _) _) = it
+
+abbrev pub passed : Result → Option ℕ
+passed (result (out _ it _ _ _ _ _) _) = it
+
+abbrev pub server_after : History → Server
+server_after [] = server [] [] []
+server_after ((fresh, event) ∷ earlier) = after (respond (size earlier) fresh (server_after earlier) event)
+
+-- ---- what a history says
+
+-- A login began on the server's own page, and this state, cookie and verifier were drawn for it
+abbrev pub IsStart : Fresh → Event → (state browser verifier : ℕ) → Type 0
+IsStart fresh event state browser verifier = (other : ℕ) × (fresh ≡ drawn state browser verifier other) × (event ≡ start here)
+
+abbrev pub Began : History → (state browser verifier : ℕ) → Type 0
+Began [] _ _ _ = ⊥
+Began ((fresh, event) ∷ earlier) state browser verifier = IsStart fresh event state browser verifier ⊎ Began earlier state browser verifier
+
+-- Event number `at` was a callback with the state of a login begun before, from the browser that began it
+abbrev pub IsReturn : History → Event → (at : ℕ) → Type 0
+IsReturn earlier event at =
+  (at ≡ size earlier) × (state browser verifier code : ℕ) × (event ≡ callback (some browser) state code) × Began earlier state browser verifier
+
+abbrev pub Returned : History → (at : ℕ) → Type 0
+Returned [] _ = ⊥
+Returned ((_, event) ∷ earlier) at = IsReturn earlier event at ⊎ Returned earlier at
+
+-- The table of subjects, written out: with the model's `user_of` here, a mistake in it would go unseen
+abbrev pub IsSubject : (subject user : ℕ) → Type 0
+IsSubject subject user = ((subject ≡ 71) × (user ≡ 1)) ⊎ ((subject ≡ 72) × (user ≡ 2))
+
+-- The provider answered that question with a subject of this user, and `value` was drawn for it
+abbrev pub IsAnswer : History → Fresh → Event → (value user : ℕ) → Type 0
+IsAnswer earlier fresh event value user =
+  (state browser verifier at subject : ℕ) × (fresh ≡ drawn state browser verifier value) × (event ≡ answered at (some subject))
+    × IsSubject subject user × Returned earlier at
+
+abbrev pub Given : History → (value user : ℕ) → Type 0
+Given [] _ _ = ⊥
+Given ((fresh, event) ∷ earlier) value user = IsAnswer earlier fresh event value user ⊎ Given earlier value user
+
+-- ---- lists
+
+abbrev Every {ℓ} : {A : Type ℓ} → (A → Type 0) → List A → Type 0
+Every _ [] = Unit {0}
+Every P (one ∷ rest) = P one × Every P rest
+
+weaken {ℓ} : {A : Type ℓ} (P Q : A → Type 0) → ((it : A) → P it → Q it) → (all : List A) → Every P all → Every Q all
+weaken _ _ _ [] _ = tt
+weaken P Q more (one ∷ rest) (this, others) = (more one this, weaken P Q more rest others)
+
+with_last {ℓ} : {A : Type ℓ} (P : A → Type 0) (all : List A) (last : A) → Every P all → P last → Every P (all ++ last ∷ [])
+with_last _ [] _ _ it = (it, tt)
+with_last P (_ ∷ rest) last (this, others) it = (this, with_last P rest last others it)
+
+either {ℓ} : {A : Type ℓ} (P : A → Type 0) (b : Bool) (one other : List A) → Every P one → Every P other → Every P (cond b one other)
+either _ true _ _ this _ = this
+either _ false _ _ _ that = that
+
+newest_of {ℓ} : {A : Type ℓ} (P : A → Type 0) (all : List A) → Every P all → Every P (newest all)
+newest_of _ [] _ = tt
+newest_of P (one ∷ rest) (this, others) = either P (leb most_begun (size (one ∷ rest))) rest (one ∷ rest) others (this, others)
+
+used_up : (P : Waiting → Type 0) (named : ℕ) (all : List Waiting) → Every P all → Every P (without_state named all)
+used_up _ _ [] _ = tt
+used_up P named (waiting state browser verifier ∷ rest) (this, others) =
+  either P (eqb state named) (without_state named rest) (waiting state browser verifier ∷ without_state named rest) (used_up P named rest others) (this, used_up P named rest others)
+
+not_asked : (P : ℕ → Type 0) (at : ℕ) (all : List ℕ) → Every P all → Every P (not_asking at all)
+not_asked _ _ [] _ = tt
+not_asked P at (one ∷ rest) (this, others) =
+  either P (eqb one at) (not_asking at rest) (one ∷ not_asking at rest) (not_asked P at rest others) (this, not_asked P at rest others)
+
+left : (P : Session → Type 0) (sent : ℕ) (all : List Session) → Every P all → Every P (without sent all)
+left _ _ [] _ = tt
+left P sent (session value user ∷ rest) (this, others) =
+  either P (eqb value sent) (without sent rest) (session value user ∷ without sent rest) (left P sent rest others) (this, left P sent rest others)
+
+dropped : (P : Session → Type 0) (user : ℕ) (all : List Session) → Every P all → Every P (drop_oldest user all)
+dropped _ _ [] _ = tt
+dropped P user (session value other ∷ rest) (this, others) =
+  either P (eqb other user) rest (session value other ∷ drop_oldest user rest) others (this, dropped P user rest others)
+
+roomy : (P : Session → Type 0) (user : ℕ) (all : List Session) → Every P all → Every P (make_room user all)
+roomy P user all it = either P (leb most_sessions (number user all)) (drop_oldest user all) all (dropped P user all it) it
+
+-- ---- what the server remembers is what happened
+
+abbrev OfWaiting : (ℕ → ℕ → ℕ → Type 0) → Waiting → Type 0
+OfWaiting P (waiting state browser verifier) = P state browser verifier
+
+abbrev OfSession : (ℕ → ℕ → Type 0) → Session → Type 0
+OfSession P (session value user) = P value user
+
+abbrev WaitsFor : History → Waiting → Type 0
+WaitsFor history = OfWaiting (Began history)
+
+abbrev IsGiven : History → Session → Type 0
+IsGiven history = OfSession (Given history)
+
+abbrev Honest : History → Server → Type 0
+Honest history (server begun asking sessions) = Every (WaitsFor history) begun × Every (Returned history) asking × Every (IsGiven history) sessions
+
+later_too : (fresh : Fresh) (event : Event) (earlier : History) (it : Server) → Honest earlier it → Honest ((fresh, event) ∷ earlier) it
+later_too fresh event earlier (server begun asking sessions) (waits, asked, given) =
+  (weaken (WaitsFor earlier) (WaitsFor ((fresh, event) ∷ earlier)) (λ it. one it) begun waits,
+    weaken (Returned earlier) (Returned ((fresh, event) ∷ earlier)) (λ _ it. inr it) asking asked,
+    weaken (IsGiven earlier) (IsGiven ((fresh, event) ∷ earlier)) (λ it. other it) sessions given)
+  where
+    one : (it : Waiting) → WaitsFor earlier it → WaitsFor ((fresh, event) ∷ earlier) it
+    one (waiting _ _ _) it = inr it
+    other : (it : Session) → IsGiven earlier it → IsGiven ((fresh, event) ∷ earlier) it
+    other (session _ _) it = inr it
+
+-- The browser sent the cookie of that login
+found : (P : ℕ → ℕ → ℕ → Type 0) (all : List Waiting) (sent : Option ℕ) (named verifier : ℕ)
+  → Every (OfWaiting P) all
+  → verifier_for all sent named ≡ some verifier → (browser : ℕ) × (sent ≡ some browser) × P named browser verifier
+found _ [] _ _ _ _ never = absurd (cc only never)
+found P (waiting state browser other ∷ rest) sent named verifier (this, others) is =
+  at_state (found P rest sent named verifier others) (eqb state named) refl sent refl is
+  where
+    at_browser : (verifier_for rest sent named ≡ some verifier → (browser : ℕ) × (sent ≡ some browser) × P named browser verifier)
+      → (who : ℕ) → sent ≡ some who → eqb state named ≡ true → (b : Bool) → eqb who browser ≡ b
+      → cond b (some other) (verifier_for rest sent named) ≡ some verifier → (browser : ℕ) × (sent ≡ some browser) × P named browser verifier
+    at_browser next _ _ _ false _ is = next is
+    at_browser _ who sent_is here_ true same_ is =
+      (browser, sent_is ∙ ap (λ it. some it) ((eqb-eq-true_iff who browser).0 same_),
+        subst (λ it. P it browser verifier) ((eqb-eq-true_iff state named).0 here_) (subst (λ it. P state browser it) (cc only is) this))
+    at_state : (verifier_for rest sent named ≡ some verifier → (browser : ℕ) × (sent ≡ some browser) × P named browser verifier)
+      → (b : Bool) → eqb state named ≡ b → (who : Option ℕ) → sent ≡ who
+      → cond (b && same_browser who browser) (some other) (verifier_for rest sent named) ≡ some verifier → (browser : ℕ) × (sent ≡ some browser) × P named browser verifier
+    at_state next false _ _ _ is = next is
+    at_state next true _ none _ is = next is
+    at_state next true here_ (some who) sent_is is = at_browser next who sent_is here_ (eqb who browser) refl is
+
+is_asked : (P : ℕ → Type 0) (at : ℕ) (all : List ℕ) → Every P all → is_asking at all ≡ true → P at
+is_asked _ _ [] _ never = absurd (cc only never)
+is_asked P at (one ∷ rest) (this, others) is = go (is_asked P at rest others) (eqb one at) refl is
+  where
+    go : (is_asking at rest ≡ true → P at) → (b : Bool) → eqb one at ≡ b → cond b true (is_asking at rest) ≡ true → P at
+    go _ true same_ _ = subst P ((eqb-eq-true_iff one at).0 same_) this
+    go next false _ is = next is
+
+owned : (P : ℕ → ℕ → Type 0) (all : List Session) (sent user : ℕ) → Every (OfSession P) all → owner all sent ≡ some user → P sent user
+owned _ [] _ _ _ never = absurd (cc only never)
+owned P (session value other ∷ rest) sent user (this, others) is = go (owned P rest sent user others) (eqb value sent) refl is
+  where
+    go : (owner rest sent ≡ some user → P sent user) → (b : Bool) → eqb value sent ≡ b → cond b (some other) (owner rest sent) ≡ some user → P sent user
+    go _ true same_ is = subst (λ it. P it user) ((eqb-eq-true_iff value sent).0 same_) (subst (λ it. P value it) (cc only is) this)
+    go next false _ is = next is
+
+-- ---- one event
+
+in_table : (subject user : ℕ) → user_of users (some subject) ≡ some user → IsSubject subject user
+in_table subject user is = first (eqb 71 subject) refl is
+  where
+    second : (b : Bool) → eqb 72 subject ≡ b → cond b (some 2) none ≡ some user → IsSubject subject user
+    second true same_ is = inr (sym ((eqb-eq-true_iff 72 subject).0 same_), cc only is)
+    second false _ never = absurd (cc only never)
+    first : (b : Bool) → eqb 71 subject ≡ b → cond b (some 1) (cond (eqb 72 subject) (some 2) none) ≡ some user → IsSubject subject user
+    first true same_ is = inl (sym ((eqb-eq-true_iff 71 subject).0 same_), cc only is)
+    first false _ is = second (eqb 72 subject) refl is
+
+answers : (earlier : History) (fresh : Fresh) (at : ℕ) (subject : Option ℕ) (it : Server)
+  → Honest earlier it → (b : Bool) → (b ≡ true → Returned earlier at) → (who : Option ℕ) → user_of users subject ≡ who
+  → Honest ((fresh, answered at subject) ∷ earlier) (after (cond b (beginning who at fresh it) (result (refusal 0) it)))
+answers earlier fresh at subject it honest false _ _ _ = later_too fresh (answered at subject) earlier it honest
+answers earlier fresh at subject (server begun asking sessions) honest true _ none _ =
+  let (waits, asked, given) = later_too fresh (answered at subject) earlier (server begun asking sessions) honest in
+  (waits, not_asked (Returned ((fresh, answered at subject) ∷ earlier)) at asking asked, given)
+answers _ _ _ none _ _ true _ (some _) never = absurd (cc only never)
+answers earlier (drawn state browser verifier value) at (some subject) (server begun asking sessions) honest true returned (some user) is =
+  let (waits, asked, given) = later_too (drawn state browser verifier value) (answered at (some subject)) earlier (server begun asking sessions) honest in
+  (waits, not_asked (Returned ((drawn state browser verifier value, answered at (some subject)) ∷ earlier)) at asking asked,
+    with_last (IsGiven ((drawn state browser verifier value, answered at (some subject)) ∷ earlier)) (make_room user sessions) (session value user)
+      (roomy (IsGiven ((drawn state browser verifier value, answered at (some subject)) ∷ earlier)) user sessions given)
+      (inl (state, browser, verifier, at, subject, refl, refl, in_table subject user is, returned refl)))
+
+calls : (earlier : History) (fresh : Fresh) (sent : Option ℕ) (state code : ℕ) (it : Server) → Honest earlier it
+  → (who : Option ℕ) → ((verifier : ℕ) → who ≡ some verifier → (browser : ℕ) × (sent ≡ some browser) × Began earlier state browser verifier)
+  → Honest ((fresh, callback sent state code) ∷ earlier) (after (calling (size earlier) who state code it))
+calls earlier fresh sent state code it honest none _ = later_too fresh (callback sent state code) earlier it honest
+calls earlier fresh sent state code (server begun asking sessions) honest (some verifier) is_known =
+  let (browser, sent_is, began) = is_known verifier refl in
+  let (waits, asked, given) = later_too fresh (callback sent state code) earlier (server begun asking sessions) honest in
+  (used_up (WaitsFor ((fresh, callback sent state code) ∷ earlier)) state begun waits,
+    (inl (refl, state, browser, verifier, code, ap (λ it. callback it state code) sent_is, began), asked), given)
+
+visits : (history : History) (it : Server) (who : Option ℕ) → Honest history it → Honest history (after (visiting who it))
+visits _ _ none honest = honest
+visits _ _ (some _) honest = honest
+
+one_event : (earlier : History) (fresh : Fresh) (event : Event) (it : Server) → Honest earlier it → Honest ((fresh, event) ∷ earlier) (after (respond (size earlier) fresh it event))
+one_event earlier fresh (start elsewhere) it honest = later_too fresh (start elsewhere) earlier it honest
+one_event earlier (drawn state browser verifier value) (start here) (server begun asking sessions) honest =
+  let (waits, asked, given) = later_too (drawn state browser verifier value) (start here) earlier (server begun asking sessions) honest in
+  (with_last (WaitsFor ((drawn state browser verifier value, start here) ∷ earlier)) (newest begun) (waiting state browser verifier)
+      (newest_of (WaitsFor ((drawn state browser verifier value, start here) ∷ earlier)) begun waits) (inl (value, refl, refl)), asked, given)
+one_event earlier fresh (callback sent state code) (server begun asking sessions) honest =
+  calls earlier fresh sent state code (server begun asking sessions) honest (verifier_for begun sent state)
+    (λ verifier is. found (Began earlier) begun sent state verifier honest.0 is)
+one_event earlier fresh (answered at subject) (server begun asking sessions) honest =
+  answers earlier fresh at subject (server begun asking sessions) honest (is_asking at asking) (λ is. is_asked (Returned earlier) at asking honest.1 is) (user_of users subject) refl
+one_event earlier fresh (logout value elsewhere) it honest = later_too fresh (logout value elsewhere) earlier it honest
+one_event earlier fresh (logout value here) (server begun asking sessions) honest =
+  let (waits, asked, given) = later_too fresh (logout value here) earlier (server begun asking sessions) honest in
+  (waits, asked, left (IsGiven ((fresh, logout value here) ∷ earlier)) value sessions given)
+one_event earlier fresh (visit value) (server begun asking sessions) honest =
+  visits ((fresh, visit value) ∷ earlier) (server begun asking sessions) (owner sessions value) (later_too fresh (visit value) earlier (server begun asking sessions) honest)
+
+pub all_honest : (history : History) → Honest history (server_after history)
+all_honest [] = (tt, tt, tt)
+all_honest ((fresh, event) ∷ earlier) = one_event earlier fresh event (server_after earlier) (all_honest earlier)
+
+-- **Who a session's user is.** The cookie's value was drawn for an answer of the provider, with a subject of this user, to a question that the
+-- server asked for a callback with the state of a login begun before, from the browser that began it.
+pub whoever : (history : History) (fresh : Fresh) (value user : ℕ)
+  → passed (respond (size history) fresh (server_after history) (visit value)) ≡ some user → Given history value user
+whoever history fresh value user is = go (server_after history) (all_honest history) is
+  where
+    at_owner : (sessions : List Session) (it : Server) (who : Option ℕ) → who ≡ owner sessions value → Every (IsGiven history) sessions
+      → passed (visiting who it) ≡ some user → Given history value user
+    at_owner _ _ none _ _ never = absurd (cc only never)
+    at_owner sessions _ (some _) who_is given is = owned (Given history) sessions value user given (sym who_is ∙ is)
+    go : (it : Server) → Honest history it → passed (respond (size history) fresh it (visit value)) ≡ some user → Given history value user
+    go (server begun asking sessions) (_, _, given) is = at_owner sessions (server begun asking sessions) (owner sessions value) refl given is
+
+-- **A code goes only where it should**: to the provider, for a state of a login begun before, from its browser, with its verifier.
+pub only_ours : (history : History) (fresh : Fresh) (sent : Option ℕ) (state code : ℕ) (asked : List (ℕ × ℕ))
+  → asks (respond (size history) fresh (server_after history) (callback sent state code)) ≡ asked
+  → (asked ≡ []) ⊎ ((browser verifier : ℕ) × (sent ≡ some browser) × (asked ≡ (code, verifier) ∷ []) × Began history state browser verifier)
+only_ours history fresh sent state code asked is = go (server_after history) (all_honest history) is
+  where
+    at_login : (begun : List Waiting) (asking : List ℕ) (sessions : List Session) (who : Option ℕ) → verifier_for begun sent state ≡ who → Every (WaitsFor history) begun
+      → asks (calling (size history) who state code (server begun asking sessions)) ≡ asked
+      → (asked ≡ []) ⊎ ((browser verifier : ℕ) × (sent ≡ some browser) × (asked ≡ (code, verifier) ∷ []) × Began history state browser verifier)
+    at_login _ _ _ none _ _ is = inl (sym is)
+    at_login begun _ _ (some verifier) who_is waits is =
+      let (browser, sent_is, began) = found (Began history) begun sent state verifier waits who_is in
+      inr (browser, verifier, sent_is, sym is, began)
+    go : (it : Server) → Honest history it → asks (respond (size history) fresh it (callback sent state code)) ≡ asked
+      → (asked ≡ []) ⊎ ((browser verifier : ℕ) × (sent ≡ some browser) × (asked ≡ (code, verifier) ∷ []) × Began history state browser verifier)
+    go (server begun asking sessions) (waits, _, _) is = at_login begun asking sessions (verifier_for begun sent state) refl waits is
+
+-- ---- once
+
+-- A callback with this state made the server send a code
+abbrev pub IsUse : History → Fresh → Event → (state : ℕ) → Type 0
+IsUse earlier fresh event state =
+  (sent : Option ℕ) × (code : ℕ) × (event ≡ callback sent state code) × (asks (respond (size earlier) fresh (server_after earlier) event) ≡ [] → ⊥)
+
+abbrev pub Used : History → (state : ℕ) → Type 0
+Used [] _ = ⊥
+Used ((fresh, event) ∷ earlier) state = IsUse earlier fresh event state ⊎ Used earlier state
+
+-- No state was drawn twice. This is asked of the random numbers, not shown
+abbrev pub Distinct : History → Type 0
+Distinct [] = Unit {0}
+Distinct ((fresh, event) ∷ earlier) =
+  ((state browser verifier : ℕ) → IsStart fresh event state browser verifier → (other secret : ℕ) → Began earlier state other secret → ⊥) × Distinct earlier
+
+was_begun : (history : History) (state : ℕ) → Used history state → (browser verifier : ℕ) × Began history state browser verifier
+was_begun [] _ never = absurd never
+was_begun ((fresh, event) ∷ earlier) state (inr before) = let (browser, verifier, began) = was_begun earlier state before in (browser, verifier, inr began)
+was_begun ((fresh, event) ∷ earlier) state (inl (sent, code, is, some_asked)) =
+  go (only_ours earlier fresh sent state code (asks (respond (size earlier) fresh (server_after earlier) (callback sent state code))) refl)
+  where
+    go : (asks (respond (size earlier) fresh (server_after earlier) (callback sent state code)) ≡ [])
+        ⊎ ((browser verifier : ℕ) × (sent ≡ some browser)
+          × (asks (respond (size earlier) fresh (server_after earlier) (callback sent state code)) ≡ (code, verifier) ∷ []) × Began earlier state browser verifier)
+      → (browser verifier : ℕ) × Began ((fresh, event) ∷ earlier) state browser verifier
+    go (inl nothing_) = absurd (some_asked (ap (λ it. asks (respond (size earlier) fresh (server_after earlier) it)) is ∙ nothing_))
+    go (inr (browser, verifier, _, _, began)) = (browser, verifier, inr began)
+
+abbrev StillNew : History → Waiting → Type 0
+StillNew history = OfWaiting (λ state _ _. Used history state → ⊥)
+
+abbrev AllNew : History → Server → Type 0
+AllNew history (server begun _ _) = Every (StillNew history) begun
+
+-- An event that is no use of a waiting state leaves it new
+no_use : (earlier : History) (fresh : Fresh) (event : Event) (begun : List Waiting)
+  → ((state : ℕ) → IsUse earlier fresh event state → ⊥) → Every (StillNew earlier) begun → Every (StillNew ((fresh, event) ∷ earlier)) begun
+no_use earlier fresh event begun none_ all = weaken (StillNew earlier) (StillNew ((fresh, event) ∷ earlier)) go begun all
+  where
+    go : (it : Waiting) → StillNew earlier it → StillNew ((fresh, event) ∷ earlier) it
+    go (waiting state _ _) new = elim [ inl it ↦ none_ state it | inr before ↦ new before ]
+
+-- Of the others, none has the state just used
+others_new : (earlier : History) (fresh : Fresh) (sent : Option ℕ) (state code : ℕ) (begun : List Waiting)
+  → Every (StillNew earlier) begun → Every (StillNew ((fresh, callback sent state code) ∷ earlier)) (without_state state begun)
+others_new _ _ _ _ _ [] _ = tt
+others_new earlier fresh sent state code (waiting other browser verifier ∷ rest) (new, news) =
+  go (others_new earlier fresh sent state code rest news) (eqb other state) refl
+  where
+    go : Every (StillNew ((fresh, callback sent state code) ∷ earlier)) (without_state state rest) → (b : Bool) → eqb other state ≡ b
+      → Every (StillNew ((fresh, callback sent state code) ∷ earlier)) (cond b (without_state state rest) (waiting other browser verifier ∷ without_state state rest))
+    go later true _ = later
+    go later false differs = (not_this, later)
+      where
+        not_this : Used ((fresh, callback sent state code) ∷ earlier) other → ⊥
+        not_this (inr before) = new before
+        not_this (inl (_, _, is, _)) = absurd (cc only (differs, (eqb-eq-true_iff other state).1 (sym (state_of is))))
+          where
+            state_of : {a b : Option ℕ} {c d e f : ℕ} → callback a c d ≡ callback b e f → c ≡ e
+            state_of is = cc only is
+
+all_new : (history : History) → Distinct history → AllNew history (server_after history)
+all_new [] _ = tt
+all_new ((fresh, event) ∷ earlier) (differs, distinct) = one fresh event (server_after earlier) refl differs (all_honest earlier) (all_new earlier distinct)
+  where
+    other_event : (fresh : Fresh) (event : Event) → ((sent : Option ℕ) (state code : ℕ) → event ≡ callback sent state code → ⊥) → (state : ℕ) → IsUse earlier fresh event state → ⊥
+    other_event _ _ never state (sent, code, is, _) = never sent state code is
+
+    called : (fresh : Fresh) (sent : Option ℕ) (state code : ℕ) (begun : List Waiting) (asking : List ℕ) (sessions : List Session)
+      → server begun asking sessions ≡ server_after earlier → Every (StillNew earlier) begun → (who : Option ℕ) → who ≡ verifier_for begun sent state
+      → AllNew ((fresh, callback sent state code) ∷ earlier) (after (calling (size earlier) who state code (server begun asking sessions)))
+    called fresh sent state code begun asking sessions it_is new none who_is =
+      no_use earlier fresh (callback sent state code) begun
+        (λ _ it. it.3 (ap (λ it. asks (respond (size earlier) fresh it (callback sent state code))) (sym it_is)
+          ∙ ap (λ it. asks (calling (size earlier) it state code (server begun asking sessions))) (sym who_is))) new
+    called fresh sent state code begun _ _ _ new (some _) _ = others_new earlier fresh sent state code begun new
+
+    visited : (history : History) (it : Server) (who : Option ℕ) → AllNew history it → AllNew history (after (visiting who it))
+    visited _ _ none new = new
+    visited _ _ (some _) new = new
+
+    answered_ : (history : History) (it : Server) (fresh : Fresh) (at : ℕ) (b : Bool) (who : Option ℕ)
+      → AllNew history it → AllNew history (after (cond b (beginning who at fresh it) (result (refusal 0) it)))
+    answered_ _ _ _ _ false _ new = new
+    answered_ _ (server _ _ _) _ _ true none new = new
+    answered_ _ (server _ _ _) (drawn _ _ _ _) _ true (some _) new = new
+
+    one : (fresh : Fresh) (event : Event) (it : Server) → it ≡ server_after earlier
+      → ((state browser verifier : ℕ) → IsStart fresh event state browser verifier → (other secret : ℕ) → Began earlier state other secret → ⊥)
+      → Honest earlier it → AllNew earlier it → AllNew ((fresh, event) ∷ earlier) (after (respond (size earlier) fresh it event))
+    one fresh (start elsewhere) (server begun _ _) _ _ _ new = no_use earlier fresh (start elsewhere) begun (other_event fresh (start elsewhere) (λ _ _ _ is. cc only is)) new
+    one (drawn state browser verifier value) (start here) (server begun _ _) _ differs _ new =
+      with_last (StillNew ((drawn state browser verifier value, start here) ∷ earlier)) (newest begun) (waiting state browser verifier)
+        (newest_of (StillNew ((drawn state browser verifier value, start here) ∷ earlier)) begun
+          (no_use earlier (drawn state browser verifier value) (start here) begun (other_event (drawn state browser verifier value) (start here) (λ _ _ _ is. cc only is)) new))
+        (elim [
+          | inl it ↦ other_event (drawn state browser verifier value) (start here) (λ _ _ _ is. cc only is) state it
+          | inr before ↦ let (other, secret, began) = was_begun earlier state before in differs state browser verifier (value, refl, refl) other secret began
+        ])
+    one fresh (callback sent state code) (server begun asking sessions) it_is _ _ new =
+      called fresh sent state code begun asking sessions it_is new (verifier_for begun sent state) refl
+    one fresh (answered at subject) (server begun asking sessions) _ _ _ new =
+      answered_ ((fresh, answered at subject) ∷ earlier) (server begun asking sessions) fresh at (is_asking at asking) (user_of users subject)
+        (no_use earlier fresh (answered at subject) begun (other_event fresh (answered at subject) (λ _ _ _ is. cc only is)) new)
+    one fresh (logout value elsewhere) (server begun _ _) _ _ _ new =
+      no_use earlier fresh (logout value elsewhere) begun (other_event fresh (logout value elsewhere) (λ _ _ _ is. cc only is)) new
+    one fresh (logout value here) (server begun _ _) _ _ _ new =
+      no_use earlier fresh (logout value here) begun (other_event fresh (logout value here) (λ _ _ _ is. cc only is)) new
+    one fresh (visit value) (server begun asking sessions) _ _ _ new =
+      visited ((fresh, visit value) ∷ earlier) (server begun asking sessions) (owner sessions value)
+        (no_use earlier fresh (visit value) begun (other_event fresh (visit value) (λ _ _ _ is. cc only is)) new)
+
+-- **A state sends a code once.** After its first use, a callback with it asks the provider nothing, whoever sends it, whatever came between.
+pub only_once : (history : History) (fresh : Fresh) (sent : Option ℕ) (state code : ℕ) → Distinct history → Used history state
+  → asks (respond (size history) fresh (server_after history) (callback sent state code)) ≡ []
+only_once history fresh sent state code distinct used = go (server_after history) (all_new history distinct)
+  where
+    at_login : (begun : List Waiting) (asking : List ℕ) (sessions : List Session) → Every (StillNew history) begun → (who : Option ℕ) → verifier_for begun sent state ≡ who
+      → asks (calling (size history) who state code (server begun asking sessions)) ≡ []
+    at_login _ _ _ _ none _ = refl
+    at_login begun _ _ new (some verifier) is =
+      absurd ((found (λ state _ _. Used history state → ⊥) begun sent state verifier new is).2 used)
+    go : (it : Server) → AllNew history it → asks (respond (size history) fresh it (callback sent state code)) ≡ []
+    go (server begun asking sessions) new = at_login begun asking sessions new (verifier_for begun sent state) refl

@@ -1,0 +1,326 @@
+-- Each law as a test of the last step, given the record of all the steps before it, the last first.
+-- No law uses a function of the model, only its data: what was sent and received says what may happen now.
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from native.Bool use eqb, leb
+from oauth.Model use
+    Event, Fresh, Out, Server, Session, Waiting, answered, callback, drawn, elsewhere, here, logout, out, server, session, start, visit, waiting
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+pub data Step : Type 0 where
+  step : (at : ℕ) (fresh : Fresh) (event : Event) (sent : Out) → Step
+
+-- The last step, the earlier ones, and what the server remembered before and after
+abbrev pub Law : Type 0
+Law = Step → List Step → Server → Server → Bool
+
+abbrev implies : Bool → Bool → Bool
+implies a b = cond a b true
+
+abbrev same : List ℕ → List ℕ → Bool
+same [] [] = true
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+same [] (_ ∷ _) = false
+same (_ ∷ _) [] = false
+
+abbrev same_pairs : List (ℕ × ℕ) → List (ℕ × ℕ) → Bool
+same_pairs [] [] = true
+same_pairs ((a, b) ∷ xs) ((c, d) ∷ ys) = eqb a c && eqb b d && same_pairs xs ys
+same_pairs [] (_ ∷ _) = false
+same_pairs (_ ∷ _) [] = false
+
+abbrev same_option : Option ℕ → Option ℕ → Bool
+same_option none none = true
+same_option (some a) (some b) = eqb a b
+same_option none (some _) = false
+same_option (some _) none = false
+
+abbrev among : ℕ → List ℕ → Bool
+among _ [] = false
+among x (y ∷ ys) = cond (eqb x y) true (among x ys)
+
+abbrev same_out : Out → Out → Bool
+same_out (out s p r l c a h) (out t q u m d b i) =
+  eqb s t && same_option p q && same_pairs r u && same l m && same c d && same_pairs a b && same h i
+
+abbrev same_begun : List Waiting → List Waiting → Bool
+same_begun [] [] = true
+same_begun (waiting a b c ∷ xs) (waiting d e f ∷ ys) = eqb a d && eqb b e && eqb c f && same_begun xs ys
+same_begun [] (_ ∷ _) = false
+same_begun (_ ∷ _) [] = false
+
+abbrev same_sessions : List Session → List Session → Bool
+same_sessions [] [] = true
+same_sessions (session a b ∷ xs) (session c d ∷ ys) = eqb a c && eqb b d && same_sessions xs ys
+same_sessions [] (_ ∷ _) = false
+same_sessions (_ ∷ _) [] = false
+
+abbrev same_server : Server → Server → Bool
+same_server (server a b c) (server d e f) = same_begun a d && same b e && same_sessions c f
+
+abbrev refused : Out → Bool
+refused it = same_out it (out 401 none [] [] [] [] [])
+
+abbrev is_empty {ℓ} : {A : Type ℓ} → List A → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+-- ---- what the record says
+
+-- The table of subjects, written again
+abbrev user_for : Option ℕ → Option ℕ
+user_for none = none
+user_for (some subject) = cond (eqb subject 71) (some 1) (cond (eqb subject 72) (some 2) none)
+
+-- What this step asked the provider: the state of the callback, then the code and the verifier
+abbrev asked_with : Step → List (ℕ × ℕ × ℕ)
+asked_with (step _ _ (callback _ state _) (out _ _ _ _ _ ((code, verifier) ∷ _) _)) = (state, code, verifier) ∷ []
+asked_with (step _ _ (callback _ _ _) (out _ _ _ _ _ [] _)) = []
+asked_with (step _ _ (start _) _) = []
+asked_with (step _ _ (answered _ _) _) = []
+asked_with (step _ _ (logout _ _) _) = []
+asked_with (step _ _ (visit _) _) = []
+
+abbrev was_used : ℕ → List Step → Bool
+was_used _ [] = false
+was_used state (one ∷ earlier) = cond (go (asked_with one)) true (was_used state earlier)
+  where
+    go : List (ℕ × ℕ × ℕ) → Bool
+    go [] = false
+    go ((other, _, _) ∷ _) = eqb other state
+
+-- The login with this state: the browser's cookie, the verifier drawn for it, and how many logins began after it
+pub data Login : Type 0 where
+  unknown : Login
+  known : (browser verifier later : ℕ) → Login
+
+abbrev one_more : Login → Login
+one_more unknown = unknown
+one_more (known browser verifier later) = known browser verifier (suc later)
+
+abbrev login_with : ℕ → List Step → Login
+login_with _ [] = unknown
+login_with state (step _ (drawn _ _ verifier _) (start _) (out _ _ ((sent, _) ∷ _) (browser ∷ _) _ _ _) ∷ earlier) =
+  cond (eqb sent state) (known browser verifier 0) (one_more (login_with state earlier))
+login_with state (step _ _ (start _) (out _ _ [] _ _ _ _) ∷ earlier) = login_with state earlier
+login_with state (step _ _ (start _) (out _ _ (_ ∷ _) [] _ _ _) ∷ earlier) = login_with state earlier
+login_with state (step _ _ (callback _ _ _) _ ∷ earlier) = login_with state earlier
+login_with state (step _ _ (answered _ _) _ ∷ earlier) = login_with state earlier
+login_with state (step _ _ (logout _ _) _ ∷ earlier) = login_with state earlier
+login_with state (step _ _ (visit _) _ ∷ earlier) = login_with state earlier
+
+abbrev is_by : Login → Option ℕ → Bool
+is_by unknown _ = false
+is_by (known _ _ _) none = false
+is_by (known browser _ _) (some sent) = eqb browser sent
+
+-- The question of event `at` was asked, and has no answer yet
+abbrev is_open : ℕ → List Step → Bool
+is_open _ [] = false
+is_open at (step _ _ (answered other _) _ ∷ earlier) = cond (eqb other at) false (is_open at earlier)
+is_open at (step number _ (callback _ _ _) (out _ _ _ _ _ asks _) ∷ earlier) = cond (eqb number at) (not (is_empty asks)) (is_open at earlier)
+is_open at (step _ _ (start _) _ ∷ earlier) = is_open at earlier
+is_open at (step _ _ (logout _ _) _ ∷ earlier) = is_open at earlier
+is_open at (step _ _ (visit _) _ ∷ earlier) = is_open at earlier
+
+-- A session's user, and whether that user may have lost it: a logout ended it, or two later logins pushed it out
+pub data Standing : Type 0 where
+  never : Standing
+  ended : Standing
+  standing : (user later : ℕ) → Standing
+
+abbrev one_login : ℕ → Standing → Standing
+one_login _ never = never
+one_login _ ended = ended
+one_login user (standing other later) = cond (eqb user other) (standing other (suc later)) (standing other later)
+
+abbrev begun_by : Step → List (ℕ × ℕ)
+begun_by (step _ _ (answered _ subject) (out _ _ _ _ (value ∷ _) _ _)) = go (user_for subject)
+  where
+    go : Option ℕ → List (ℕ × ℕ)
+    go none = []
+    go (some user) = (value, user) ∷ []
+begun_by (step _ _ (answered _ _) (out _ _ _ _ [] _ _)) = []
+begun_by (step _ _ (start _) _) = []
+begun_by (step _ _ (callback _ _ _) _) = []
+begun_by (step _ _ (logout _ _) _) = []
+begun_by (step _ _ (visit _) _) = []
+
+abbrev ends : ℕ → Step → Bool
+ends value (step _ _ (logout sent here) _) = eqb sent value
+ends _ (step _ _ (logout _ elsewhere) _) = false
+ends _ (step _ _ (start _) _) = false
+ends _ (step _ _ (callback _ _ _) _) = false
+ends _ (step _ _ (answered _ _) _) = false
+ends _ (step _ _ (visit _) _) = false
+
+abbrev standing_of : ℕ → List Step → Standing
+standing_of _ [] = never
+standing_of value (one ∷ earlier) = cond (ends value one) (finish (standing_of value earlier)) (go (begun_by one) (standing_of value earlier))
+  where
+    finish : Standing → Standing
+    finish never = never
+    finish ended = ended
+    finish (standing _ _) = ended
+    go : List (ℕ × ℕ) → Standing → Standing
+    go [] it = it
+    go ((begun, user) ∷ _) it = cond (eqb begun value) (standing user 0) (one_login user it)
+
+-- ---- must not
+
+-- 1. A code goes to the provider only for a state that this server gave, from the browser that it gave it to, with that login's verifier.
+abbrev pub law_1 : Law
+law_1 (step _ _ (callback browser state code) (out _ _ _ _ _ asks _)) earlier _ _ = ok asks (login_with state earlier)
+  where
+    ok : List (ℕ × ℕ) → Login → Bool
+    ok [] _ = true
+    ok (_ ∷ _) unknown = false
+    ok ((sent, used) ∷ rest) (known owner verifier later) = is_empty rest && is_by (known owner verifier later) browser && eqb sent code && eqb used verifier
+law_1 (step _ _ (start _) (out _ _ _ _ _ asks _)) _ _ _ = is_empty asks
+law_1 (step _ _ (answered _ _) (out _ _ _ _ _ asks _)) _ _ _ = is_empty asks
+law_1 (step _ _ (logout _ _) (out _ _ _ _ _ asks _)) _ _ _ = is_empty asks
+law_1 (step _ _ (visit _) (out _ _ _ _ _ asks _)) _ _ _ = is_empty asks
+
+-- 2. One state sends a code only once.
+abbrev pub law_2 : Law
+law_2 now earlier _ _ = go (asked_with now)
+  where
+    go : List (ℕ × ℕ × ℕ) → Bool
+    go [] = true
+    go ((state, _, _) ∷ _) = not (was_used state earlier)
+
+-- 3. A session's value is given only for the first answer to the server's own question, with a subject of the table; and it is the fresh one.
+abbrev pub law_3 : Law
+law_3 (step _ (drawn _ _ _ value) (answered at subject) (out _ _ _ _ given _ _)) earlier _ _ = implies (not (is_empty given)) (same given (value ∷ []) && is_open at earlier && is_known (user_for subject))
+  where
+    is_known : Option ℕ → Bool
+    is_known none = false
+    is_known (some _) = true
+law_3 (step _ _ (start _) (out _ _ _ _ given _ _)) _ _ _ = is_empty given
+law_3 (step _ _ (callback _ _ _) (out _ _ _ _ given _ _)) _ _ _ = is_empty given
+law_3 (step _ _ (logout _ _) (out _ _ _ _ given _ _)) _ _ _ = is_empty given
+law_3 (step _ _ (visit _) (out _ _ _ _ given _ _)) _ _ _ = is_empty given
+
+-- 4. The note part is asked only by the user whose answer began the session, and not after its logout.
+abbrev pub law_4 : Law
+law_4 (step _ _ (visit value) (out _ passed _ _ _ _ _)) earlier _ _ = ok passed (standing_of value earlier)
+  where
+    ok : Option ℕ → Standing → Bool
+    ok none _ = true
+    ok (some _) never = false
+    ok (some _) ended = false
+    ok (some user) (standing other _) = eqb user other
+law_4 (step _ _ (start _) (out _ passed _ _ _ _ _)) _ _ _ = same_option passed none
+law_4 (step _ _ (callback _ _ _) (out _ passed _ _ _ _ _)) _ _ _ = same_option passed none
+law_4 (step _ _ (answered _ _) (out _ passed _ _ _ _ _)) _ _ _ = same_option passed none
+law_4 (step _ _ (logout _ _) (out _ passed _ _ _ _ _)) _ _ _ = same_option passed none
+
+-- 5. No secret, drawn now or before or sent in this event, is in a body or the log. The provider's address has the state and the challenge only.
+abbrev pub law_5 : Law
+law_5 (step at fresh event (out status passed redirect for_login for_session asks shown)) earlier _ _ =
+  hides fresh && in_earlier earlier && in_event event && in_address redirect fresh
+  where
+    hides : Fresh → Bool
+    hides (drawn state browser verifier value) = not (among state shown) && not (among browser shown) && not (among verifier shown) && not (among value shown)
+    in_earlier : List Step → Bool
+    in_earlier [] = true
+    in_earlier (step _ other _ _ ∷ rest) = hides other && in_earlier rest
+    in_event : Event → Bool
+    in_event (callback none _ code) = not (among code shown)
+    in_event (callback (some browser) _ code) = not (among code shown) && not (among browser shown)
+    in_event (start _) = true
+    in_event (answered _ _) = true
+    in_event (logout _ _) = true
+    in_event (visit _) = true
+    in_address : List (ℕ × ℕ) → Fresh → Bool
+    in_address [] _ = true
+    in_address ((state, challenge) ∷ rest) (drawn fresh_state _ verifier _) = is_empty rest && eqb state fresh_state && eqb challenge (1000 + verifier)
+
+-- 6. What is refused gets one and the same reply, and changes nothing. A reply tells nothing more: a logout's does not say whether the session was there.
+abbrev pub law_6 : Law
+law_6 (step _ _ (callback _ _ _) (out status passed redirect for_login for_session [] shown)) _ before after =
+  refused (out status passed redirect for_login for_session [] shown) && same_server before after
+law_6 (step _ _ (callback _ _ _) (out status passed redirect for_login for_session (one ∷ rest) shown)) _ _ _ =
+  same_out (out status passed redirect for_login for_session [] shown) (out 0 none [] [] [] [] [])
+law_6 (step _ _ (visit _) (out status none redirect for_login for_session asks shown)) _ before after =
+  refused (out status none redirect for_login for_session asks shown) && same_server before after
+law_6 (step _ _ (visit _) (out status (some user) redirect for_login for_session asks shown)) _ before after =
+  same_out (out status none redirect for_login for_session asks shown) (out 200 none [] [] [] [] []) && same_server before after
+law_6 (step _ _ (start _) _) _ _ _ = true
+law_6 (step _ _ (answered at _) sent) earlier before after = implies (not (is_open at earlier)) (same_out sent (out 0 none [] [] [] [] []) && same_server before after)
+law_6 (step _ _ (logout _ here) sent) _ _ _ = same_out sent (out 200 none [] [] [] [] [])
+law_6 (step _ _ (logout _ elsewhere) _) _ _ _ = true
+
+-- 7. Another site's page starts no login and ends no session.
+abbrev pub law_7 : Law
+law_7 (step _ _ (start elsewhere) sent) _ before after = refused sent && same_server before after
+law_7 (step _ _ (logout _ elsewhere) sent) _ before after = refused sent && same_server before after
+law_7 (step _ _ (start here) _) _ _ _ = true
+law_7 (step _ _ (logout _ here) _) _ _ _ = true
+law_7 (step _ _ (callback _ _ _) _) _ _ _ = true
+law_7 (step _ _ (answered _ _) _) _ _ _ = true
+law_7 (step _ _ (visit _) _) _ _ _ = true
+
+-- ---- useful
+
+-- 8. The server's own page starts a login: an address with the fresh state, and a cookie for this browser.
+abbrev pub law_8 : Law
+law_8 (step _ (drawn state browser verifier _) (start here) sent) _ _ _ = same_out sent (out 303 none ((state, 1000 + verifier) ∷ []) (browser ∷ []) [] [] [])
+law_8 (step _ _ (start elsewhere) _) _ _ _ = true
+law_8 (step _ _ (callback _ _ _) _) _ _ _ = true
+law_8 (step _ _ (answered _ _) _) _ _ _ = true
+law_8 (step _ _ (logout _ _) _) _ _ _ = true
+law_8 (step _ _ (visit _) _) _ _ _ = true
+
+-- 9. The right browser with an unused state gets its code sent, whatever came between, while fewer than two logins began later.
+abbrev pub law_9 : Law
+law_9 (step _ _ (callback browser state code) (out _ _ _ _ _ asks _)) earlier _ _ = ok (login_with state earlier)
+  where
+    ok : Login → Bool
+    ok unknown = true
+    ok (known owner verifier later) =
+      implies (is_by (known owner verifier later) browser && not (was_used state earlier) && not (leb 2 later)) (same_pairs asks ((code, verifier) ∷ []))
+law_9 (step _ _ (start _) _) _ _ _ = true
+law_9 (step _ _ (answered _ _) _) _ _ _ = true
+law_9 (step _ _ (logout _ _) _) _ _ _ = true
+law_9 (step _ _ (visit _) _) _ _ _ = true
+
+-- 10. The answer with a subject of the table begins a session; any other answer gets the one refusal.
+abbrev pub law_10 : Law
+law_10 (step _ (drawn _ _ _ value) (answered at subject) sent) earlier _ _ = implies (is_open at earlier) (ok (user_for subject))
+  where
+    ok : Option ℕ → Bool
+    ok none = refused sent
+    ok (some _) = same_out sent (out 200 none [] [] (value ∷ []) [] [])
+law_10 (step _ _ (start _) _) _ _ _ = true
+law_10 (step _ _ (callback _ _ _) _) _ _ _ = true
+law_10 (step _ _ (logout _ _) _) _ _ _ = true
+law_10 (step _ _ (visit _) _) _ _ _ = true
+
+-- 11. A session works until its logout, or two later logins of its user.
+abbrev pub law_11 : Law
+law_11 (step _ _ (visit value) (out _ passed _ _ _ _ _)) earlier _ _ = ok (standing_of value earlier)
+  where
+    ok : Standing → Bool
+    ok never = true
+    ok ended = true
+    ok (standing user later) = implies (not (leb 2 later)) (same_option passed (some user))
+law_11 (step _ _ (start _) _) _ _ _ = true
+law_11 (step _ _ (callback _ _ _) _) _ _ _ = true
+law_11 (step _ _ (answered _ _) _) _ _ _ = true
+law_11 (step _ _ (logout _ _) _) _ _ _ = true
+
+-- 12. At most two logins wait, and one user has at most two sessions.
+abbrev pub law_12 : Law
+law_12 _ _ _ (server begun _ sessions) = few begun && leb (number 1 sessions) 2 && leb (number 2 sessions) 2
+  where
+    few : List Waiting → Bool
+    few [] = true
+    few (_ ∷ []) = true
+    few (_ ∷ _ ∷ []) = true
+    few (_ ∷ _ ∷ _ ∷ _) = false
+    number : ℕ → List Session → ℕ
+    number _ [] = 0
+    number user (session _ other ∷ rest) = cond (eqb other user) (suc (number user rest)) (number user rest)

@@ -1,0 +1,170 @@
+-- What a user hears does not depend on anybody else: not on their notes, and not on their requests.
+
+from Prim.Native.Nat use suc
+from native.Bool use eqb, leb
+from native.List use length
+from notes.Laws use after, answer
+from notes.Model use
+    Ask, Bytes, Field, Key, Note, Reply, Request, User, Who, add, adding, admit, answer_to, at, most_bytes, most_notes, nobody, note, one, reply, request, respond,
+    result, unknown, user, view, who, whole
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+abbrev pub is_user : User → Who → Bool
+is_user _ nobody = false
+is_user u (user id) = eqb id u
+
+abbrev pub asks_as : List Key → User → Request → Bool
+asks_as keys u (request fields _) = is_user u (who keys fields)
+
+-- The replies to the requests of `u`, when the server answers all of these, one after another
+abbrev pub heard : List Key → User → List Note → List Request → List Reply
+heard _ _ _ [] = []
+heard keys u notes (asked ∷ rest) =
+  cond (asks_as keys u asked)
+    (answer (respond keys notes asked) ∷ heard keys u (after (respond keys notes asked)) rest)
+    (heard keys u (after (respond keys notes asked)) rest)
+
+-- The requests of `u` alone
+abbrev pub only : List Key → User → List Request → List Request
+only _ _ [] = []
+only keys u (asked ∷ rest) = cond (asks_as keys u asked) (asked ∷ only keys u rest) (only keys u rest)
+
+-- A note at the end is seen by its owner, and by nobody else.
+pub view_end : (u o : User) (words : Bytes) (notes : List Note)
+  → view u (notes ++ note o words ∷ []) ≡ cond (eqb o u) (view u notes ++ words ∷ []) (view u notes)
+view_end u o words [] = split (eqb o u)
+  where
+    split : (b : Bool) → cond b (words ∷ []) [] ≡ cond b (words ∷ []) []
+    split _ = refl
+view_end u o words (note p other ∷ rest) = split (eqb p u) (eqb o u) (view_end u o words rest)
+  where
+    split : (b c : Bool) → view u (rest ++ note o words ∷ []) ≡ cond c (view u rest ++ words ∷ []) (view u rest)
+      → cond b (other ∷ view u (rest ++ note o words ∷ [])) (view u (rest ++ note o words ∷ []))
+        ≡ cond c (cond b (other ∷ view u rest) (view u rest) ++ words ∷ []) (cond b (other ∷ view u rest) (view u rest))
+    split true true h = ap (λ xs. other ∷ xs) h
+    split true false h = ap (λ xs. other ∷ xs) h
+    split false _ h = h
+
+-- What `adding` says, and what the user has afterwards, from the user's own notes alone
+abbrev pub said : Bytes → List Bytes → Reply
+said words mine =
+  cond (leb (length words) most_bytes)
+    (cond (leb (suc (length mine)) most_notes) (reply 201 ((length mine ∷ []) ∷ []) true) (reply 409 [] true))
+    (reply 413 [] true)
+
+abbrev pub next : Bytes → List Bytes → List Bytes
+next words mine =
+  cond (leb (length words) most_bytes) (cond (leb (suc (length mine)) most_notes) (mine ++ words ∷ []) mine) mine
+
+pub adding_says : (u : User) (words : Bytes) (notes : List Note) → answer (adding u words notes) ≡ said words (view u notes)
+adding_says u words notes = split (leb (length words) most_bytes) (leb (suc (length (view u notes))) most_notes)
+  where
+    split : (a b : Bool)
+      → answer (cond a (cond b (result (reply 201 ((length (view u notes) ∷ []) ∷ []) true) (notes ++ note u words ∷ [])) (result (reply 409 [] true) notes)) (result (reply 413 [] true) notes))
+        ≡ cond a (cond b (reply 201 ((length (view u notes) ∷ []) ∷ []) true) (reply 409 [] true)) (reply 413 [] true)
+    split true true = refl
+    split true false = refl
+    split false _ = refl
+
+-- With `o` and not `u` as the one who adds: `next` for the same user, and nothing for another
+pub adding_leaves : (u o : User) (words : Bytes) (notes : List Note) → eqb o u ≡ false
+  → view u (after (adding o words notes)) ≡ view u notes
+adding_leaves u o words notes other =
+  split (leb (length words) most_bytes) (leb (suc (length (view o notes))) most_notes)
+  where
+    end : view u (notes ++ note o words ∷ []) ≡ view u notes
+    end = view_end u o words notes ∙ ap (λ b. cond b (view u notes ++ words ∷ []) (view u notes)) other
+    split : (a b : Bool)
+      → view u (after (cond a (cond b (result (reply 201 ((length (view o notes) ∷ []) ∷ []) true) (notes ++ note o words ∷ [])) (result (reply 409 [] true) notes)) (result (reply 413 [] true) notes)))
+        ≡ view u notes
+    split true true = end
+    split true false = refl
+    split false _ = refl
+
+pub adding_makes : (u : User) (words : Bytes) (notes : List Note)
+  → view u (after (adding u words notes)) ≡ next words (view u notes)
+adding_makes u words notes = split (leb (length words) most_bytes) (leb (suc (length (view u notes))) most_notes)
+  where
+    itself : eqb u u ≡ true
+    itself = grind
+    end : view u (notes ++ note u words ∷ []) ≡ view u notes ++ words ∷ []
+    end = view_end u u words notes ∙ ap (λ b. cond b (view u notes ++ words ∷ []) (view u notes)) itself
+    split : (a b : Bool)
+      → view u (after (cond a (cond b (result (reply 201 ((length (view u notes) ∷ []) ∷ []) true) (notes ++ note u words ∷ [])) (result (reply 409 [] true) notes)) (result (reply 413 [] true) notes)))
+        ≡ cond a (cond b (view u notes ++ words ∷ []) (view u notes)) (view u notes)
+    split true true = end
+    split true false = refl
+    split false _ = refl
+
+-- Law 2: the reply, and what the user has afterwards, come from the user's own notes.
+pub same_answer : (u : User) (ask : Ask) (s t : List Note) → view u s ≡ view u t
+  → answer (answer_to u ask s) ≡ answer (answer_to u ask t)
+same_answer u whole s t h = ap (λ mine. reply 200 mine true) h
+same_answer u (one place) s t h = ap (λ mine. at mine place) h
+same_answer u (add words) s t h = adding_says u words s ∙ ap (said words) h ∙ sym (adding_says u words t)
+same_answer u unknown s t h = refl
+
+pub same_after : (u : User) (ask : Ask) (s t : List Note) → view u s ≡ view u t
+  → view u (after (answer_to u ask s)) ≡ view u (after (answer_to u ask t))
+same_after u whole s t h = h
+same_after u (one place) s t h = h
+same_after u (add words) s t h = adding_makes u words s ∙ ap (next words) h ∙ sym (adding_makes u words t)
+same_after u unknown s t h = h
+
+-- Laws 1 and 3: a request of nobody, or of another user, leaves what `u` has.
+pub others_leave : (u : User) (caller : Who) (ask : Ask) (notes : List Note) → is_user u caller ≡ false
+  → view u (after (admit caller ask notes)) ≡ view u notes
+others_leave u nobody ask notes h = refl
+others_leave u (user o) whole notes h = refl
+others_leave u (user o) (one place) notes h = refl
+others_leave u (user o) (add words) notes h = adding_leaves u o words notes h
+others_leave u (user o) unknown notes h = refl
+
+pub is_them : (u : User) (caller : Who) → is_user u caller ≡ true → caller ≡ user u
+is_them u nobody h = absurd cc
+is_them u (user o) h = let it : o ≡ u = grind in ap user it
+
+-- The same two facts for whoever is `u`
+pub admits_same : (u : User) (caller : Who) (ask : Ask) (s t : List Note) → caller ≡ user u → view u s ≡ view u t
+  → answer (admit caller ask s) ≡ answer (admit caller ask t)
+admits_same u caller ask s t it h =
+  ap (λ c. answer (admit c ask s)) it ∙ same_answer u ask s t h ∙ sym (ap (λ c. answer (admit c ask t)) it)
+
+pub leaves_same : (u : User) (caller : Who) (ask : Ask) (s t : List Note) → caller ≡ user u → view u s ≡ view u t
+  → view u (after (admit caller ask s)) ≡ view u (after (admit caller ask t))
+leaves_same u caller ask s t it h =
+  ap (λ c. view u (after (admit c ask s))) it ∙ same_after u ask s t h ∙ sym (ap (λ c. view u (after (admit c ask t))) it)
+
+pub joined : {x y : Reply} {xs ys : List Reply} → x ≡ y → xs ≡ ys → (x ∷ xs) ≡ (y ∷ ys)
+joined p q = cc
+
+-- The user hears the same if all requests of others are taken out, and all of the others' notes too.
+pub alone : (keys : List Key) (u : User) (asked : List Request) (s t : List Note) → view u s ≡ view u t
+  → heard keys u s asked ≡ heard keys u t (only keys u asked)
+alone keys u [] s t h = refl
+alone keys u (request fields ask ∷ rest) s t h = split (is_user u (who keys fields)) refl (λ s2 t2 h2. alone keys u rest s2 t2 h2)
+  where
+    split : (b : Bool) → is_user u (who keys fields) ≡ b
+      → ((s2 t2 : List Note) → view u s2 ≡ view u t2 → heard keys u s2 rest ≡ heard keys u t2 (only keys u rest))
+      → cond b (answer (admit (who keys fields) ask s) ∷ heard keys u (after (admit (who keys fields) ask s)) rest)
+               (heard keys u (after (admit (who keys fields) ask s)) rest)
+        ≡ heard keys u t (cond b (request fields ask ∷ only keys u rest) (only keys u rest))
+    split false isnt ih = ih (after (admit (who keys fields) ask s)) t (others_leave u (who keys fields) ask s isnt ∙ h)
+    split true is ih =
+      joined (admits_same u (who keys fields) ask s t (is_them u (who keys fields) is) h)
+          (ih (after (admit (who keys fields) ask s)) (after (admit (who keys fields) ask t))
+            (leaves_same u (who keys fields) ask s t (is_them u (who keys fields) is) h))
+        ∙ sym (ap (λ b. cond b (answer (admit (who keys fields) ask t) ∷ heard keys u (after (admit (who keys fields) ask t)) (only keys u rest))
+                          (heard keys u (after (admit (who keys fields) ask t)) (only keys u rest))) is)
+
+-- From the same notes at the start
+pub alone_here : (keys : List Key) (u : User) (asked : List Request) (notes : List Note)
+  → heard keys u notes asked ≡ heard keys u notes (only keys u asked)
+alone_here keys u asked notes = alone keys u asked notes notes refl
+
+-- Law 1: nobody gets the same 401, whatever the notes are, and leaves them.
+pub nobody_learns : (keys : List Key) (notes : List Note) (fields : List Field) (ask : Ask) → who keys fields ≡ nobody
+  → respond keys notes (request fields ask) ≡ result (reply 401 [] true) notes
+nobody_learns keys notes fields ask it = ap (λ c. admit c ask notes) it

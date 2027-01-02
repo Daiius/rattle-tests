@@ -1,0 +1,80 @@
+-- Every list of up to 3 notes of two users, with every one of these requests. `misses` has, for each law, the first that breaks it.
+
+from notes.Laws use Act, law_1, law_10, law_11, law_2, law_3, law_4, law_5, law_6, law_7, law_8, law_9
+from notes.Model use
+    Ask, Field, Key, Note, Request, add, bearer, key, note, one, request, respond, starts, unknown, unread, whole
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev keys : List Key
+keys = [ key [ 1, 1 ] 1, key [ 2, 2 ] 2, key [ 1, 2 ] 1 ]
+
+abbrev kinds : List Note
+kinds = [ note 1 [ 7 ], note 1 [ 8 ], note 2 [ 7 ], note 2 [ 9 ] ]
+
+abbrev before_all : Note → List (List Note) → List (List Note)
+before_all _ [] = []
+before_all it (rest ∷ others) = (it ∷ rest) ∷ before_all it others
+
+abbrev with_each : List Note → List (List Note) → List (List Note)
+with_each [] _ = []
+with_each (it ∷ others) rests = before_all it rests ++ with_each others rests
+
+abbrev upto1 : List (List Note)
+upto1 = [] ∷ with_each kinds ([] ∷ [])
+
+abbrev upto2 : List (List Note)
+upto2 = [] ∷ with_each kinds upto1
+
+abbrev pub tables : List (List Note)
+tables = [] ∷ with_each kinds upto2
+
+abbrev fields : List (List Field)
+fields =
+    [ [], [ bearer [ 1, 1 ] ], [ bearer [ 1, 2 ] ], [ bearer [ 2, 2 ] ], [ bearer [ 9, 9 ] ], [ bearer [ 1, 9 ] ], [ bearer [ 9, 1 ] ], [ bearer [ 1 ] ], [ bearer [ 1, 1, 1 ] ]
+    , [ bearer [] ], [ unread ], [ bearer [ 1, 1 ], bearer [ 1, 1 ] ], [ bearer [ 1, 1 ], bearer [ 2, 2 ] ], [ unread, bearer [ 1, 1 ] ]
+    ]
+
+abbrev asks : List Ask
+asks = [ whole, one 0, one 1, one 2, add [ 5 ], add [], add [ 5, 5, 5 ], unknown ]
+
+abbrev for_asks : List Field → List Ask → List Request
+for_asks _ [] = []
+for_asks sent (ask ∷ rest) = request sent ask ∷ for_asks sent rest
+
+abbrev for_fields : List (List Field) → List Request
+for_fields [] = []
+for_fields (sent ∷ rest) = for_asks sent asks ++ for_fields rest
+
+abbrev pub requests : List Request
+requests = for_fields fields
+
+abbrev pub Miss : Type 0
+Miss = List Note × Request
+
+abbrev in_requests : (Request → Bool) → List Note → List Request → List Miss → List Miss
+in_requests _ _ [] later = later
+in_requests law notes (asked ∷ rest) later = cond (law asked) (in_requests law notes rest later) ((notes, asked) ∷ [])
+
+abbrev in_tables : (List Note → Request → Bool) → List (List Note) → List Miss
+in_tables _ [] = []
+in_tables law (notes ∷ rest) = in_requests (law notes) notes requests (in_tables law rest)
+
+abbrev miss : (List Key → Act → List Note → Request → Bool) → List Miss
+miss law = in_tables (law keys (respond keys)) tables
+
+abbrev key_tables : List (List Key)
+key_tables =
+    [ [], keys, [ key [ 1, 1 ] 1, key [ 1, 1 ] 2 ], [ key [ 1, 1 ] 1, key [ 1, 2 ] 2 ], [ key [ 1, 1 ] 1, key [ 2, 1 ] 2 ], [ key [ 1, 1 ] 1, key [ 1, 1 ] 1 ], [ key [ 1, 1 ] 1, key [ 2, 2 ] 2, key [ 1, 1 ] 2 ]
+    , [ key [ 1 ] 1 ], [ key [ 1, 1 ] 1, key [] 2 ], [ key [ 1, 1 ] 1, key [ 1, 1, 1 ] 2 ]
+    ]
+
+abbrev in_keys : List (List Key) → List (List Key)
+in_keys [] = []
+in_keys (it ∷ rest) = cond (law_8 starts it) (in_keys rest) (it ∷ [])
+
+abbrev pub misses : List (List Miss)
+misses = [ miss law_1, miss law_2, miss law_3, miss law_4, miss law_5, miss law_6, miss law_7, miss law_9, miss law_10, miss law_11 ]
+
+abbrev pub misses_8 : List (List Key)
+misses_8 = in_keys key_tables

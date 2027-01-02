@@ -53,6 +53,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 
 ### そのほか
 
+- [`models/`](./models/README.md) 実装の前に、law を小さな model で試したもの（note の API、login、OAuth の client）。実装の保証ではない
 - `examples/` リクエストの例の一覧と、文法・parser・別の実装との突き合わせ（下の節）
 - `../tools/weaken_specs.py` 約束を 1 か所ずつ間違えさせ、`proofs/Meaning.antt` などの補題が気付くかを見る（下の `web_file` の節）。
   `request` だけは `proofs/Guarantee.antt` の具体例で試す。文法と計算方法の両方が使う定義（文字の集まりなど）を間違えても、2 つが食い違わないことの証明は落ちないため。
