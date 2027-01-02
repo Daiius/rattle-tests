@@ -5,11 +5,15 @@
 
 ## law
 
-1. **他人の note を見せない。** 本人への応答は、本人が自分の token で追加した note だけから決まる。token の表は、起動時に読んだ `keys` という file のもので、動いている間は変わらない。
-2. **token のない人に、何も教えない。** note の場所への応答は、note によらず同じ 401。
+1. **他人の note を見せない。** 本人への応答は、本人が追加した note だけから決まる。本人とは、表にある token で名乗った人か、その人として login したときに渡した cookie で名乗った人。token の表は、起動時に読んだ `keys` という file のもので、動いている間は変わらない。
+2. **本人が決まらない人に、何も教えない。** note の場所への応答は、note によらず同じ 401。
 3. **どんなリクエストが来ても、panic で落ちない。**
 4. **`public/` の外の file を返さない。** 開くのは、起動時の `keys`（token の表）と、届いたリクエストが指す `public/` の中の名前だけ。
 5. **決めた種類のほかの system call をしない。** 待ち受けるのは 127.0.0.1 の決まった port だけで、file には書かない。
+6. **session の値を、login した本人のほかに渡さない。** 値を渡すのは token で名乗った login の応答だけで、ログにも出さない。
+7. **別の site に、本人のふりをさせない。** cookie で追加できるのは、自分の site のページが送らせたリクエストだけ。
+
+6 と 7 は、login を足したときに加えた（2027-01-02）。
 
 | law | いま |
 |---|---|
@@ -17,7 +21,9 @@
 | 2 | 証明済み（`nothing_to_strangers`） |
 | 3 | 証明済み（`#![never_panics]`、`runtime/parts/tasks` の `AllGoing`）。使っている `async fn` は、終わったあとに `poll` したときだけ panic する |
 | 4 | 証明済み（`Wants`、`proofs/Naming.antt`） |
-| 5 | 証明済み（`IsNext`・`IsSetup`） |
+| 5 | 証明済み（`IsNext`・`IsSetup`）。login のために、乱数の file を開いて 32 byte 読むことを足した |
+| 6 | 証明済み（`only_login_gives`・`log_hides`）。2 つの login に同じ値を渡さないことは、試験だけ |
+| 7 | 証明済み（`AddedBy` の `IsOwnPage`） |
 
 ## 仕様の仕分け（`specs/Rules.antt`）
 
@@ -64,4 +70,4 @@
 
 ## 述べないこと
 
-自分の note が全部見えること、保存、応答までの時間、メモリ不足や stack の使いすぎで止まること、盗まれた token、Linux の正しさ。
+自分の note が全部見えること、logout が実際に効くこと（部品の証明と、`try_session.sh`）、保存、応答までの時間、メモリ不足や stack の使いすぎで止まること、盗まれた token、Linux の正しさ。

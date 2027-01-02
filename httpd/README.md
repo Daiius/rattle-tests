@@ -8,7 +8,7 @@
 
 | フォルダー | 待ち受け | 接続の扱い |
 |---|---|---|
-| `web_file/` | 127.0.0.1:18085 | 1 スレッドで 32 本まで並行して処理する。keep-alive、timeout、アクセスログ、正常な終了がある。接続 1 本の会話を `async fn` で書く。接続は std の `Connection`、file は `File` として扱う。file のほかに、利用者ごとの note を返す。**fork した Rattle の std が要る**（下の節） |
+| `web_file/` | 127.0.0.1:18085 | 1 スレッドで 32 本まで並行して処理する。keep-alive、timeout、アクセスログ、正常な終了がある。接続 1 本の会話を `async fn` で書く。接続は std の `Connection`、file は `File` として扱う。file のほかに、利用者ごとの note を返し、login と logout ができる。**fork した Rattle の std が要る**（下の節） |
 
 ほかの 2 つは、証明の書き方の見本として残している。
 
@@ -35,6 +35,8 @@
 | `keys/` | 利用者と token の表を、file の中身から作る。file は開かない。使うのは `servers/web_file` |
 | `replies/` | `notes` の応答を、HTTP の byte 列にする。通信はしない。使うのは `servers/web_file` |
 | `asks/` | リクエストを `notes` への頼みに変える。通信はしない。使うのは `servers/web_file` |
+| `logins/` | 誰が何で名乗っているか（token か cookie か）と、`/session` への頼みと応答。通信はしない。使うのは `servers/web_file` |
+| `sessions/` | 始まっていて、まだ終わっていない session の表。通信はしない。使うのは `servers/web_file` |
 
 依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
 
@@ -59,7 +61,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try_requests.sh`（リクエストごとの応答。111 項目）、`try_slow_client.sh`（送信の timeout）、`try_epoll.sh`（`epoll` の並行動作）、`try_keepalive.sh`（keep-alive）、
-  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）、`try_notes.sh`（`web_file` の note の API。25 項目）、`try_keys.sh`（`web_file` が正しくない token の表を断ること。19 項目）。どれも 1 分以内に終わり、並べて実行できる。
+  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）、`try_notes.sh`（`web_file` の note の API。25 項目）、`try_keys.sh`（`web_file` が正しくない token の表を断ること。19 項目）、`try_session.sh`（`web_file` の login・logout と cookie。26 項目）。どれも 1 分以内に終わり、並べて実行できる。
   `try_requests.sh` と `try_slow_client.sh` は `web_file` を試し、引数に `epoll` を付けるとその版を試す。`try_keepalive.sh` は逆で、`web_file` を付ける
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`web_file` は `Date` を付ける。`epoll` と `web_file` はアクセスログを書く（捨て先は `/dev/null`）。
@@ -258,6 +260,32 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 - 本文の種類（`Content-Type`）は見ない。どれも、ただの byte 列として預かる。
 
 壊した版は 7 件（`broken/asks_*`）。
+
+## `parts/logins/`: login と session を HTTP の上でどう表すか（ライブラリ）
+
+読むのは `specs/Lib.antt` の `token_of`・`session_of`・`asked`・`login_page`・`page_of`。例は `proofs/Meaning.antt` にある。
+
+| 頼み | 名乗り方 | 応答 |
+|---|---|---|
+| `POST /session`（login） | `Authorization: Bearer token` | 200 と `Set-Cookie: __Host-session=値`。値は 64 文字の 16 進数 |
+| `DELETE /session`（logout） | cookie と `Sec-Fetch-Site: same-origin` | 200 と、cookie を捨てさせる `Set-Cookie` |
+| `/session` へのほかの method | 問わない | 405 |
+
+- **1 つのリクエストが、token と cookie の両方で名乗ったことにはならない**（`never_both`）。両方付いていれば、どちらでもないとみなす。session の cookie が 2 つあるときも同じ。
+- **何かを変える頼みを cookie で名乗れるのは、`Sec-Fetch-Site: same-origin` がちょうど 1 つ付いているときだけ**（`only_from_here`）。browser は、どのページが送らせたリクエストにも cookie を付けうるため。
+  この header は browser が付け、ページの側からは書き換えられない。足りなければ 403 ではなく「名乗っていない」とみなすので、応答は 401 になる。
+- `GET`・`HEAD` では `Sec-Fetch-Site` を求めない。ほかの site からの読み出しは、`SameSite=Strict` で cookie が付かないことに頼る。
+- cookie には `Secure`・`HttpOnly`・`SameSite=Strict` を付ける。`__Host-` で始まる名前は、ほかの host や暗号化していない接続からは置けない。
+
+壊した版は 13 件（`broken/logins_*`）。
+
+## `parts/sessions/`: session の表（ライブラリ）
+
+- **終わった session は、同じ値で始め直さない限り、二度と通らない**（`lemmas/Ended.antt` の `stays_ended`）。どんな長さの操作の列でも成り立つ。
+- 見つかった人の session は表にあり、増えるのは始めた 1 つだけ（`specs/Lib.antt` の `Finds`・`Begins`）。
+- 1 人が同時に持てるのは 8 個まで。次の login で、その人の一番古いものが終わる。契約には書いていないので、`try_session.sh` で確かめる。
+
+壊した版は 6 件（`broken/sessions_*`）。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 
@@ -569,16 +597,16 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 - 待ち受けるアドレスだけは、std の `address_bytes` と突き合わせる（`only_from_here`）。
 - 補題が気付いても、その値が望ましい値かどうかまでは分からない。10 秒や 64 KiB は、決めた値と同じだと言っているだけである。
 
-補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（19 件）で見る。
+補題は約束だけを試すので、**約束が実際のコードに付いているか**は分からない。それは、わざと壊した版 `broken/web_file_*`（29 件）で見る。
 
 ### note の API
 
 `/notes` と `/notes/番号` への頼みには、`parts/notes` の表で答える。token と表は、全部の接続が共有する。読むのは `specs/Rules.antt` の `IsNoteAnswer` と、
 `proofs/Privacy.antt` の文。
 
-- **本人への応答は、本人が自分の token で追加した note だけから決まる**（`only_mine`）。ほかの人の note は、応答の byte 列に何の影響も与えない。
-  「追加した」とは、その token を名乗るリクエストが、ある接続に最後まで届いて、その中身の追加を頼んでいること（`AddedBy`）。
-- **token がない人と、知らない token の人への応答は、note によらず同じ 401**（`nothing_to_strangers`）。
+- **本人への応答は、本人が追加した note だけから決まる**（`only_mine`）。ほかの人の note は、応答の byte 列に何の影響も与えない。
+  「追加した」とは、本人の token か、本人が login して受け取った cookie で名乗るリクエストが、ある接続に最後まで届いて、その中身の追加を頼んでいること（`AddedBy`）。
+- **本人が決まらなければ、応答は note によらず同じ 401**（`nothing_to_strangers`）。
 - note の場所への応答はこれだけで、`public/notes` という file があっても返さない（`only_note_answers`）。
 
 表がいつ誰に書き換えられたかは追わない。代わりに、表の型が「どの note にも出どころがある」という、実行時には残らない条件を持つ（[`docs/shared-state.md`](../docs/shared-state.md)）。
@@ -600,4 +628,28 @@ note について述べないこと:
 - `public/` の外にあるので、client に返すことはない。ほかの利用者が読めないようにするのは、置く人の役目である（権限は確かめない）。
 - **表は、この process が最初に開いた file に書いてあった、ちょうど全部**（`AreKeys`）。開くのは 1 回だけで、**動いている間ずっと同じ表である**（`one_table`）。token を替えるには、起動し直す。
 
-note のほかのページと file は、これまでどおり token なしで返す。1 つの note は 2048 byte まで。受け取れるのは、ヘッダーも含めて 4096 byte までである。
+### login と session
+
+`POST /session` に token を送ると session の値を cookie で受け取り、そのあとは cookie だけで note を読み書きできる。頼み方の表は `parts/logins` の節にある。
+手前に HTTPS の proxy がある前提で、`web_file` は平文の HTTP だけを話す。
+
+証明したこと（`proofs/Privacy.antt`）:
+
+- **cookie の本人は、login した人**（`is_from`・`LoggedInWith`）。ある値で名乗った人を `u` とみなすのは、`u` の token での login に、その値を最後まで送り終えているときだけ。
+  表にある token で名乗った人が、cookie で別の人になることもない（`token_decides`）。
+- **session の値を渡すのは、token で名乗った login の応答だけ**（`only_login_gives`）。ほかの応答は、note か、決まったページか、file で、乱数と関係なく決まる。**ログの行は、渡した値によらない**（`log_hides`）。
+- **本人が決まらなければ、いつも同じ 401**（`nothing_to_strangers`）。
+- **別の site が送らせた cookie では追加できない**（`AddedBy` の `IsOwnPage`）。cookie で追加された note には、どれも `Sec-Fetch-Site: same-origin` の付いたリクエストがある。
+
+値は、リクエストごとに kernel の `/dev/random` から 1 回で読んだ 32 byte で、足りなければ使わずに 503 を返す（`IsDrawing`）。session を始めるのは、応答を全部送り終えてからである。
+途中で切れた応答の値は、使えるようにならない。送り終えてから表に入れるまでに待ちはないので、client が次を送ってきたときには、もう表にある。
+
+証明していないこと（上の 4 つは動作試験 `try_session.sh` で確かめる。最後の 1 つは、試していない）:
+
+- **logout が実際に表から消すこと。** 表の部品については証明した（`parts/sessions`）が、server がそれを呼ぶことは、契約に書けていない。共有する表の途中の変化を、別の会話に伝えられないため（[`docs/shared-state.md`](../docs/shared-state.md)）。
+- **2 つの login に、同じ値を渡さないこと。** 読んだ byte を覚えておいて使い回す実装でも、契約には反しない。
+- 正しい session を断らないこと。8 個までの制限。
+- 401 の応答が、終わった session と知らない値で変わらないこと（note の場所では証明した。logout の応答では試験だけ）。
+- 値が推測できないこと（kernel の乱数を信じる）、値の比較にかかる時間、盗まれた cookie、期限。session に期限はなく、logout するか、server が終わるまで続く。
+
+note と `/session` のほかのページと file は、これまでどおり token なしで返す。1 つの note は 2048 byte まで。受け取れるのは、ヘッダーも含めて 4096 byte までである。

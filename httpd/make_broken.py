@@ -341,10 +341,24 @@ WEB_FILE = {
     "notes_as_first": ("誰にでも、利用者 1 として答える。", "let caller = caller_of(book, request);", "let caller = Some(1);", ["answer_note-invariant_of", "answer_note-returns"]),
     "notes_planted": ("頼まれていない note を、利用者 1 のものとして足す。", "    let reply = reply_to(caller,", "    notes.push(Note { owner: 1, words: Vec::new() });\n    let reply = reply_to(caller,",
                       ["answer_note-invariant_of", "answer_note-returns"]),
-    "notes_reads_leftover": ("届いた分だけでなく、置き場の全部を読む。同じ接続の前のリクエストの token で答えうる。", "answer_note(book, request, stays)", "answer_note(book, &input, stays)",
-                             ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
-    "notes_from_file": ("note への頼みに、`public/notes` という file で答える。token は見ない。", "answer_note(book, request, stays)", "{\n            let nothing: Option<Vec<u8>> = None;\n            nothing\n        }", ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
+    "notes_reads_leftover": ("届いた分だけでなく、置き場の全部を読む。同じ接続の前のリクエストの token で答えうる。", "answer_ours(book, request, stays, session)", "answer_ours(book, &input, stays, session)",
+                             ["converse-answer_ours-ours-requires-clause-heard", "converse-fetch-found-requires-clause-asked", "converse-send-requires-clause-answers", "converse-begin-requires"]),
+    "notes_from_file": ("note への頼みに、`public/notes` という file で答える。token は見ない。", "        return Ours::Page(answer_note(book, request, stays, ask), None);", "        return Ours::Elsewhere(session);", ["answer_ours-returns-in-Some"]),
     "notes_say_stay": ("note の応答では、閉じるときにも「閉じる」と伝えない。", "write(&mut page, stays, shows_body(request), &reply);", "write(&mut page, true, shows_body(request), &reply);", ["answer_note-returns"]),
+    # ---- login と session。部品の中の間違いは、`logins`・`sessions` の版で確かめる。
+    # logout が表に触れないことと、2 つの login に同じ値を渡すことは、証明では見つからない。`try_session.sh` で確かめる
+    "draws_zero": ("乱数の代わりに `/dev/zero` を読む。誰でも値を当てられる。", 'b"/dev/random\\0"', 'b"/dev/zero\\0"'),
+    "draws_less": ("乱数を 16 byte しか読まない。残りは 0 のまま使う。", "let count = file.read(&mut bytes);", "let count = file.read(bytes.split_at_mut(16).0);"),
+    "value_fixed": ("読んだ乱数を使わず、いつも同じ値を渡す。", "let value = hex(&bytes);", "let value = hex(&[7; 32]);", ["log_in-returns"]),
+    "login_as_first": ("誰の login でも、利用者 1 の session を始める。", "Ours::Page(page, Some((user, value)))", "Ours::Page(page, Some((1, value)))", ["log_in-returns"]),
+    "begins_early": ("応答を送る前に session を始める。途中で切れて client に届かなかった値も、使えるようになる。",
+                     "    Ours::Page(page, Some((user, value)))", "    begin(book, user, hex(&bytes));\n    Ours::Page(page, Some((user, value)))"),
+    "begins_other": ("client に渡したものとは違う値で session を始める。", "            begin(book, user, value);", "            begin(book, user, Vec::new());", ["converse-begin-requires"]),
+    "cookie_as_first": ("session が見つかれば、利用者 1 とみなす。", "    let owner = table.owner(value);", "    let owner = if table.owner(value).is_some() { Some(1) } else { None };"),
+    "cookie_for_all": ("知らない値でも、利用者 1 とみなす。", "        return session_owner(book, value);", "        let _ = session_owner(book, value);\n        return Some(1);"),
+    "logs_value": ("始めた session の値を、ログに書く。", "            begin(book, user, value);", "            let _ = log.write(&value);\n            begin(book, user, value);"),
+    "login_says_ok": ("知らない token での login に、401 ではなく logout の応答を返す。", "let Some(user) = token_holder(book, request) else {\n        return Ours::Page(session_page(request, stays, Page::Refused), None);",
+                      "let Some(user) = token_holder(book, request) else {\n        return Ours::Page(session_page(request, stays, Page::Ended), None);", ["log_in-returns-else-token_holder"]),
 }
 
 
@@ -453,8 +467,36 @@ NOTES = {
 }
 
 
+LOGINS = {
+    # ---- 誰が名乗っているか
+    "any_site": ("どの site のページが送らせた追加も受け入れる。", "Some(Some(value)) => word(value) == b\"same-origin\",", "Some(Some(value)) => word(value).len() > 0,"),
+    "same_site": ("同じ domain の別の host のページも、自分の site とみなす。", 'word(value) == b"same-origin"', 'word(value) == b"same-origin" || word(value) == b"same-site"'),
+    "no_site_ok": ("`Sec-Fetch-Site` がなければ、自分の site からとみなす。", "        _ => false,\n    }\n}\n\n/// 何も変えない", "        _ => true,\n    }\n}\n\n/// 何も変えない"),
+    "always_reads": ("どの頼みも、何も変えないとみなす。", "Some(request) => reads(request.method),", "Some(request) => request.method.len() > 0,"),
+    "both_by_token": ("session の cookie も付いているのに、token だけを見る。", "        Some(None) => bearer(input),\n        _ => None,", "        Some(_) => bearer(input),\n        None => None,"),
+    "both_by_cookie": ("`Authorization` も付いているのに、cookie だけを見る。", 'let Some(None) = field(input, b"Authorization") else {', 'let Some(_) = field(input, b"Authorization") else {'),
+    "last_cookie": ("session の cookie が 2 つあれば、後ろのものを使う。", "            if found.is_some() {\n                return None;\n            }\n", "", ["session_in-returns-then-is_some"]),
+    "other_cookie": ("名前の違う cookie を、session の値とみなす。", 'inner.starts_with(b"__Host-session=")', 'inner.starts_with(b"__Host-sessio")'),
+    # ---- 頼みと応答
+    "get_logs_out": ("`GET` でも logout する。画像の URL を踏むだけで終わる。", 'request.method == b"DELETE"', 'request.method.len() > 0'),
+    "wrong_hex": ("上の 4 bit を 2 度書く。値の半分が、推測の役に立つ。", "digit(byte % 16)", "digit(byte / 16)"),
+    "for_scripts": ("`HttpOnly` を付けない。ページの script が値を読める。", "Path=/; Secure; HttpOnly; SameSite=Strict\\r\\n\");", "Path=/; Secure; SameSite=Strict\\r\\n\");"),
+    "for_plain_http": ("`Secure` を付けない。暗号化していない接続でも送られる。", "Path=/; Secure; HttpOnly; SameSite=Strict\\r\\n\");", "Path=/; HttpOnly; SameSite=Strict\\r\\n\");"),
+    "keeps_cookie": ("logout しても、cookie を捨てさせない。", "; Max-Age=0", ""),
+}
+
+SESSIONS = {
+    "ends_first": ("同じ値の session が 2 つあるとき、最初の 1 つだけを終える。", "if self.all[at].value.as_slice() == sent {\n                let _ = self.all.remove(at);", "if self.all[at].value.as_slice() == sent {\n                let _ = self.all.remove(at);\n                return;"),
+    "ends_none": ("頼まれた値ではなく、空の値と比べる。頼まれた session が残る。", "if self.all[at].value.as_slice() == sent {", "if self.all[at].value.as_slice() == b\"\" {"),
+    "wrong_user": ("誰の login でも、利用者 1 の session を始める。", "self.all.push(Session { value, user });", "self.all.push(Session { value, user: 1 });"),
+    "any_value": ("値を見ずに、最初の session の持ち主とみなす。", "if session.value.as_slice() == sent {", "if sent == sent {"),
+    "prefix_value": ("値の先頭が合えば通す。", "session.value.as_slice() == sent", "session.value.as_slice().starts_with(sent)"),
+    "greets_strangers": ("見つからなければ、利用者 1 とみなす。", "        None\n    }\n\n    /// login した人", "        Some(1)\n    }\n\n    /// login した人"),
+}
+
+
 TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
-          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "web_file": WEB_FILE}
+          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "logins": LOGINS, "sessions": SESSIONS, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 
