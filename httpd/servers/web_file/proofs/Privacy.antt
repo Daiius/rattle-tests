@@ -4,15 +4,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod Privacy ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
+from Rattle.answers.specs use late_answer
 from Rattle.notes.specs use answer, holder, view
 from Rattle.notes.specs.Lemmas.Alone use same_answer
 from Rattle.notes.types use Add, Ask, Note, Stranger
 from Rattle.replies.specs use written
 from Rattle.request.specs use bearer
 from Rattle.request.specs.Text use text
-from Rattle.web_file.crate.proofs.Meaning use heard_all
 from Rattle.web_file.specs.Notes use asked, caller_of, keys, shows_body
-from Rattle.web_file.specs.Rules use AllCameFrom, CameFrom, Hearing, IsNoteAnswer, IsReady, Responds, fixed, from_file, from_notes
+from Rattle.web_file.specs.Rules use AllCameFrom, CameFrom, Hearing, IsNoteAnswer, IsReady, Responds, fixed, from_file, from_notes, timed_out
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, history
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ◌++◌, ◌∷◌, ◌≡◌
@@ -24,8 +24,8 @@ from std.Path use ap, refl, sym, ◌∙◌
 abbrev pub AddedBy : (log : Log) (user : ℕ) → Note → Type 0
 AddedBy log user note =
     (note.owner ≡ user)
-    × (connection descriptor started served : ℕ) × (last : Option ℕ) × (calls later : List Exchange) × (input token : List ℕ)
-    × (calls ++ later ≡ history connection log) × Hearing calls descriptor started last input served × IsReady input
+    × (connection descriptor : ℕ) × (calls later : List Exchange) × (input token : List ℕ)
+    × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
     × (bearer input ≡ Some token) × (holder keys token ≡ Some user) × (asked input ≡ Some (Add note.words))
 
 abbrev pub AllMine : (log : Log) (user : ℕ) → List Note → Type 0
@@ -42,10 +42,9 @@ by_token input user is = go (bearer input) refl is
     go None _ never = absurd (cc only never)
 
 added_by : (log : Log) (user : ℕ) (note : Note) → note.owner ≡ user → CameFrom log note → AddedBy log user note
-added_by log user note owned (input, (connection, descriptor, served, calls, later, joined, has_heard), caller, asks) =
-    let (ready, started, last, hearing) = heard_all calls descriptor input has_heard in
+added_by log user note owned (input, (connection, descriptor, calls, later, joined, hearing, ready), caller, asks) =
     let (token, sent, known) = by_token input user (caller ∙ ap Some owned) in
-    (owned, connection, descriptor, started, served, last, calls, later, input, token, joined, hearing, ready, sent, known, asks)
+    (owned, connection, descriptor, calls, later, input, token, joined, hearing, ready, sent, known, asks)
 
 mine : (user : ℕ) → List Note → List Note
 mine _ [] = []
@@ -70,12 +69,14 @@ same_view user (note ∷ rest) = go (eqb note.owner user) refl (same_view user r
     go true is later = ap (λ it. cond it (note.words ∷ view user (mine user rest)) (view user (mine user rest))) is ∙ ap (λ it. note.words ∷ it) later
     go false _ later = later
 
--- note の場所への応答は、`IsNoteAnswer` だけ。決まったページでも file でもない
+-- note の場所への応答は、`IsNoteAnswer` か、時間切れの 408 だけ。決まったページでも file でもない
 only_note_answers : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ) (ask : Ask)
-    → asked input ≡ Some ask → Responds log today input stays false changed response → IsNoteAnswer log input stays response × (changed ≡ None)
-only_note_answers _ _ _ _ _ _ _ _ (from_notes _ _ it) = (it, refl)
-only_note_answers _ _ _ _ _ _ _ is (fixed _ nothing _) = absurd (cc only (is, nothing))
-only_note_answers _ _ _ _ _ _ _ is (from_file _ _ _ _ _ nothing _ _ _) = absurd (cc only (is, nothing))
+    → asked input ≡ Some ask → Responds log today input stays changed response
+    → (changed ≡ None) × (IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input))
+only_note_answers _ _ _ _ _ _ _ _ timed_out = (refl, inr refl)
+only_note_answers _ _ _ _ _ _ _ _ (from_notes _ _ _ it) = (refl, inl it)
+only_note_answers _ _ _ _ _ _ _ is (fixed _ _ nothing _) = absurd (cc only (is, nothing))
+only_note_answers _ _ _ _ _ _ _ is (from_file _ _ _ _ _ _ nothing _ _ _) = absurd (cc only (is, nothing))
 
 -- **本人への応答は、本人が自分の token で追加した note だけから決まる。** ほかの人の note は、応答の byte 列に何の影響も与えない
 pub only_mine : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (user : ℕ)
@@ -106,7 +107,8 @@ who = (refl, refl, refl)
 
 -- 決まったページと file は、note の場所でないときにだけ返す
 fixed_elsewhere : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ)
-    → Responds log today input stays false changed response → (asked input ≡ None) ⊎ IsNoteAnswer log input stays response
-fixed_elsewhere _ _ _ _ _ _ (from_notes _ _ it) = inr it
-fixed_elsewhere _ _ _ _ _ _ (fixed _ nothing _) = inl nothing
-fixed_elsewhere _ _ _ _ _ _ (from_file _ _ _ _ _ nothing _ _ _) = inl nothing
+    → Responds log today input stays changed response → (asked input ≡ None) ⊎ (IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input))
+fixed_elsewhere _ _ _ _ _ _ timed_out = inr (inr refl)
+fixed_elsewhere _ _ _ _ _ _ (from_notes _ _ _ it) = inr (inl it)
+fixed_elsewhere _ _ _ _ _ _ (fixed _ _ nothing _) = inl nothing
+fixed_elsewhere _ _ _ _ _ _ (from_file _ _ _ _ _ _ nothing _ _ _) = inl nothing

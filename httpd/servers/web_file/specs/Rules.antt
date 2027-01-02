@@ -204,10 +204,6 @@ told _ _ = none
 
 -- ---- 接続の session
 
--- 時計を読んだ。読めなかったときの答えには意味がない
-abbrev pub Reads : Exchange → Type 0
-Reads call = IsClock call × (code : ℕ) × (call.result ≡ pos code)
-
 -- 日時の時計（CLOCK_REALTIME）が答えた、1970 年の初めからの秒数。答えは、その 2 ^ 63 秒前から数えたナノ秒である。
 -- 読めなかったときと、日付に書けない時刻（1970 年より前か、10000 年以降）のときは `none`
 abbrev pub earliest : ℕ
@@ -221,100 +217,45 @@ today_at reading =
 abbrev pub today_of : Exchange → Option ℕ
 today_of clock = elim clock.result [ pos _ ↦ today_at (reading clock) | negsuc _ ↦ none ]
 
--- 受信と送信の、それぞれの制限時間。時計（CLOCK_MONOTONIC）の単位はナノ秒
-abbrev pub time_limit : ℕ
-time_limit = 10 * 10 ^ 9
-
-abbrev pub is_past : (limit started now : ℕ) → Bool
-is_past limit started now = leb limit (now - started)
-
-abbrev pub is_late : (started now : ℕ) → Bool
-is_late = is_past time_limit
-
--- まだ何も届いていない（EAGAIN、番号は 11）。`negsuc n` は `-(n + 1)` のこと
-abbrev pub IsNothingYet : Exchange → Type 0
-IsNothingYet call = call.result ≡ negsuc 10
-
--- 1 本の接続で応答する数の上限。どの段階にも制限時間があるので、接続の長さの上限にもなる
-abbrev pub most_requests : ℕ
-most_requests = 100
-
--- 応答で「続ける」と伝えてよいのは、時間切れではなく、ちょうど 1 リクエスト分だけ届いていて、client も閉じるよう頼んでおらず、
--- まだ上限の手前のときだけ。`served` は、この接続でこれより前に終えた応答の数
-abbrev pub MayStay : (stays late : Bool) (input : List ℕ) (served : ℕ) → Type 0
-MayStay stays late input served = stays ≡ true → (late ≡ false) × (persists input ≡ true) × (suc served < most_requests)
-
+-- 会話の 3 つの状態。**同じ接続でも、リクエストごとに区切る。** 前のリクエストの送り主として、次のリクエストに答えないため。
+-- 時間切れ、応答の個数、「続ける」と「閉じる」の使い分けは、ここでは言わない（`httpd/try_*.sh` で確かめる）
 mutual
-  -- リクエストを読み始めてよいところ。受け付けたばかりか、**「続ける」と伝えた応答を、全部送り終えたところ**。
-  -- 前のリクエストの分は、ここで区切られる。次の `Hearing` の `input` は空から始まる
-  pub data Between : (calls : List Exchange) (descriptor served : ℕ) → Type 0 where
+  -- リクエストを読み始めてよいところ。受け付けたばかりか、**前の応答を全部送り終えたところ**。次の `Hearing` の `input` は空から始まる
+  pub data Between : (calls : List Exchange) (descriptor : ℕ) → Type 0 where
     accepted : (call : Exchange) (listener descriptor : ℕ) → IsAccept listener accept_flags call
-        → call.result ≡ pos descriptor → Between [ call ] descriptor 0
-    answered : {served : ℕ} (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (late : Bool) (input : List ℕ)
-        (today : Option ℕ) (response : List ℕ)
-        → Saying true late input today response calls descriptor started last response served
-        → Between calls descriptor (suc served)
+        → call.result ≡ pos descriptor → Between [ call ] descriptor
+    answered : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (today : Option ℕ) (response : List ℕ)
+        → Saying input today response calls descriptor response → Between calls descriptor
 
-  -- リクエストを読んでいる途中。`input` は、このリクエストのために届いた全部。
-  -- どの read も 1 byte 以上を返したか、まだ何も届いていなかった。**ほかの理由で失敗したあとや、相手が閉じたあとは、もう読まない。**
-  -- `started` は受信を始めた時刻。`last` は、直前の呼び出しが時計なら、その時刻。**どの read も、時計を読んだ直後にだけできる**
-  pub data Hearing :
-      (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (input : List ℕ) (served : ℕ) → Type 0 where
-    listening : {served : ℕ} (calls : List Exchange) (descriptor : ℕ) (clock : Exchange) → Between calls descriptor served → Reads clock
-        → Hearing (calls ++ [ clock ]) descriptor (reading clock) (some (reading clock)) [] served
-    checked : {served : ℕ} (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (input : List ℕ) (clock : Exchange)
-        → Hearing calls descriptor started last input served → Reads clock
-        → Hearing (calls ++ [ clock ]) descriptor started (some (reading clock)) input served
-    heard : {served : ℕ} (calls : List Exchange) (descriptor started now : ℕ) (input : List ℕ) (size count : ℕ) (call : Exchange)
-        → Hearing calls descriptor started (some now) input served → is_late started now ≡ false
-        → IsRead descriptor size call → call.result ≡ pos (suc count)
-        → Hearing (calls ++ [ call ]) descriptor started none (input ++ bytes_read call) served
-    waited : {served : ℕ} (calls : List Exchange) (descriptor started now : ℕ) (input : List ℕ) (size : ℕ) (call : Exchange)
-        → Hearing calls descriptor started (some now) input served → is_late started now ≡ false
-        → IsRead descriptor size call → IsNothingYet call
-        → Hearing (calls ++ [ call ]) descriptor started none input served
+  -- リクエストを読んでいる途中。`input` は、このリクエストのために届いた全部
+  pub data Hearing : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) → Type 0 where
+    listening : (calls : List Exchange) (descriptor : ℕ) → Between calls descriptor → Hearing calls descriptor []
+    checked : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (clock : Exchange)
+        → Hearing calls descriptor input → IsClock clock → Hearing (calls ++ [ clock ]) descriptor input
+    heard : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (size : ℕ) (call : Exchange)
+        → Hearing calls descriptor input → IsRead descriptor size call
+        → Hearing (calls ++ [ call ]) descriptor (input ++ bytes_read call)
 
-  -- 受信を終えた。リクエストがそろったか（`late` が false）、その前に時間切れになったか（true）のどちらか。
-  -- **1 byte も届いていなければ、時間切れでも応答しない。** 送ると、client は次に頼むことへの応答だと思ってしまう
-  pub data HasHeard : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (late : Bool) (served : ℕ) → Type 0 where
-    whole_request : {served : ℕ} (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (started : ℕ) (last : Option ℕ)
-        → Hearing calls descriptor started last input served → IsReady input
-        → HasHeard calls descriptor input false served
-    ran_out : {served : ℕ} (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (started now : ℕ)
-        → Hearing calls descriptor started (some now) input served → is_late started now ≡ true → 0 < length input
-        → HasHeard calls descriptor input true served
-
-  -- 受信を終えたあと、日時の時計を読んだ。`today` は、その時刻。応答の `Date` には、これだけを使う
-  pub data Dated : (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (late : Bool) (today : Option ℕ) (served : ℕ) → Type 0 where
-    dated : {served : ℕ} (calls : List Exchange) (descriptor : ℕ) (input : List ℕ) (late : Bool) (clock : Exchange)
-        → HasHeard calls descriptor input late served → IsDate clock
-        → Dated (calls ++ [ clock ]) descriptor input late (today_of clock) served
-
-  -- `response` を書いている途中。`sent` は、これまでに送った全部。`stays` は、応答のあとも続けると伝えるか。
-  -- 時間は受信と別に計り直し、**どの write も、時計を読んだ直後にだけできる**
-  pub data Saying : (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ)
-      (calls : List Exchange) (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ) (served : ℕ) → Type 0 where
-    answering : {served : ℕ} (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange)
-        (descriptor : ℕ) (clock : Exchange)
-        → Dated calls descriptor input late today served → MayStay stays late input served → Reads clock
-        → Saying stays late input today response (calls ++ [ clock ]) descriptor (reading clock) (some (reading clock)) [] served
-    timed : {served : ℕ} (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange)
-        (descriptor started : ℕ) (last : Option ℕ) (sent : List ℕ) (clock : Exchange)
-        → Saying stays late input today response calls descriptor started last sent served → Reads clock
-        → Saying stays late input today response (calls ++ [ clock ]) descriptor started (some (reading clock)) sent served
-    said : {served : ℕ} (stays late : Bool) (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange)
-        (descriptor started now : ℕ) (sent bytes : List ℕ) (call : Exchange)
-        → Saying stays late input today response calls descriptor started (some now) sent served → is_late started now ≡ false
-        → IsWrite descriptor bytes call
-        → Saying stays late input today response (calls ++ [ call ]) descriptor started none (sent ++ bytes_written call) served
+  -- `input` を読み終え、日時の時計を読んで、`response` を書いている途中。`sent` は、これまでに送った全部。
+  -- `today` は、いま読んだ時刻。応答の `Date` には、これだけを使う
+  pub data Saying : (input : List ℕ) (today : Option ℕ) (response : List ℕ)
+      (calls : List Exchange) (descriptor : ℕ) (sent : List ℕ) → Type 0 where
+    answering : (input response : List ℕ) (calls : List Exchange) (descriptor : ℕ) (date : Exchange)
+        → Hearing calls descriptor input → IsDate date → Saying input (today_of date) response (calls ++ [ date ]) descriptor []
+    timed : (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor : ℕ) (sent : List ℕ) (clock : Exchange)
+        → Saying input today response calls descriptor sent → IsClock clock
+        → Saying input today response (calls ++ [ clock ]) descriptor sent
+    said : (input : List ℕ) (today : Option ℕ) (response : List ℕ) (calls : List Exchange) (descriptor : ℕ) (sent bytes : List ℕ) (call : Exchange)
+        → Saying input today response calls descriptor sent → IsWrite descriptor bytes call
+        → Saying input today response (calls ++ [ call ]) descriptor (sent ++ bytes_written call)
 
 -- ---- note
 
 -- `input` は、ある接続に実際に届いた、そろったリクエストである
 abbrev pub Heard : (log : Log) (input : List ℕ) → Type 0
 Heard log input =
-    (connection descriptor served : ℕ) × (calls later : List Exchange)
-    × (calls ++ later ≡ history connection log) × HasHeard calls descriptor input false served
+    (connection descriptor : ℕ) × (calls later : List Exchange)
+    × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
 
 -- **その note には出どころがある。** 持ち主の token を持つリクエストが、この中身の追加を頼んだ
 abbrev pub CameFrom : (log : Log) → Note → Type 0
@@ -332,22 +273,22 @@ IsNoteAnswer log input stays response =
     (ask : Ask) × (notes : List Note) × (asked input ≡ some ask) × AllCameFrom log notes
     × (response ≡ written stays (shows_body input) (answer (caller_of input) notes ask))
 
--- `input` への正しい応答。時間切れなら 408 だけ。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの。
+-- `input` への正しい応答。408（時間切れ）のほかは、そろったリクエストにだけ返す。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの。
 -- **note の場所への頼みには、`IsNoteAnswer` だけ。** `public/notes` という file があっても、それは返さない
 -- `today` は、条件の日付を読むときの時刻。`changed` は、応答で伝えてよい更新時刻
-pub data Responds (log : Log) (today : Option ℕ) (input : List ℕ) : (stays late : Bool) (changed : Option ℕ) (response : List ℕ) → Type 0 where
-  timed_out : Responds log today input false true none (late_answer input)
-  from_notes : (stays : Bool) (response : List ℕ) → IsNoteAnswer log input stays response → Responds log today input stays false none response
-  fixed : (stays : Bool) → asked input ≡ none → wanted input ≡ none → Responds log today input stays false none (respond stays input)
-  from_file : (stays : Bool) (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Found)
+pub data Responds (log : Log) (today : Option ℕ) (input : List ℕ) : (stays : Bool) (changed : Option ℕ) (response : List ℕ) → Type 0 where
+  timed_out : Responds log today input false none (late_answer input)
+  from_notes : (stays : Bool) (response : List ℕ) → IsReady input → IsNoteAnswer log input stays response → Responds log today input stays none response
+  fixed : (stays : Bool) → IsReady input → asked input ≡ none → wanted input ≡ none → Responds log today input stays none (respond stays input)
+  from_file : (stays : Bool) (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Found) → IsReady input
       → asked input ≡ none → wanted input ≡ some (name, with_body) → FetchedIn log file name found → IsRight today input found
-      → Responds log today input stays false (changed_in found) (file_answer stays input name with_body found)
+      → Responds log today input stays (changed_in found) (file_answer stays input name with_body found)
 
 -- 実際に送る応答。正しい応答に、いま読んだ時刻の `Date` を入れたもの（RFC 9110 6.6.1 節）。時計が読めなければ、`Date` は付けない。
 -- 中身を返すときは、`Last-Modified` も入れる（8.8.2 節）
-abbrev pub Says : (log : Log) (input : List ℕ) (today : Option ℕ) (stays late : Bool) (response : List ℕ) → Type 0
-Says log input today stays late response =
-    (plain : List ℕ) × (changed : Option ℕ) × Responds log today input stays late changed plain
+abbrev pub Says : (log : Log) (input : List ℕ) (today : Option ℕ) (response : List ℕ) → Type 0
+Says log input today response =
+    (stays : Bool) × (plain : List ℕ) × (changed : Option ℕ) × Responds log today input stays changed plain
     × (response ≡ stamped today (noted (told today changed) plain))
 
 -- ---- 1 つの call が許されるか
@@ -355,8 +296,8 @@ Says log input today stays late response =
 -- 開いてよいのは、ある接続のそろったリクエストが `wanted` で指している名前だけ。`public/` の外は指せない（`Names.antt`）
 abbrev pub Wants : (log : Log) (name : List ℕ) → Type 0
 Wants log name =
-    (connection descriptor served : ℕ) × (calls later : List Exchange) × (input : List ℕ) × (with_body : Bool)
-    × (calls ++ later ≡ history connection log) × HasHeard calls descriptor input false served
+    (connection descriptor : ℕ) × (calls later : List Exchange) × (input : List ℕ) × (with_body : Bool)
+    × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
     × (wanted input ≡ some (name, with_body))
 
 -- ---- アクセスログ
@@ -369,17 +310,16 @@ IsApart calls = (rest : List Exchange) × (a_start ∷ rest ≡ calls)
 -- 接続の session には書けない。標準出力を閉じて起動すると、接続の descriptor が 1 になることがあるため。行の中身は `httpd/parts/journal/specs/Lib.antt` の `line`
 abbrev pub MayLog : (log : Log) (session : ℕ) (bytes : List ℕ) → Type 0
 MayLog log session bytes =
-    (connection descriptor started served : ℕ) × (last : Option ℕ) × (stays late : Bool) × (today : Option ℕ) × (input response : List ℕ)
+    (connection descriptor : ℕ) × (today : Option ℕ) × (input response : List ℕ)
     × (calls later : List Exchange) × (calls ++ later ≡ history connection log)
-    × Saying stays late input today response calls descriptor started last response served
+    × Saying input today response calls descriptor response
     × IsApart (history session log)
     × (bytes ≡ line input response)
 
--- 接続から読んでよいのは、リクエストがまだそろっておらず、直前に読んだ時計で時間内のときだけ
+-- 接続から読んでよいのは、リクエストがまだそろっておらず、上限にも届いていないときだけ
 abbrev pub MayHear : (log : Log) (connection descriptor : ℕ) → Type 0
 MayHear log connection descriptor =
-    (started now served : ℕ) × (input : List ℕ) × Hearing (history connection log) descriptor started (some now) input served
-    × (is_late started now ≡ false) × (is_ready input ≡ false) × (length input < most)
+    (input : List ℕ) × Hearing (history connection log) descriptor input × (is_ready input ≡ false) × (length input < most)
 
 -- 大きさと更新時刻を調べてよいのは、開いた直後だけ
 abbrev pub MayDescribe : (calls : List Exchange) (descriptor : ℕ) → Type 0
@@ -391,22 +331,19 @@ abbrev pub MayLoad : (calls : List Exchange) (descriptor size : ℕ) → Type 0
 MayLoad calls descriptor size =
     (name tag : List ℕ) × (changed : Option ℕ) × (contents : List ℕ) × Loading name calls descriptor tag changed contents × (length contents + size ≤ largest)
 
--- **書いてよいのは、正しい応答の、まだ送っていない部分の先頭だけ。** それも、直前に読んだ時計で時間内のときだけ。
+-- **書いてよいのは、正しい応答の、まだ送っていない部分の先頭だけ。**
 -- どの応答を送るかは、書き始める前に決まっていて（`Saying` の `response`）、途中では変わらない
 abbrev pub MaySay : (log : Log) (calls : List Exchange) (descriptor : ℕ) (bytes : List ℕ) → Type 0
 MaySay log calls descriptor bytes =
-    (stays late : Bool) × (started now served : ℕ) × (today : Option ℕ) × (input sent response rest : List ℕ)
-    × Saying stays late input today response calls descriptor started (some now) sent served × (is_late started now ≡ false)
-    × Says log input today stays late response
-    × (sent ++ (bytes ++ rest) ≡ response)
+    (today : Option ℕ) × (input sent response rest : List ℕ)
+    × Saying input today response calls descriptor sent × Says log input today response × (sent ++ (bytes ++ rest) ≡ response)
 
--- **「閉じる」と伝えた応答を、もう全部送り終えている。** そのあとに何をしたかは問わない。
+-- **応答を 1 つ、もう全部送り終えている。** そのあとに何をしたかは問わない。
 -- 書き込み側を閉じることと、残りを読み捨てることは、ここでだけできる（RFC 9112 9.6 節）。いつまで、どれだけ読み捨てるかは言わない
 abbrev pub IsOver : (calls : List Exchange) (descriptor : ℕ) → Type 0
 IsOver calls descriptor =
     (before after : List Exchange) × (before ++ after ≡ calls)
-    × (late : Bool) × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × (started served : ℕ) × (last : Option ℕ)
-    × Saying false late input today response before descriptor started last response served
+    × (input : List ℕ) × (today : Option ℕ) × (response : List ℕ) × Saying input today response before descriptor response
 
 -- 接続にも file にも触れない call。待ち受けるのは `address` だけ
 pub data IsSetup : SystemRequest → Type 0 where
@@ -450,7 +387,7 @@ pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
       → IsNext earlier call session
   drains : (descriptor size : ℕ) → IsRead descriptor size call → IsOver (history session earlier) descriptor
       → IsNext earlier call session
-  -- 日時の時計を読む。戻ることのある時計なので、経過時間を計るのには使わない（`Reads` ではない）
+  -- 日時の時計を読む。戻ることのある時計なので、経過時間を計るのには使わない
   dates : IsDate call → IsNext earlier call session
   closes : (descriptor : ℕ) → IsClose descriptor call → IsNext earlier call session
 

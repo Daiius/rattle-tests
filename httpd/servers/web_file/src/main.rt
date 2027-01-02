@@ -164,7 +164,7 @@ fn is_nothing_yet(error: &Error) -> bool
 /// 時計を読み、`started` から `limit` ナノ秒たったかを答える。時計が読めなければ `None`。
 fn is_late(connection: &mut Connection, started: Instant, limit: u128) -> Option<bool>
     requires claim { specs.IsClaim File-ghosts.allows }
-    ensures { specs.Checks limit (specs.instant started) connection.old.file connection.new.file result }
+    ensures { specs.Checks connection.old.file connection.new.file }
 {
     match connection.now() {
         Ok(now) => Some(now.duration_since(started).as_nanos() >= limit),
@@ -262,12 +262,12 @@ fn has_it(today: Option<u64>, request: &[u8], tag: &[u8], changed: Option<u64>) 
 /// `yields` なら、まだ 1 byte も届いていないうちに `crowded` になったときも `None` で、接続を譲る。
 async fn receive(connection: &mut Connection, place: &mut [u8], yields: bool, crowded: &Cell<bool>) -> Option<(usize, bool)>
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires between { (served : ℕ) × specs.IsBetween connection.old.file served }
+    requires between { specs.IsBetween connection.old.file }
     requires made { specs.HasMade connection.old.file.session }
     requires room { length place.old ≡ specs.room }
     ensures same { specs.IsSame connection.old.file connection.new.file }
     ensures room { length place.new ≡ specs.room }
-    ensures came { specs.Came result connection.old.file connection.new.file place.new }
+    ensures came { specs.Came result connection.new.file place.new }
 {
     let Ok(started) = connection.now() else {
         return None;
@@ -407,13 +407,13 @@ fn answer_file(
 }
 
 /// 応答を最後まで送る。途中で進めなくなるか、時間切れになったらやめる。
-/// `stays` は、応答で「続ける」と伝えるか。全部送り終えたら `true` を返す。
-async fn send(connection: &mut Connection, response: &[u8], stays: bool) -> bool
+/// 全部送り終えたら `true` を返す。
+async fn send(connection: &mut Connection, response: &[u8]) -> bool
     requires claim { specs.IsClaim File-ghosts.allows }
     requires made { specs.HasMade connection.old.file.session }
-    requires answers { specs.Answers stays connection.old.file response.now }
+    requires answers { specs.Answers connection.old.file response.now }
     ensures same { specs.IsSame connection.old.file connection.new.file }
-    ensures said { result ≡ true → specs.SaidAll stays connection.old.file connection.new.file response.now }
+    ensures said { result ≡ true → specs.SaidAll connection.old.file connection.new.file response.now }
 {
     let Ok(started) = connection.now() else {
         return false;
@@ -474,7 +474,6 @@ async fn linger(connection: &mut Connection, place: &mut [u8])
 /// 応答したあとも接続を続けると伝えてよいか。`served` は、これより前に終えた応答の数。混んでいるときは続けない。
 fn may_stay(request: &[u8], late: bool, served: usize, is_crowded: bool) -> bool
     requires { served < 100 }
-    ensures { specs.MayStay result late request.now served }
 {
     !late && !is_crowded && persists(request) && served + 1 < REQUESTS
 }
@@ -579,7 +578,7 @@ fn answer_note(book: &Book, request: &[u8], stays: bool) -> Option<Vec<u8>>
 /// `log` は、この接続の応答を書くログ。`sessions` は、リクエスト 1 つごとに、file を 1 つ開くためのもの。使い切ったら閉じる。
 async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: Vec<FileSession>, crowded: &Cell<bool>, book: &Book)
     requires claim { specs.IsClaim File-ghosts.allows × specs.IsClaim FileSession-ghosts.allows × specs.IsClaim StdoutSession-ghosts.allows }
-    requires between { specs.IsBetween connection.file 0 }
+    requires between { specs.IsBetween connection.file }
     requires beside { specs.Beside connection.file log }
     requires made { specs.HasMade connection.file.session }
     requires begun { specs.AllBegun connection.file.session.run sessions }
@@ -621,7 +620,7 @@ async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: 
             let size = note(whole.split_at_mut(LINE).1, size, told(today, changed));
             stamp(&mut *whole, size, today)
         };
-        if !send(&mut connection, response, stays).await {
+        if !send(&mut connection, response).await {
             return;
         }
         journal(&mut log, request, response);

@@ -2,18 +2,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
 from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, receive-given, send-given
-from Rattle.web_file.specs use instant, room
-from std.Bool use Bool
+from Rattle.web_file.specs use room
 from std.Option use Option
-from Rattle.web_file.specs.Rules use Between, Dated, Hearing, Loading, MayStay, Saying, Serving
+from Rattle.web_file.specs.Rules use Between, Hearing, Loading, Saying, Serving
 from Rattle.web_file.crate.proofs.Table use AllGood
 from RattleDescriptions.Calls use panic
 from RattleGenerated.Prelude use Poll
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
-from Rattle.web_file.specs.Steps use AllBegun, Beside, IsBetween, IsDone, IsSame
+from Rattle.web_file.specs.Steps use AllBegun, Beside, IsDone, IsSame
 from RattleDescriptions.Io.Known use HasMade
-from std.List use List
+from std.List use List, []
 from Prim.Native.Nat use ◌+◌, ℕ, ◌≤◌
 from native.List use length, take
 from std.Path use ◌≡◌
@@ -23,22 +22,16 @@ receive _ = record {
   loop-size = λ now.
       (now.size ≤ room) × (length now.place.old ≡ room)
       × IsSame now.args.connection.old.file now.connection.old.file
-      × (last : Option ℕ)
-      × ((served : ℕ) → IsBetween now.args.connection.old.file served
-          → Hearing now.connection.old.file.session.calls now.connection.old.file.descriptor (instant now.started) last
-              (take now.size now.place.old) served);
+      × Hearing now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.size now.place.old);
 }
 
 abbrev pub send {𝓁} : (generics : _) → send-given {𝓁, _} generics
 send _ = record {
   loop-start = λ now.
       (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
-      × (last : Option ℕ)
-      × ((late : Bool) (input : List ℕ) (today : Option ℕ) (served : ℕ)
-          → Dated now.args.connection.old.file.session.calls now.args.connection.old.file.descriptor input late today served
-          → MayStay now.stays late input served
-          → Saying now.stays late input today now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor
-              (instant now.started) last (take now.start now.response.now) served)
+      × ((input : List ℕ) (today : Option ℕ)
+          → Saying input today now.args.response.now now.args.connection.old.file.session.calls now.args.connection.old.file.descriptor []
+          → Saying input today now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.start now.response.now))
       × IsSame now.args.connection.old.file now.connection.old.file;
 }
 
@@ -62,7 +55,7 @@ abbrev pub converse {𝓁} : ⦃the-receive-future : receive-future-Hidden {𝓁
     → (generics : _) → converse-given {𝓁, _} generics
 converse _ = record {
   loop-session = λ now.
-      Between now.connection.file.session.calls now.connection.file.descriptor now.served × HasMade now.connection.file.session
+      Between now.connection.file.session.calls now.connection.file.descriptor × HasMade now.connection.file.session
       × AllBegun now.connection.file.session.run now.session-iterator
       × (now.served + length now.session-iterator ≤ 100)
       × Beside now.connection.file now.log

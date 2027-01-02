@@ -333,14 +333,15 @@ WEB_FILE = {
     "refuses_same": ("`If-Unmodified-Since` が更新時刻と同じでも断る。", "Some(date), Some(changed)) => date < changed,", "Some(date), Some(changed)) => date <= changed,"),
     "holds_older": ("更新時刻より前の `If-Modified-Since` にも、304 を返す。変わった file が client に届かない。",
                     "Some(date), Some(changed)) => changed <= date,", "Some(date), Some(changed)) => date <= changed,"),
-    # ---- アクセスログと、応答の数。同じ行を 2 度書く間違いは、`try_log.sh` で確かめる
+    # ---- アクセスログ。同じ行を 2 度書く間違いは、`try_log.sh` で確かめる
     "logs_nothing": ("いつも成り立たない条件を付けて、ログを書かない。", "    let _ = log.write(place.split_at(size).0);",
                      "    if size == 0 {\n        let _ = log.write(place.split_at(size).0);\n    }"),
-    "logs_cut": ("途中で切れた応答も、送り終えたとしてログに残す。", "stays).await {\n            return;", "stays).await {\n            journal(&mut log, request, response);\n            return;"),
+    "logs_cut": ("途中で切れた応答も、送り終えたとしてログに残す。", "response).await {\n            return;", "response).await {\n            journal(&mut log, request, response);\n            return;"),
     "logs_other": ("届いたリクエストではなく、応答の 1 行目をログに書く。", "journal(&mut log, request, response);", "journal(&mut log, response, response);"),
     "logs_too_little": ("ログには最初の 1 文字しか残さない。", "log.write(place.split_at(size).0)", "log.write(place.split_at(1).0)"),
-    "never_ends": ("応答の数の上限を見ない。100 個目にも「続ける」と伝えて、閉じてしまう。", " && served + 1 < REQUESTS", ""),
-    "forgets_to_count": ("応答を数えない。", "        served += 1;\n", ""),
+    # ---- 時間切れと、応答の数。10 秒で打ち切ることと、100 個で閉じることは、`try_web_file.sh` と `try_keepalive.sh` で確かめる
+    "late_as_whole": ("時間切れを、リクエストがそろったと偽る。途中までの token や名前に応答してしまう。",
+                      "return Some((size, true)),", "return Some((size, false)),"),
     # ---- 終わるように頼む signal。終わり方のほかの間違いは、`try_stop.sh` で確かめる
     "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]", ["prepare-signalfd4-answer-always"]),
     # ---- panic
