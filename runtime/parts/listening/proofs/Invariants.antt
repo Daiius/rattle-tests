@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
+use Rattle.listening.crate.given as given
+from Rattle.tasks.specs use AllGoing
+
+-- どこで待っていても、持っている会話はどれも進められる
+abbrev pub impl-Listening-next {𝓁} : (generics : _) → given.impl-Listening-next-given {𝓁, _} generics
+impl-Listening-next generics = record {
+  loop-self = λ now. AllGoing generics.F-Future generics.F-Drop now.talks.old.slots × (now.self.old.number ≤ 32);
+  loop-self-2 = λ now. AllGoing generics.F-Future generics.F-Drop now.talks.old.slots × (now.self.old.number ≤ 32);
+}

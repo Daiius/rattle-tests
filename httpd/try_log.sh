@@ -19,7 +19,7 @@ fi
 ip link set lo up
 # 送信 buffer を小さくする。大きいままだと、応答が全部 kernel に入り、client が途中で切っても server には分からない
 echo '4096 4096 4096' > /proc/sys/net/ipv4/tcp_wmem
-site=$(mktemp -d); trap 'rm -r $site' EXIT; mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; cd $site
+site=$(mktemp -d); trap 'rm -r $site' EXIT; mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big; cd $site
 python3 - <<'PY'
 import os, signal, socket, subprocess, sys, time
 failed = 0; PORT, SERVER = int(os.environ["PORT"]), os.environ["SERVER"]

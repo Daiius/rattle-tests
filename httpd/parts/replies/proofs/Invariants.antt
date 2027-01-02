@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.replies.crate.given use listing-given
+from Rattle.replies.specs use listing as listed
+
+abbrev pub listing {𝓁} : listing-given {𝓁, _}
+listing = record { loop-words = λ now. now.body ++ listed now.words-iterator ≡ listed now.all.now; }

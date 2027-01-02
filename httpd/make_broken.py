@@ -106,6 +106,14 @@ REQUEST = {
     "ignores_if_range": ("`If-Range` の印を比べない。file が変わったあとも続きだけを送り、client の手元で古い前半と新しい後半がつながる。",
                          "Some(Some(value)) => word(value) == tag,", "Some(Some(value)) => word(value).len() > 0,"),
     "first_of_two": ("`Range` が 2 つあるときに、断らずに後のほうを信じる。", "if found.is_some() {", "if found.is_some() && name.len() == 0 {"),
+    # ---- 名乗り
+    "any_scheme": ("`Basic` など、`Bearer` でない名乗り方の値も token とみなす。", "if !same_name(parts.0, &BEARER) {", "if parts.0.is_empty() {",
+                   ["credential-returns-then-not-same_name", "credential-returns"]),
+    "empty_token": ("token のない `Authorization: Bearer` を、空の token とみなす。", "if sent.is_empty() { None } else { Some(sent) }", "Some(sent)", ["credential-returns"]),
+    # ---- 本文の切り出し
+    "body_with_next": ("本文の後ろに届いた次のリクエストまで、本文に入れる。", "Some(input.split_at(size).0.split_at(size - count).1)", "Some(input.split_at(size - count).1)"),
+    "body_of_chunks": ("chunked の本文を、長さ 0 の本文とみなす。", "    let Some(None) = lone(headers, &TRANSFER_ENCODING) else {\n        return None;\n    };\n", ""),
+    "token_and_more": ("token のあとに別の語が続いていても、まとめて token とみなす。", "let sent = word(parts.1);", "let sent = skip_blanks(parts.1);", ["credential-returns"]),
 }
 
 FILES = {
@@ -301,53 +309,42 @@ EPOLL = {
 # std の File で接続と file を扱う版。約束は session をまたいで書いてある
 # 条件で書いた約束は `servers/web_file/proofs/Meaning.antt` の補題が試す。ここには、約束が実際のコードに付いているかを見る代表だけを置く
 WEB_FILE = {
-    "forgets_listener": ("待ち受ける socket を登録し直すつもりで、登録を消す。そのあとに来た client に気づかなくなる。",
-                         "linux::epoll_ctl_mod(epoll, 3, listener.descriptor(), Some(&ARRIVALS))", "linux::epoll_ctl_del(epoll, 2, listener.descriptor())"),
     "follows_symlinks": ("O_NOFOLLOW を付けずに開く。`public/` の中の symlink から外の file を返してしまう。",
                          "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0x80900;"),
     "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(today, session, request, name, &mut tag, &mut written);",
                       "let found = fetch(today, session, request, b\"hello.html\", &mut tag, &mut written);"),
     "sends_from_start": ("続きではなく、応答を最初から送り直す。", "let (_, rest) = response.split_at(start);",
                          "let (_, rest) = response.split_at(0);"),
-    "always_unmodified": ("client が印を持っていると言っていなくても、304 を返す。client には見せるものがない。",
-                          "if has_it(today, request, tag, *changed) {",
-                          'if has_it(today, b"GET / HTTP/1.1\\r\\nHost: a\\r\\nIf-None-Match: *\\r\\n\\r\\n", tag, *changed) {'),
     "outside_as_whole": ("file の外を頼まれたときに、416 ではなく全体を 200 で返す。", "None => build_outside(page, tag, count, stays),",
                          "None => build_tagged(page, tag, name, contents, with_body, stays),"),
     "stays_after_cut": ("応答を送り終える前に時間切れになっても、次のリクエストを待つ。",
                         "            return false;\n        };\n        let (_, rest)", "            return true;\n        };\n        let (_, rest)"),
-    "guesses_date": ("時計を読めたのに、`Date` に別の時刻を書く。", "let seconds = passed.as_secs();\n    if seconds < END_OF_TIME { Some(seconds) } else { None }",
-                     "let seconds = passed.as_secs();\n    if seconds < END_OF_TIME { Some(seconds / 60 * 60) } else { None }"),
-    "drops_date": ("時計を読めたのに、`Date` を付けない。", "stamp(&mut *whole, size, today)", "stamp(&mut *whole, size, None)"),
-    "other_change": ("`Last-Modified` に、更新時刻ではない数を書く。", "*changed = written_at(seconds);", "*changed = written_at(bytes);"),
-    "from_the_future": ("更新時刻が `Date` より後でも、そのまま伝える。", "Some(if seconds < now { seconds } else { now })",
-                        "Some(if seconds < now { seconds } else { seconds })"),
-    "refuses_same": ("`If-Unmodified-Since` が更新時刻と同じでも断る。", "Some(date), Some(changed)) => date < changed,", "Some(date), Some(changed)) => date <= changed,"),
-    "holds_older": ("更新時刻より前の `If-Modified-Since` にも、304 を返す。変わった file が client に届かない。",
-                    "Some(date), Some(changed)) => changed <= date,", "Some(date), Some(changed)) => date <= changed,"),
-    # ---- アクセスログと、応答の数
-    "logs_twice": ("1 つの応答を 2 行書く。", "        journal(&mut log, request, response);\n",
-                   "        journal(&mut log, request, response);\n        journal(&mut log, request, response);\n"),
+    # ---- 日付と、304・412 の条件の間違いは、`try_web_file.sh` と `try_notes.sh` で確かめる
+    # ---- アクセスログ。同じ行を 2 度書く間違いは、`try_log.sh` で確かめる
     "logs_nothing": ("いつも成り立たない条件を付けて、ログを書かない。", "    let _ = log.write(place.split_at(size).0);",
                      "    if size == 0 {\n        let _ = log.write(place.split_at(size).0);\n    }"),
-    "logs_cut": ("途中で切れた応答も、送り終えたとしてログに残す。", "stays).await {\n            return;", "stays).await {\n            journal(&mut log, request, response);\n            return;"),
+    "logs_cut": ("途中で切れた応答も、送り終えたとしてログに残す。", "response).await {\n            return;", "response).await {\n            journal(&mut log, request, response);\n            return;"),
     "logs_other": ("届いたリクエストではなく、応答の 1 行目をログに書く。", "journal(&mut log, request, response);", "journal(&mut log, response, response);"),
     "logs_too_little": ("ログには最初の 1 文字しか残さない。", "log.write(place.split_at(size).0)", "log.write(place.split_at(1).0)"),
-    "never_ends": ("応答の数の上限を見ない。100 個目にも「続ける」と伝えて、閉じてしまう。", " && served + 1 < REQUESTS", ""),
-    "forgets_to_count": ("応答を数えない。", "        served += 1;\n", ""),
-    # ---- 終わり方
-    "accepts_when_stopping": ("終わるように頼まれたあとも、新しい接続を受け付ける。", "pending = !stopping && (pending || news.arrived);",
-                              "pending = {\n            let stopping = false;\n            !stopping && (pending || news.arrived)\n        };"),
-    "ignores_stop": ("待ち受けはやめるが、頼まれたことを忘れて受け付け続け、終わらない。", "            stopping = true;\n", "            stopping = false;\n"),
-    "leaves_unasked": ("頼まれていないのに、頼まれたつもりで始めて、すぐに 0 で終わる。", "let mut stopping = false;", "let mut stopping = true;"),
-    "blames_itself": ("頼まれて終わるのに、失敗したと伝える。", "            return 0;\n", "            return 1;\n"),
-    "leaves_open": ("最初の slot しか見ないので、頼まれたら、まだ開いている接続があっても 0 で終わる。", "is_empty = is_empty && slots[number]", "is_empty = is_empty && slots[0]"),
-    "forgets_unwatched": ("epoll に登録できなかった接続を、閉じずに忘れる。",
-                          "                            has_news = true;\n                        }",
-                          "                            has_news = true;\n                        } else {\n                            std::mem::forget(connection);\n                        }"),
-    "forgets_running": ("待ちの途中の会話を slot に戻さず、閉じずに忘れる。", "                    slots[number] = Some(running);", "                    slots[number] = None;\n                    std::mem::forget(running);"),
-    "mistakes_arrival": ("新しい接続の知らせを、終わるように頼まれたと読み違える。", "                arrived = true;\n", "                arrived = true;\n                called = true;\n"),
-    "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]"),
+    # ---- 時間切れと、応答の数。10 秒で打ち切ることと、100 個で閉じることは、`try_web_file.sh` と `try_keepalive.sh` で確かめる
+    "late_as_whole": ("時間切れを、リクエストがそろったと偽る。途中までの token や名前に応答してしまう。",
+                      "return Some((size, true)),", "return Some((size, false)),"),
+    # ---- panic。終わった会話をまた `poll` する間違いは、`runtime/parts/tasks` の版で確かめる。待ち受けと signal の間違いは `runtime/parts/listening` の版で
+    "panics_on_long": ("長いリクエストが来ると panic する。", "        let stays = may_stay(request,", "        assert!(size < 4000);\n        let stays = may_stay(request,"),
+    # ---- token の表。読み方の間違いは、`keys` の版で確かめる
+    "keys_later": ("待ち受けを始めてから token の表を読む。最初の呼び出しではないので、別の file の履歴と区別できない。",
+                   "    let Some(keys) = load_keys() else {\n        return 1;\n    };\n    let Some(mut listening) = Listening::start(&ADDRESS) else {\n        return 1;\n    };\n", "    let Some(mut listening) = Listening::start(&ADDRESS) else {\n        return 1;\n    };\n    let Some(keys) = load_keys() else {\n        return 1;\n    };\n"),
+    "keys_public": ("token の表を `public/` の中から読む。client が GET で読めてしまう。", 'open_with(b"keys\\0"', 'open_with(b"public/keys\\0"'),
+    "keys_half": ("途中で読めなくなっても、そこまでの行を表とする。", "            Err(_) => break,\n        }\n    }\n    // 読めなくなったか",
+                  "            Err(_) => {\n                let _ = file.close();\n                return read_keys(contents.split_at(count).0);\n            }\n        }\n    }\n    // 読めなくなったか"),
+    # ---- note。部品の中の間違いは、`notes`・`replies`・`asks`・`request` の版で確かめる
+    "notes_as_first": ("誰にでも、利用者 1 として答える。", "let caller = caller_of(book, request);", "let caller = Some(1);", ["answer_note-invariant_of", "answer_note-returns"]),
+    "notes_planted": ("頼まれていない note を、利用者 1 のものとして足す。", "    let reply = reply_to(caller,", "    notes.push(Note { owner: 1, words: Vec::new() });\n    let reply = reply_to(caller,",
+                      ["answer_note-invariant_of", "answer_note-returns"]),
+    "notes_reads_leftover": ("届いた分だけでなく、置き場の全部を読む。同じ接続の前のリクエストの token で答えうる。", "answer_note(book, request, stays)", "answer_note(book, &input, stays)",
+                             ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
+    "notes_from_file": ("note への頼みに、`public/notes` という file で答える。token は見ない。", "answer_note(book, request, stays)", "{\n            let nothing: Option<Vec<u8>> = None;\n            nothing\n        }", ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
+    "notes_say_stay": ("note の応答では、閉じるときにも「閉じる」と伝えない。", "write(&mut page, stays, shows_body(request), &reply);", "write(&mut page, true, shows_body(request), &reply);", ["answer_note-returns"]),
 }
 
 
@@ -407,8 +404,57 @@ DATES = {
 }
 
 
+ASKS = {
+    "any_write": ("`POST` でなくても、`GET` と `HEAD` のほかは追加とみなす。", '} else if request.method == b"POST" {', "} else if request.method.len() > 0 {"),
+    "head_adds": ("`HEAD` を読むだけの頼みとみなさない。", 'method == b"GET" || method == b"HEAD"', 'method == b"GET"'),
+    "half_body": ("本文が全部届く前に、あるだけを note にする。", "if request.size > input.len() {\n        return None;\n    }", "let size = if request.size > input.len() { input.len() } else { request.size };",),
+    "zero_for_bad": ("番号でないものを、0 番とみなす。", "None => Some(Spot::Nowhere),", "None => Some(Spot::At(0)),"),
+    "raw_path": ("`%` を復号する前の綴りで決める。同じ場所なのに、note の場所ではないとみなす。",
+                 "spot_of(decoded(target_path(request.target), &mut place))", "spot_of(target_path(request.target))"),
+    "near_path": ("`/notes` で始まれば、どこでも note の場所とみなす。", 'path.starts_with(b"/notes/")', 'path.starts_with(b"/notes")'),
+    "empty_for_chunks": ("区切って送られてきた本文を、空の note として預かる。", "return Ask::Unmeasured;", "return Ask::Add(Vec::new());"),
+}
+
+KEYS = {
+    "short_token": ("短い token も受け入れる。", "token.len() < SHORTEST || !is_visible(token)", "!is_visible(token)"),
+    "seen_twice": ("同じ token が 2 回出ても断らない。1 つの token が 2 人を指す。",
+                   "if holder(&keys, &key.token).is_some() {\n            return None;\n        }", "", ["read_keys-loop-rest-preserved"]),
+    "skips_rest": ("形が違う行があれば、そこまでの行だけで始める。", "= read_line(rest) else {\n            return None;", "= read_line(rest) else {\n            return Some(keys);"),
+    "one_user": ("番号を読まず、誰の token も利用者 1 のものにする。", "Key { token: copy, user }", "Key { token: copy, user: 1 }"),
+    "any_byte": ("空白や制御文字の混ざった token も受け入れる。", "token.len() < SHORTEST || !is_visible(token)", "token.len() < SHORTEST"),
+}
+
+REPLIES = {
+    "stored": ("`Cache-Control: no-store` を付けない。途中の cache が、note を別の人に渡しうる。", 'b"Cache-Control: no-store\\r\\nX-', 'b"X-'),
+    "wrong_length": ("`Content-Length` に、本文ではないものの長さを書く。", "add_number(place, body.len());", "add_number(place, start.len());"),
+    "no_sizes": ("一覧に長さを書かない。改行の入った note と、2 つの note を区別できない。", "        add_number(&mut body, words.len());\n", ""),
+    "head_with_body": ("HEAD にも本文を返す。", "if with_body {\n        add(place, body);\n    }", "add(place, body);"),
+    "hides_close": ("続けるときに「閉じる」と伝え、閉じるときには伝えない。", "if !stays {", "if stays {"),
+    "no_challenge": ("401 に `WWW-Authenticate` を付けない。", "WWW-Authenticate: Bearer\\r\\n", ""),
+    "runs_notes": ("note を HTML として返す。client が書いた script を、browser が実行しうる。", "application/octet-stream", "text/html"),
+    "wrong_place": ("追加した場所として、いつも 0 番を伝える。", "created(place, stays, with_body, *number)", "created(place, stays, with_body, 0)"),
+}
+NOTES = {
+    # ---- 漏れる
+    "lists_all": ("一覧に、ほかの人の note も入れる。", "if note.owner == user {\n            mine.push", "if user == user {\n            mine.push"),
+    "finds_any": ("番号を全員の表での番号とみなし、ほかの人の note も返す。",
+                  "if note.owner == user {\n            if left == 0", "if user == user {\n            if left == 0"),
+    "counts_all": ("全員の note を数える。応答の番号と断り方から、ほかの人の件数が分かる。",
+                   "if note.owner == user {\n            n += 1", "if user == user {\n            n += 1"),
+    "shares_limit": ("上限だけを、全員の合計で決める。断られたことから、ほかの人の使用量が分かる。", "if place >= 100 {", "if notes.len() >= 100 {"),
+    "prefix_token": ("token の先頭が合えば通す。", "key.token.as_slice() == sent", "key.token.as_slice().starts_with(sent)"),
+    "greets_strangers": ("知らない token を、利用者 0 として扱う。", "        return Reply::Stranger;", "        return Reply::Listed(view(0, notes));"),
+    "wrong_owner": ("いつも利用者 1 の note として足す。", "Note { owner: user, words }", "Note { owner: 1, words }"),
+    # ---- 役に立たない
+    "forgets": ("足したと答えて、足さない。", "    notes.push(Note { owner: user, words });\n", ""),
+    "no_limit": ("件数の上限を 1 つ多くする。", "if place >= 100 {", "if place >= 101 {"),
+    "too_long": ("長さの上限を 1 byte 多くする。", "words.len() > 2048", "words.len() > 2049"),
+    "wrong_place": ("応答の番号が 1 つずれる。", "Reply::Added(place)\n}", "Reply::Added(place + 1)\n}"),
+}
+
+
 TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
-          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "web_file": WEB_FILE}
+          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 

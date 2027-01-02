@@ -8,7 +8,7 @@ if [ "${1:-}" != inside ]; then
   exec timeout 60 unshare -rn "$PWD/httpd/try_web_file.sh" inside
 fi
 ip link set lo up; sysctl -qw net.ipv4.tcp_wmem="4096 4096 4096"
-site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; echo hello > $site/public/small
+site=$(mktemp -d); mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big; echo hello > $site/public/small
 (cd $site; exec $BIN) & pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $site' EXIT
 sleep 0.5

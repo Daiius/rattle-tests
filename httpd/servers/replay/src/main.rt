@@ -1,0 +1,80 @@
+//! `notes` の契約を使う側の例。頼みの列に順に応じ、1 人が受け取る応答を集める。
+//! その応答がほかの人の頼みによらないことを、`replay` の契約が言う。
+
+#![targets("x86_64-linux")]
+
+use notes::{Ask, Key, Note, Reply};
+
+/// `calls` の全部に応じて、`user` への応答だけを返す。
+#[total]
+fn replay(user: u64, calls: Vec<(Option<u64>, Ask)>) -> Vec<Reply>
+    ensures all { result ≡ specs.heard user [] calls }
+    ensures alone { result ≡ specs.heard user [] (specs.only user calls) }
+{
+    let mut table: Vec<Note> = Vec::new();
+    let mut heard = Vec::new();
+    for (caller, ask) in calls {
+        let reply = notes::respond(caller, &mut table, ask);
+        if let Some(id) = caller {
+            if id == user {
+                heard.push(reply);
+            }
+        }
+    }
+    heard
+}
+
+fn bytes(text: &str) -> Vec<u8> {
+    let mut copy = Vec::new();
+    copy.extend_from_slice(text.as_bytes());
+    copy
+}
+
+#[unconfined]
+fn show(replies: Vec<Reply>) {
+    for reply in replies {
+        match reply {
+            Reply::Stranger => println!("stranger"),
+            Reply::Listed(all) => {
+                println!("listed {}", all.len());
+                for words in all {
+                    println!("  {:?}", words);
+                }
+            }
+            Reply::Found(words) => println!("found {:?}", words),
+            Reply::Added(place) => println!("added {}", place),
+            Reply::Missing => println!("missing"),
+            Reply::Full => println!("full"),
+            Reply::TooLong => println!("too long"),
+            Reply::NotAllowed(_) => println!("not allowed"),
+            Reply::NoLength => println!("no length"),
+        }
+    }
+}
+
+fn calls(keys: &[Key]) -> Vec<(Option<u64>, Ask)> {
+    let ann = notes::holder(keys, b"ann-token");
+    let bob = notes::holder(keys, b"bob-token");
+    let nobody = notes::holder(keys, b"ann-toke");
+    let mut calls = Vec::new();
+    calls.push((bob, Ask::Add(bytes("b0"))));
+    calls.push((ann, Ask::Add(bytes("a0"))));
+    calls.push((nobody, Ask::Whole));
+    calls.push((bob, Ask::Add(bytes("b1"))));
+    calls.push((ann, Ask::Whole));
+    calls.push((ann, Ask::One(1)));
+    calls.push((bob, Ask::One(1)));
+    calls.push((ann, Ask::Elsewhere));
+    calls
+}
+
+#[unconfined]
+fn main() {
+    let mut keys = Vec::new();
+    keys.push(Key { token: bytes("ann-token"), user: 1 });
+    keys.push(Key { token: bytes("bob-token"), user: 2 });
+    println!("ann");
+    show(replay(1, calls(&keys)));
+    println!("bob");
+    show(replay(2, calls(&keys)));
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""約束（specs）を 1 か所ずつ間違えさせ、約束だけを試す補題（`proofs/Meaning.antt`・`proofs/Guarantee.antt`・`lemmas/`）が気付くかを見る。
+"""約束（specs）を 1 か所ずつ間違えさせ、約束だけを試す補題（`proofs/Meaning.antt`・`proofs/Privacy.antt`・`proofs/Guarantee.antt`・`lemmas/`）が気付くかを見る。
 
 コードではなく仕様のほうを変えるので、「約束のどこが、どの補題にも守られていないか」が分かる。変え方は 2 通り。
   条件  条件を 1 つずつ外す
@@ -25,13 +25,17 @@ AT_ONCE = 4
 # crate: (フォルダー, 変える file, 小さな関数)。コードの証明はその関数だけにする。補題の module は、どれを選んでも全部検査される
 CRATES = {
     "answers": ("httpd/parts/answers", ["Pages", "Paths"], "same"),
+    "asks": ("httpd/parts/asks", ["Lib"], "reads"),
     "clock": ("httpd/parts/clock", ["Lib"], "is_late"),
     "dates": ("httpd/parts/dates", ["Calendar", "Spelling", "Reading", "Stamping"], "same"),
     "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
-    "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges", "Dates"], "is_blank"),
+    "keys": ("httpd/parts/keys", ["Lib"], "cut"),
+    "notes": ("httpd/parts/notes", ["Lib"], "copied"),
+    "replies": ("httpd/parts/replies", ["Lib"], "add"),
+    "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges", "Dates", "Bearer", "Body"], "is_blank"),
     "web": ("runtime/servers/web", ["Talking"], "may_stay"),
-    "web_file": ("httpd/servers/web_file", ["Rules"], "has_passed"),
+    "web_file": ("httpd/servers/web_file", ["Rules", "Notes"], "is_nothing_yet"),
 }
 # `request` では、文法（`Grammar`・`Chunked`）と計算方法（`Parse`・`Walk`）が食い違わないことを `lemmas/` が見る。
 # しかし、両方が使う定義の間違いは、たまたま証明の書き方に引っかかったときしか `lemmas/` では落ちない。
@@ -60,8 +64,6 @@ SAME = [
     ("dates", "fixed:", "«ltb» (claimed"),  # `end_of_time` は 10000 年
     ("dates", "from_850:", "% «100»"),  # 上の 2 桁は 99 まで
     ("dates", "first_size:", "«0»"),  # LF がなければ、全体の後ろに入るのは同じ
-    ("web_file", "changed_for:", "«64»"),  # 秒数は i64 なので、負の時刻はどちらの幅でも 10000 年より先になり、書けない
-    ("web_file", "is_marked:", "4) «0»"),  # 答えの外を見たときの値。33 でなければ同じ
     ("web", "IsYoung: ⊤", ""),  # `⊤` と `Unit {0}`
 ]
 
@@ -206,7 +208,7 @@ def trial(folder, crate, rules, text, alone):
         # コードの証明は空にしたので、終了コードでは分からない
         noticed = bool(re.search(rf"proofs/{EXAMPLES[crate]}\.antt:\d+", log))
         return bool(re.search(r"^found \d+ error", log, re.M)) and not re.search(r"\.antt:\d+", log), noticed, log
-    return ran.returncode == 0, bool(re.search(r"(proofs/Meaning|lemmas/\w+)\.antt:\d+", log)), log
+    return ran.returncode == 0, bool(re.search(r"(proofs/(?:Meaning|Privacy)|lemmas/\w+)\.antt:\d+", log)), log
 
 
 def changes_of(crate, whole):

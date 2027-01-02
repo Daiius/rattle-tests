@@ -46,7 +46,7 @@ RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-r
 | symlink をたどらない | 🟡 | 🟡 | 証明したのは `RESOLVE_NO_SYMLINKS`・`RESOLVE_BENEATH` を必ず渡すことまで。守るのは Linux |
 | 開いた file を 1 回ずつ閉じる（fd leak がない） | ✅ | ✅ | `balanced`、`all_closed`。読み取りに失敗したときも閉じる |
 | 返す中身は、実際に読んだ bytes そのもの | ✅ | ✅ | 途中で失敗したものを 200 で返さない |
-| 変わっていない file を送り直さない（`ETag`・304） | ⬜ | ⬜ | `servers/web_file/` は対応した。`If-Modified-Since` でも 304 を返す。304 と 200 の使い分けは証明した（`IsRight`）。印は大きさと更新時刻なので、印が同じなら中身も同じことは前提 |
+| 変わっていない file を送り直さない（`ETag`・304） | ⬜ | ⬜ | `servers/web_file/` は対応した。`If-Modified-Since` でも 304 を返す。304 と 200 の使い分けは `try_web_file.sh` で確かめる。印は大きさと更新時刻なので、印が同じなら中身も同じことは前提 |
 | file の一部だけを返す（`Range`・206・416） | ⬜ | ⬜ | `servers/web_file/` は対応した。206 の本文が、頼まれた範囲そのものであることを証明した（`partial_page`、`adds_up`）。範囲は 1 つだけで、複数なら全体を返す。`If-Range`・`If-Match`・`If-Unmodified-Since`（412）も見る |
 | 普通の file 以外（FIFO など）を避ける | ⬜ | ⬜ | web の試験で、FIFO が空の 200 になった。`servers/web_file/` は fstat で確かめて 404 にする（`CanSend`） |
 | file の読み取りで全体が止まらない | ⬜ | ⬜ | 1 スレッドなので、disk が遅いと止まる。nginx は `aio threads` で避けられる |
@@ -57,7 +57,7 @@ RFC の MUST を 1 つずつ突き合わせた表は [rfc-requirements.md](rfc-r
 |---|---|---|---|
 | 同時接続数の上限 | ✅ | ✅ | 32 本。開いている fd は 33 個まで（`at_most_33`） |
 | 1 本の接続で応じるリクエスト数の上限（nginx の `keepalive_requests`） | ✅ 100 | ✅ 1000 | 最後の応答で `Connection: close` を伝える |
-| 1 本の接続の長さの上限（nginx の `keepalive_time`） | ⬜ | ✅ | web は 1 時間（`starts_young`）。`servers/web_file/` は、応答を 100 個までに限り（`MayStay`）、受信と送信も 10 秒ずつなので、およそ 2,000 秒までになる |
+| 1 本の接続の長さの上限（nginx の `keepalive_time`） | ⬜ | ✅ | web は 1 時間（`starts_young`）。`servers/web_file/` は、応答を 100 個までに限り（`try_keepalive.sh` で確かめる）、受信と送信も 10 秒ずつなので、およそ 2,000 秒までになる |
 | 次のリクエストを待つ時間の上限（idle timeout） | 🟡 | 🟡 | 10 秒 |
 | keep-alive の接続で、ほかの client を締め出さない | ✅ | 🟡 | epoll は、並んでいる接続があれば遊んでいる接続を閉じる（`Yields`）。web は idle timeout で空くだけ |
 | 1 つの接続が、ほかの接続を待たせ続けない | 🧪 | ✅ | web は 1 つの番の system call が 67 回まで。epoll は、上限はあるが番は EAGAIN まで続く |

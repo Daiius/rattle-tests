@@ -121,6 +121,20 @@ WEB = {
     "ignores_file": ("file を読めたのに、見つからなかったことにして 404 を返す。", [("&*contents, found, with_body)", "&*contents, None, with_body)")]),
 }
 
+TASKS = {
+    "keeps_finished": ("終わったものも slot に戻す。次に進めると panic する。", [("        true\n    }", "        self.slots[number] = Some(running);\n        true\n    }")]),
+    "advances_twice": ("1 回の番で 2 度進める。1 度目で終わっていると panic する。",
+                       [("        if F::poll(running.as_mut(), &mut context).is_pending() {", "        let _ = F::poll(running.as_mut(), &mut context);\n        if F::poll(running.as_mut(), &mut context).is_pending() {")]),
+}
+
+LISTENING = {
+    "forgets_listener": ("待ち受ける socket を登録し直すつもりで、登録を消す。そのあとに来た client に気づかなくなる。",
+                         [("linux::epoll_ctl_mod(self.epoll, 3, self.listener.descriptor(), Some(&ARRIVALS))", "linux::epoll_ctl_del(self.epoll, 2, self.listener.descriptor())")]),
+    "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", [("[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]")]),
+    "accepts_blocking": ("SOCK_NONBLOCK を付けずに受け付ける。1 本が黙ると、全部が止まる。", [("const ACCEPT_FLAGS: u32 = 0x80800;", "const ACCEPT_FLAGS: u32 = 0x80000;")]),
+    "keeps_listening": ("終わるように頼まれたとき、読む側ではなく書く側を閉じる。新しい接続が来続ける。", [("self.listener.shutdown(Shutdown::Read)", "self.listener.shutdown(Shutdown::Write)")]),
+}
+
 
 def home(source):
     """写す元のフォルダー。実行ファイルは servers/、ライブラリは parts/ にある。"""
@@ -143,7 +157,7 @@ def made(source, short, why, changes):
     return files
 
 
-SOURCES = {"driver": DRIVER, "server": SERVER, "echo": ECHO, "web": WEB}
+SOURCES = {"driver": DRIVER, "server": SERVER, "echo": ECHO, "web": WEB, "tasks": TASKS, "listening": LISTENING}
 files = {}
 for source, table in SOURCES.items():
     for short, (why, changes) in table.items():

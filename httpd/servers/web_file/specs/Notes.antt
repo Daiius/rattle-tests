@@ -1,0 +1,20 @@
+-- note の頼みを、誰のものとして扱うか。何を返すかは `httpd/parts/notes`、どんな byte 列にするかは `httpd/parts/replies` の仕様にある。
+from Prim.Native.Nat use ℕ
+pub from Rattle.asks.specs use asked
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.notes.specs use holder
+from Rattle.notes.types use Key
+from Rattle.request.specs use bearer
+from Rattle.request.specs.Text use text
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use Option, none, some
+
+-- **リクエストの送り主。** 名乗った token の、表 `keys` での持ち主。表は、起動時に読んだもの（`Rules` の `AreKeys`）
+abbrev pub caller_of : (keys : List Key) (input : List ℕ) → Option ℕ
+caller_of keys input = elim (bearer input) [ some token ↦ holder keys token | none ↦ none ]
+
+-- HEAD には本文を付けない
+abbrev pub shows_body : (input : List ℕ) → Bool
+shows_body input = cond (starts_with eqb input (text "HEAD ")) false true

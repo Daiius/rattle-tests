@@ -23,6 +23,7 @@ from Rattle.request.specs.Tags use any_is, is_this, items
 from Rattle.request.crate.proofs.Trims use all_of, drops_blank, keeps_letter
 from Rattle.request.specs.Dates use trim_end
 from Rattle.request.crate.proofs.Words use at_blank, at_letter, front_word, no_longer_word, too_large
+from Rattle.request.specs.Bearer use if_any
 from Rattle.request.specs.Fields use content_length, filled, is_blank, is_digit, is_host, is_chunked, largest, number, until_blank, word
 from Rattle.request.specs.Grammar use Request
 from Rattle.request.specs.Headers use Header, every, same_name
@@ -33,7 +34,7 @@ from Rattle.request.specs.Parse use after, before, add, body_size, conclude, cou
 from Rattle.request.specs.Text use text
 from Rattle.request.types use Counted, Framing, InChunks
 from Rattle.request.types use Request as Found
-from native.Bool use leb
+from native.Bool use eqb, leb
 from native.List use drop, length, length-append, take
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌, List, ◌++◌
@@ -424,3 +425,43 @@ lists_tag-items-smaller known =
     let short = comma_there _ l known.before-item.ensures.value _ _ known.len.ensures.value known.len-2.ensures.value known.if-len-len.is in
     omega only (shorter_after 44 l short, ap length known.after-rest.ensures.value)
 
+
+-- ---- 名乗り
+
+abbrev named_by : List ℕ → Option (List ℕ)
+named_by l = cond (same_name (until_blank l) (text "Bearer")) (if_any (word (drop (length (until_blank l)) l))) none
+
+none_there : (l : List ℕ) → eqb (length l) 0 ≡ true → none ≡ if_any l
+none_there [] _ = refl
+none_there (_ ∷ _) is = absurd (grind only is)
+
+some_there : (l : List ℕ) → eqb (length l) 0 ≡ false → some l ≡ if_any l
+some_there [] is = absurd (grind only is)
+some_there (_ ∷ _) _ = refl
+
+pub credential-split_at-parts-requires {𝓁} : needs.credential-split_at-parts-requires-goal {𝓁}
+credential-split_at-parts-requires known =
+    omega only (known.word_length.ensures.value, no_longer_word known.skip_blanks-inner.result.now)
+
+pub credential-returns-then-not-same_name {𝓁} : needs.credential-returns-then-not-same_name-goal {𝓁}
+credential-returns-then-not-same_name known =
+    let inner = known.skip_blanks-inner.result.now in
+    let front_is = known.split_at-parts.ensures.front ∙ ap (λ n. take n inner) known.word_length.ensures.value ∙ front_word inner in
+    let other = sym known.if-not-same_name.is ∙ known.same_name.ensures.value ∙ ap (λ l. same_name l (text "Bearer")) front_is in
+    ap (λ it. cond it (if_any (word (drop (length (until_blank inner)) inner))) none) other
+    ∙ ap named_by known.skip_blanks-inner.ensures.value
+
+pub credential-returns {𝓁} : needs.credential-returns-goal {𝓁}
+credential-returns known =
+    let inner = known.skip_blanks-inner.result.now in
+    let size_is = known.word_length.ensures.value in
+    let front_is = known.split_at-parts.ensures.front ∙ ap (λ n. take n inner) size_is ∙ front_word inner in
+    let bearer_is = sym known.if-not-same_name.is ∙ known.same_name.ensures.value ∙ ap (λ l. same_name l (text "Bearer")) front_is in
+    let sent_is = known.word-sent.ensures.value ∙ ap word (known.split_at-parts.ensures.rest ∙ ap (λ n. drop n inner) size_is) in
+    let rest = ap if_any sent_is
+        ∙ ap (λ it. cond it (if_any (word (drop (length (until_blank inner)) inner))) none) bearer_is
+        ∙ ap named_by known.skip_blanks-inner.ensures.value in
+    elim known.if-is_empty.branch [
+      | inl way ↦ ap (λ it. elim it [ some sent ↦ some sent.now | none ↦ none ]) way.value-is ∙ none_there known.word-sent.result.now (sym known.is_empty.ensures.value ∙ way.if-is_empty.is) ∙ rest
+      | inr way ↦ ap (λ it. elim it [ some sent ↦ some sent.now | none ↦ none ]) way.value-is ∙ some_there known.word-sent.result.now (sym known.is_empty.ensures.value ∙ way.if-is_empty.is) ∙ rest
+    ]

@@ -1,0 +1,75 @@
+-- **同じ中身の file から、違う 2 つの表は作れない。** 読むのは、一番下の `same_table` の文だけでよい。
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use read, value_after
+from Rattle.core.specs.Text.Char use is_ascii_digit
+from Rattle.keys.specs use AreSound, AreVisible, IsLine, IsTable, most
+from Rattle.notes.types use Key
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, leb, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use all
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+Without : (stop : ℕ) → List ℕ → Type 0
+Without _ [] = Unit {0}
+Without stop (byte ∷ rest) = (byte ≡ stop → ⊥) × Without stop rest
+
+-- `stop` が初めて出る所は 1 つだけ
+one_cut : (stop : ℕ) (a b x y : List ℕ) → Without stop a → Without stop b → a ++ stop ∷ x ≡ b ++ stop ∷ y → (a ≡ b) × (x ≡ y)
+unfolding Without
+one_cut _ [] [] _ _ _ _ same = (refl, cc only same)
+one_cut _ [] (_ ∷ _) _ _ _ other same = absurd (other.0 (cc only same))
+one_cut _ (_ ∷ _) [] _ _ one _ same = absurd (one.0 (cc only same))
+one_cut stop (p ∷ a) (q ∷ b) x y one other same =
+    let (front, back) = one_cut stop a b x y one.1 other.1 (cc only same) in
+    let first : p ≡ q = cc only same in
+    (cc only (first, front), back)
+
+visible_without_newline : (token : List ℕ) → AreVisible token → Without 10 token
+unfolding Without
+visible_without_newline [] _ = tt
+visible_without_newline (byte ∷ rest) (low, _, more) = ((λ is. absurd (omega only (is, low))), visible_without_newline rest more)
+
+digits_without_space : (text : List ℕ) → all text is_ascii_digit ≡ true → Without 32 text
+unfolding Without all
+digits_without_space [] _ = tt
+digits_without_space (byte ∷ rest) is = go (is_ascii_digit byte) refl is (digits_without_space rest)
+  where
+    go : (b : Bool) → is_ascii_digit byte ≡ b → (b && all rest is_ascii_digit) ≡ true → (all rest is_ascii_digit ≡ true → Without 32 rest)
+        → (byte ≡ 32 → ⊥) × Without 32 rest
+    go true digit others later = ((λ space. absurd (cc only (sym digit ∙ ap is_ascii_digit space))), later others)
+    go false _ never _ = absurd (cc only never)
+
+read_without_space : (text : List ℕ) (n : ℕ) → read most text ≡ Some n → Without 32 text
+read_without_space [] _ is = absurd (cc only is)
+read_without_space (first ∷ rest) n is = go (all (first ∷ rest) is_ascii_digit) refl is
+  where
+    go : (b : Bool) → all (first ∷ rest) is_ascii_digit ≡ b
+        → cond (b && leb (value_after 0 (first ∷ rest)) most) (Some (value_after 0 (first ∷ rest))) None ≡ Some n
+        → Without 32 (first ∷ rest)
+    go true digits _ = digits_without_space (first ∷ rest) digits
+    go false _ never = absurd (cc only never)
+
+same_line : (contents : List ℕ) (one other : Key) (after later : List ℕ)
+    → IsLine contents one after → IsLine contents other later → AreVisible one.token → AreVisible other.token
+    → (one ≡ other) × (after ≡ later)
+same_line contents one other after later (digits, value, is) (digits2, value2, is2) seen seen2 =
+    let (same_digits, more) =
+      one_cut 32 digits digits2 _ _ (read_without_space digits _ value) (read_without_space digits2 _ value2) (sym is ∙ is2) in
+    let (token, rest) = one_cut 10 one.token other.token _ _ (visible_without_newline _ seen) (visible_without_newline _ seen2) more in
+    let user : one.user ≡ other.user = cc only (sym value ∙ ap (read most) same_digits ∙ value2) in
+    ((λ i. record { token = token i; user = user i }), rest)
+
+-- 行が 1 つでもあれば、中身は空ではない
+not_empty : (key : Key) (after : List ℕ) → IsLine [] key after → ⊥
+not_empty _ _ ([], _, is) = absurd (cc only is)
+not_empty _ _ (_ ∷ _, _, is) = absurd (cc only is)
+
+pub same_table : (contents : List ℕ) (one other : List Key) → IsTable contents one → IsTable contents other
+    → AreSound one → AreSound other → one ≡ other
+same_table _ [] [] _ _ _ _ = refl
+same_table _ [] (key ∷ _) is (after, line, _) _ _ = absurd (not_empty key after (subst (λ it. IsLine it key after) is line))
+same_table _ (key ∷ _) [] (after, line, _) is _ _ = absurd (not_empty key after (subst (λ it. IsLine it key after) is line))
+same_table contents (key ∷ rest) (key2 ∷ rest2) (after, line, more) (after2, line2, more2) (sound, others) (sound2, others2) =
+    let (same, left) = same_line contents key key2 after after2 line line2 sound.1 sound2.1 in
+    let tail = same_table after rest rest2 more (subst (λ it. IsTable it rest2) (sym left) more2) others others2 in
+    λ i. same i ∷ tail i

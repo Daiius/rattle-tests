@@ -1,0 +1,2 @@
+-- 契約の言葉は、すべて `notes` のもの。
+pub from Rattle.notes.specs.Lemmas.Alone use heard, only

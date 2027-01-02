@@ -1,5 +1,5 @@
 -- 少しずつ読み書きしても、順番どおりにつながる。
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.std.specs.Lemmas.Io use length_joined, take-drop
 from Rattle.web_file.specs.Steps use Keeps
 from native.List use drop, length, take
@@ -18,6 +18,15 @@ take_all zero [] _ = refl
 take_all zero (_ ∷ _) few = absurd (omega only few)
 take_all (suc _) [] _ = refl
 take_all (suc n) (x ∷ a) few = ap (x ∷◌) (take_all n a (omega only few))
+
+-- 先頭を除いた残りの長さ
+pub take_rest : (n : ℕ) (a : List ℕ) → take (length a - n) (drop n a) ≡ drop n a
+take_rest n a = take_all (length a - n) (drop n a) (short n a)
+  where
+    short : (n : ℕ) (a : List ℕ) → length (drop n a) ≤ length a - n
+    short zero _ = omega
+    short (suc _) [] = omega
+    short (suc n) (_ ∷ rest) = omega (short n rest)
 
 pub length_take_is : (n : ℕ) (a : List ℕ) → n ≤ length a → length (take n a) ≡ n
 length_take_is zero _ _ = refl

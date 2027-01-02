@@ -12,7 +12,7 @@ if [ "${2:-}" != inside ]; then
   exec timeout 60 unshare -rn "$PWD/httpd/try_slow_client.sh" "$server" inside
 fi
 ip link set lo up; sysctl -qw net.ipv4.tcp_wmem="4096 4096 4096"
-site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big
+site=$(mktemp -d); mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big
 (cd $site; exec $BIN > log) & pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $site' EXIT
 sleep 0.5

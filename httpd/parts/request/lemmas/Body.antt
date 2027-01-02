@@ -1,0 +1,80 @@
+-- **`body_in` が返すのは、文法でいう本文である。** 後ろに次のリクエストが届いていても、本文の分だけになる。
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
+from Rattle.request.specs.Body use body_in, counted_in, last_of, told
+from Rattle.request.specs.Fields use content_length, framed, values
+from Rattle.request.specs.Grammar use Ends, Request
+from Rattle.request.specs.Headers use Header, header_lines
+from Rattle.request.specs.Lemmas.Line use line_complete
+from Rattle.request.specs.Lemmas.Meaning use headers_are
+from Rattle.request.specs.Parse use parse_headers, parse_line
+from Rattle.request.specs.Ranges use lone
+from Rattle.request.specs.Text use line, new_line, text
+from Rattle.request.types use Counted, Framing, InChunks
+from native.Bool use leb
+from native.List use drop, length, length-append, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- 数えて決まる長さだけを取り出す
+abbrev pub only_counted : Framing → Option ℕ
+only_counted (Counted size) = some size
+only_counted InChunks = none
+
+by_lone : (codings lengths : List (List ℕ)) (framing : Framing) → framed codings lengths ≡ some framing
+    → elim (lone codings) [ some none ↦ told (lone lengths) | _ ↦ none ] ≡ only_counted framing
+by_lone [] [] framing is = grind
+by_lone [] [ value ] framing is = grind
+by_lone [] (_ ∷ _ ∷ _) framing is = absurd (grind only is)
+by_lone [ value ] [] framing is = grind
+by_lone [ _ ] (_ ∷ _) framing is = absurd (grind only is)
+by_lone (_ ∷ _ ∷ _) _ framing is = absurd (grind only is)
+
+take_later : (front back : List ℕ) (n : ℕ) → take (length front + n) (front ++ back) ≡ front ++ take n back
+take_later [] back n = ap (λ k. take k back) {y = n} omega
+take_later (x ∷ front) back n = ap (λ k. take k (x ∷ (front ++ back))) {y = suc (length front + n)} omega ∙ ap (λ it. x ∷ it) (take_later front back n)
+
+drop_front : (front back : List ℕ) → drop (length front) (front ++ back) ≡ back
+drop_front [] _ = refl
+drop_front (_ ∷ front) back = drop_front front back
+
+cut_out : (front body input : List ℕ) (size n : ℕ) → input ≡ front ++ body → size ≡ length front + n
+    → last_of input size (some n) ≡ some (take n body)
+cut_out front body input size n splits size_is =
+    ap (λ it. cond it (some (drop (size - n) (take size input))) none) fits
+    ∙ ap some (ap (λ it. drop (size - n) (take size it)) splits
+      ∙ ap (λ it. drop (size - n) (take it (front ++ body))) size_is
+      ∙ ap (drop (size - n)) (take_later front body n)
+      ∙ ap (λ it. drop it (front ++ take n body)) {y = length front} (omega only size_is)
+      ∙ drop_front front (take n body))
+  where
+    fits : leb n size ≡ true
+    fits = grind only size_is
+
+-- 本文の長さが数えて決まるなら、そのとおりの本文。chunked なら none
+abbrev pub expected : Framing → (body : List ℕ) → Option (List ℕ)
+expected (Counted n) body = some (take n body)
+expected InChunks _ = none
+
+pub body_is : {input method target : List ℕ} {size : ℕ} {headers : List Header} {body : List ℕ}
+    → (it : Request input method target size headers body) → body_in input size ≡ expected it.framing body
+body_is {input} {method} {target} {size} {headers} {body} it =
+    ap (λ (first : Option (List ℕ × List ℕ × List ℕ)). elim first [ some (_, _, rest) ↦ last_of input size (counted_in (parse_headers rest)) | none ↦ none ])
+      (line_complete input method target it.rest it.first_line)
+    ∙ ap (λ read. last_of input size (counted_in read)) (headers_are it)
+    ∙ ap (last_of input size) (by_lone (values (text "Transfer-Encoding") headers) (values (text "Content-Length") headers) it.framing it.declares)
+    ∙ go it.framing it.body_length it.ends it.size_is
+  where
+    before_body : List ℕ
+    before_body = (method ++ text " " ++ target ++ text " " ++ line "HTTP/1.1") ++ (header_lines headers ++ new_line)
+    cut_line : input ≡ before_body ++ body
+    cut_line =
+        it.first_line.splits
+        ∙ ap (λ rest. method ++ text " " ++ target ++ text " " ++ line "HTTP/1.1" ++ rest) it.splits
+        ∙ grind only (append_assoc)
+    go : (framing : Framing) (n : ℕ) → Ends framing body n → size + length body ≡ length input + n
+        → last_of input size (only_counted framing) ≡ expected framing body
+    go InChunks _ _ _ = refl
+    go (Counted n) m same total = cut_out before_body body input size n cut_line (omega only (total, same, ap length cut_line, length-append before_body body))

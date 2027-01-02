@@ -26,6 +26,7 @@ head_of = record {
 -- 書いた `count` 文字の後ろに、残りを復号したものが続く。
 abbrev pub decoded {𝓁} : decoded-given {𝓁, _}
 decoded = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now.
       (now.count ≤ 101) × (length now.place.old ≡ 101)
       × (decode now.path.now ≡ after_these (take now.count now.place.old) (decode now.rest.now));

@@ -1,0 +1,126 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.listening.crate.needs as needs
+from Rattle.listening.specs use
+    IsSetup, IsTurn, Permits, Serves, Starts, accepts, adds, adds_first, asks_clock, binds, blocks, catches, closes, closes_early, creates,
+    listens, reuses, sets_up, stops, turns, waits, watches, watches_again
+from Rattle.std.specs.Lemmas.Files {0} use may_ask
+from Rattle.std.specs.System.Files use WithFiles, is_standard
+from Rattle.std.specs.System.Fs.Clauses use Ghost, IsClose, MayDo, MayStart, allowed, next, progress
+from Rattle.std.specs.System.Linux use Appends
+from RattleDenotation.Platform use Exchange, SystemRequest
+from RattleDescriptions.Io.Known use Session
+from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
+from std.Bool use true
+from std.List use List
+from std.Path use refl, subst, sym, ◌≡◌
+
+mod _ {𝓁} (rule : Ghost {𝓁}) (Ours : Exchange → Type 0) (permits : Permits rule Ours) where
+  may_do : (session : Session) (Is : Exchange → Type 0) → ((call : Exchange) → Is call → Ours call) → MayDo rule session Is
+  may_do session _ ours call now is _ _ _ holds = permits.1 now session.id call (ours call is) holds
+
+  may_start : ((descriptor : _) (call : Exchange) → IsClose descriptor call → Ours call) → MayStart rule
+  may_start ours = (permits.0, λ call now file descriptor is _ _ holds. permits.1 now file call (ours descriptor call is) holds)
+
+  may_call : {asked : SystemRequest} {old : List Exchange}
+      → ((call : Exchange) → is_standard (record call { request = asked }) ≡ true)
+      → ((call : Exchange) → call.request ≡ asked → Ours call)
+      → (step : Step) → OwnStep (Appends asked old) step → Preserves (WithFiles (allowed rule)) step
+  may_call {asked} {old} on_no_file ours =
+      may_ask (allowed rule) asked old on_no_file permits.0 λ log call is. permits.1 log 0 call (ours call is.0)
+
+-- ---- 待ち受けるまで
+
+setup_on_no_file : {address : _} {asked : SystemRequest} → IsSetup address asked
+    → (call : Exchange) → is_standard (record call { request = asked }) ≡ true
+setup_on_no_file blocks _ = refl
+setup_on_no_file catches _ = refl
+setup_on_no_file (reuses _) _ = refl
+setup_on_no_file (binds _) _ = refl
+setup_on_no_file (listens _) _ = refl
+setup_on_no_file watches _ = refl
+setup_on_no_file (adds_first _ _ _) _ = refl
+
+mod _ {𝓁} (rule : Ghost {𝓁}) {address : List _} (permits : Permits rule (Starts address)) where
+  may_set_up : {asked : SystemRequest} {old : List Exchange} → IsSetup address asked
+      → (step : Step) → OwnStep (Appends asked old) step → Preserves (WithFiles (allowed rule)) step
+  may_set_up setup = may_call rule (Starts address) permits (setup_on_no_file setup)
+    λ _ is. sets_up (subst (IsSetup address) (sym is) setup)
+
+mod _ {𝓁} where
+  pub impl-Listening-start-block-always : needs.impl-Listening-start-block-always-goal {𝓁}
+  impl-Listening-start-block-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits blocks
+
+  pub impl-Listening-start-new-listener-requires : needs.impl-Listening-start-new-listener-requires-goal {𝓁}
+  impl-Listening-start-new-listener-requires generics known =
+      let rule = generics.File-ghosts.allows in
+      let permits = known.requires.plain.permits in
+      let Ours = Starts known.args.address.now in
+      record {
+        plain = record { may_pass = refl };
+        io = (may_start rule Ours permits (λ descriptor _ is. closes_early descriptor is),
+          may_do rule Ours permits (next (progress known.this-call.ends known.block.io)) _ λ _ is. creates is);
+      }
+
+  pub impl-Listening-start-setsockopt_reuseaddr-always : needs.impl-Listening-start-setsockopt_reuseaddr-always-goal {𝓁}
+  impl-Listening-start-setsockopt_reuseaddr-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits (reuses _)
+
+  pub impl-Listening-start-bind-always : needs.impl-Listening-start-bind-always-goal {𝓁}
+  impl-Listening-start-bind-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits (binds _)
+
+  pub impl-Listening-start-listen-always : needs.impl-Listening-start-listen-always-goal {𝓁}
+  impl-Listening-start-listen-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits (listens _)
+
+  pub impl-Listening-start-epoll_create1-answer-always : needs.impl-Listening-start-epoll_create1-answer-always-goal {𝓁}
+  impl-Listening-start-epoll_create1-answer-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits watches
+
+  pub impl-Listening-start-epoll_ctl_add-always : needs.impl-Listening-start-epoll_ctl_add-always-goal {𝓁}
+  impl-Listening-start-epoll_ctl_add-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits (adds_first _ _ _)
+
+  pub impl-Listening-start-signalfd4-answer-always : needs.impl-Listening-start-signalfd4-answer-always-goal {𝓁}
+  impl-Listening-start-signalfd4-answer-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits catches
+
+  pub impl-Listening-start-epoll_ctl_add-2-always : needs.impl-Listening-start-epoll_ctl_add-2-always-goal {𝓁}
+  impl-Listening-start-epoll_ctl_add-2-always generics known = may_set_up generics.File-ghosts.allows known.requires.plain.permits (adds_first _ _ _)
+
+-- ---- 知らせを待ち、次の周に進む
+
+turn_on_no_file : {asked : SystemRequest} → IsTurn asked
+    → (call : Exchange) → is_standard (record call { request = asked }) ≡ true
+turn_on_no_file (adds _ _ _) _ = refl
+turn_on_no_file (watches_again _ _ _) _ = refl
+turn_on_no_file asks_clock _ = refl
+turn_on_no_file (waits _ _) _ = refl
+
+mod _ {𝓁} (rule : Ghost {𝓁}) (permits : Permits rule Serves) where
+  may_turn : {asked : SystemRequest} {old : List Exchange} → IsTurn asked
+      → (step : Step) → OwnStep (Appends asked old) step → Preserves (WithFiles (allowed rule)) step
+  may_turn turn = may_call rule Serves permits (turn_on_no_file turn) λ _ is. turns (subst IsTurn (sym is) turn)
+
+mod _ {𝓁} where
+  pub impl-Listening-turn-epoll_ctl_mod-always : needs.impl-Listening-turn-epoll_ctl_mod-always-goal {𝓁}
+  impl-Listening-turn-epoll_ctl_mod-always generics known = may_turn generics.File-ghosts.allows known.requires.plain.permits (watches_again _ _ _)
+
+  pub impl-Listening-turn-epoll_wait-count-always : needs.impl-Listening-turn-epoll_wait-count-always-goal {𝓁}
+  impl-Listening-turn-epoll_wait-count-always generics known = may_turn generics.File-ghosts.allows known.requires.plain.permits (waits _ _)
+
+  pub impl-Listening-turn-shutdown-requires : needs.impl-Listening-turn-shutdown-requires-goal {𝓁}
+  impl-Listening-turn-shutdown-requires generics known =
+      may_do generics.File-ghosts.allows Serves known.requires.plain.permits known.args.self.old.listener.file.session _ λ _ is. stops _ is
+
+  pub impl-Listening-turn-try_now-always : needs.impl-Listening-turn-try_now-always-goal {𝓁}
+  impl-Listening-turn-try_now-always generics known = may_turn generics.File-ghosts.allows known.requires.plain.permits asks_clock
+
+  pub impl-Listening-next-accept-requires : needs.impl-Listening-next-accept-requires-goal {𝓁}
+  impl-Listening-next-accept-requires generics known =
+      let rule = generics.File-ghosts.allows in
+      let permits = known.requires.plain.permits in
+      record {
+        plain = tt;
+        io = (may_start rule Serves permits (λ descriptor _ is. closes descriptor is),
+          may_do rule Serves permits (next (progress known.this-call.ends known.loop-self-2.io)) _ λ _ is. accepts _ is);
+      }
+
+  pub impl-Listening-next-epoll_ctl_add-always : needs.impl-Listening-next-epoll_ctl_add-always-goal {𝓁}
+  impl-Listening-next-epoll_ctl_add-always generics known = may_turn generics.File-ghosts.allows known.requires.plain.permits (adds _ _ _)

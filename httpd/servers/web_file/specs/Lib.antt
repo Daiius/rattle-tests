@@ -3,17 +3,19 @@
 --   接続   accept、リクエストの read、応答の write、close
 --   file   open、fstat、中身の read、close
 --   Rules.antt    **まずここを読む。** どの call が許されるか
+--   Notes.antt    note の頼みを、誰のものとして扱うか
 --   Steps.antt    内部の関数の約束。読まなくてよい
 -- どのリクエストに何を返すか（`respond`・`wanted`）は `httpd/parts/answers/specs/Pages.antt` に、
 -- 配信してよい file の名前（`is_file_name`）は `httpd/parts/files/specs/Names.antt` にある。
+pub mod Notes
 pub mod Rules
 pub mod Steps
 pub from Rattle.files.specs use is_file_name, largest
 pub from Rattle.journal.specs use line
 pub from Rattle.std.specs.System.Fs.Clauses use IsWrite, MayDo
-pub from RattleDescriptions.Io.Known use HasMade
-pub from Rattle.std.specs.System.Time use instant
-pub from Rattle.web_file.specs.Rules use Exits, IsClaim, IsRight, Kept, MayStay, MayStop, Phase, Serving, is_marked, own_calls, phase, changed_in, date_in, file_answer, has_it, refuses, told, written_at
+pub from RattleDescriptions.Io.Known use HasMade, Run
+pub from Rattle.web_file.specs.Notes use caller_of, shows_body
+pub from Rattle.web_file.specs.Rules use IsClaim, Kept, Serving, file_answer
 pub from Rattle.web_file.specs.Steps use
-    AllBegun, Answers, Beside, Came, Checks, IsBetween, IsClosed, IsDone, Logs, SaidAll, FetchedFromNowOn, HasBegun, HasRoom, IsSame, IsWritable, Keeps, Tells, WantedFromNowOn,
-    found_as, room
+    KeysFromNowOn, AllBegun, Answers, Beside, Came, Checks, IsBetween, IsDone, Logs, SaidAll, FetchedFromNowOn, HasBegun, HasRoom, IsSame, IsWritable, Keeps, Tells, WantedFromNowOn,
+    AnswersNote, AreHonest, HeardFromNowOn, found_as, room, run_of

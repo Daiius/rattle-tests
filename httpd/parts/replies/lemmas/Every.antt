@@ -1,0 +1,45 @@
+-- どの応答にも言えること。
+
+from Prim.Native.Nat use ℕ
+from Rattle.notes.specs use answer, view
+from Rattle.notes.specs.Lemmas.Alone use same_answer
+from Rattle.notes.types use Ask, Note, Reply
+from Rattle.replies.specs use body_of, ending, line, new_line, of_natural, page, start_of, text, unless_staying, written
+from native.List use drop
+from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, false, length, true, ◌++◌, ◌≡◌
+from std.List use append_assoc
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- **自分の note が同じなら、送る byte 列も同じ。** ほかの人の note がどう違っていてもよい
+pub same_bytes : (stays with_body : Bool) (user : ℕ) (ask : Ask) (s t : List Note) → view user s ≡ view user t
+    → written stays with_body (answer (Some user) s ask) ≡ written stays with_body (answer (Some user) t ask)
+same_bytes stays with_body user ask s t same = ap (written stays with_body) (same_answer user ask s t same)
+
+-- **知らない token に送る byte 列は、note にも、頼みにもよらない**
+pub stranger_bytes : (stays with_body : Bool) (notes others : List Note) (ask other : Ask)
+    → written stays with_body (answer None notes ask) ≡ written stays with_body (answer None others other)
+stranger_bytes _ _ _ _ _ _ = refl
+
+-- **note を、途中の cache に残させない。**
+abbrev pub Contains : (piece whole : List ℕ) → Type 0
+Contains piece whole = (before : List ℕ) × (after : List ℕ) × (whole ≡ before ++ (piece ++ after))
+
+in_page : (stays with_body : Bool) (start body : List ℕ) → Contains (line "Cache-Control: no-store") (page stays with_body start body)
+in_page stays with_body start body =
+    let size : List ℕ = of_natural (length body) in
+    let front : List ℕ = new_line ++ unless_staying stays in
+    let rest : List ℕ = ending ++ cond with_body body [] in
+    (start ++ (text "Content-Length: " ++ (size ++ front)), drop (length (line "Cache-Control: no-store")) rest,
+      sym (append_assoc start (text "Content-Length: " ++ (size ++ front)) rest
+        ∙ ap (λ it. start ++ (text "Content-Length: " ++ it)) (append_assoc size front rest)))
+
+pub never_stored : (stays with_body : Bool) (reply : Reply) → Contains (line "Cache-Control: no-store") (written stays with_body reply)
+never_stored stays with_body reply = in_page stays with_body (start_of reply) (body_of reply)
+
+-- **HEAD への応答に本文を続けると、GET への応答になる。** `Content-Length` も同じ
+pub head_then_body : (stays : Bool) (reply : Reply) → written stays true reply ≡ written stays false reply ++ body_of reply
+head_then_body stays reply =
+    let body = body_of reply in
+    sym (append_assoc (start_of reply) _ body
+      ∙ ap (λ it. start_of reply ++ (text "Content-Length: " ++ it)) (append_assoc (of_natural (length body)) _ body
+        ∙ ap (λ it. of_natural (length body) ++ (new_line ++ it)) (append_assoc (unless_staying stays) ending body)))

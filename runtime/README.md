@@ -8,6 +8,8 @@
 | `servers/web/` | 実行ファイル（127.0.0.1:18084） | HTTP で応答する。**いま読むならこれ** |
 | `parts/driver/` | ライブラリ | `async fn` から頼まれた system call を行う。接続 1 本分 |
 | `parts/server/` | ライブラリ | 複数の接続を epoll で並行に進める。会話の中身は知らない |
+| `parts/tasks/` | ライブラリ | どんな `async fn` でも 32 個まで持ち、並行に進める。通信は知らない。`../httpd/servers/web_file` が使う |
+| `parts/listening/` | ライブラリ | 接続を受け付け、epoll の知らせに合わせて `tasks` を進める。接続で何を話すかは知らない。`../httpd/servers/web_file` が使う |
 | `parts/pieces/` | ライブラリ | 中断をはさむ `async fn` の約束を確かめた試作。ほかからは使わない |
 
 ```
@@ -48,6 +50,28 @@ std の `fs::logged::Logged` がその形で、契約の `MayDo` は「ほかの
 - std で `Logged` を実装しているのは `File` だけで、socket 版は見つからない。同じ型を外の crate で作ることもできない
   （system call を宣言できるのは `core`・`alloc`・`os`・`std` だけ）。socket では次の `parts/driver/` の方法を使う。
   経緯は [`docs/library-contracts.md`](../docs/library-contracts.md)。
+
+## 接続を std の型で持つなら、IO は会話の中で行える（`parts/tasks/`・`parts/listening/`）
+
+fork した Rattle の `Connection` は履歴を値として持つので、`async fn` が自分で読み書きできる。下の節の `driver` のような受け渡しは要らない。
+残るのは「どの会話を、いつ進めるか」だけで、それをこの 2 つに分けた。使う側はこう書く。
+
+```rust
+while let Some((number, connection)) = listening.next(&mut talks, &crowded) {
+    talks.add(number, converse(connection, ..));
+}
+```
+
+| 部品 | 保証すること |
+|---|---|
+| `tasks` | 持っているものは、どれもまだ終わっていない（`AllGoing`）。だから、進めても、途中で捨てても panic しない |
+| `listening` | 行う system call は `specs/Lib.antt` の `Starts` と `Serves` に挙げたものだけ。返す接続は、いま受け付けたばかりのもの（`IsFresh`） |
+
+`listening` を使う側は、自分の規則（`File` の `allows`）がそれらの system call をいつでも許すことを示す（`Permits`）。
+会話を受け取る closure を渡す形にしなかったのは、closure の契約にその規則を書けないため。
+
+**保証しないこと**: 知らせのあった会話を必ず進めること、並んでいる接続を忘れないこと、全部が待ちのときだけ眠ること、終わるように頼まれたら終わること。
+`async fn` が待ちで止まったとき、何をしたかを呼ぶ側に伝えられないためである。`../httpd/try_web_file.sh`・`try_keepalive.sh`・`try_stop.sh` で確かめる。
 
 ## socket では、IO を実行器に任せる（`parts/driver/`・`parts/server/`・`servers/echo/`・`servers/web/`）
 
@@ -225,7 +249,7 @@ file の配信でも、同じことがあった。証明が全部通り、返す
 `python3 runtime/try_timeout.py bazel-bin/runtime/servers/echo/echo`（timeout。約 20〜30 秒）。port が同じなので、この 2 つは順に動かす。
 `web` は `python3 runtime/try_web.py bazel-bin/runtime/servers/web/web`（約 40 秒）。
 1 時間の上限だけは、仕様とコードの両方を 3 秒にした版を一時的に作って確かめた（証明は、秒数を変えてもそのまま通った）。
-壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 24 件、`server` 12 件、`echo` 6 件、`web` 29 件。すべて拒否される）。
+壊した版: `runtime/make_broken.py` が `broken/` に作る（`driver` 24 件、`server` 12 件、`echo` 6 件、`web` 29 件、`tasks` 2 件、`listening` 4 件。すべて拒否される）。
 
 ### 速さ（2026-12-20、loopback、32 bytes の往復、1 本）
 

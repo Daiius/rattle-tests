@@ -9,7 +9,7 @@ U=http://127.0.0.1:$P; failed=0; bin=$PWD/bazel-bin/httpd/servers/$N/$N
 [ -x $bin ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ -n "$(ss -Hltn "sport = :$P")" ]; then echo "ポート $P は使用中なので、何もせずに終わる" >&2; exit 2; fi
 # 配信するのは、起動した場所の `public/` の中。試験用の file は、専用の一時フォルダーに作る
-site=$(mktemp -d); mkdir -p $site/public/folder; pub=$site/public
+site=$(mktemp -d); mkdir -p $site/public/folder; : > $site/keys; pub=$site/public
 echo 'body { color: teal }' > $pub/style.css; echo '<p>こんにちは</p>' > $pub/hello.html; echo data > $pub/data.bin
 : > $pub/empty.txt; echo secret > $site/secret.txt; echo secret > $pub/.env; echo inner > $pub/folder/inner.txt
 echo no > $pub/unreadable.txt; chmod 000 $pub/unreadable.txt; echo fake > $pub/health

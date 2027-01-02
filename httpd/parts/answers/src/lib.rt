@@ -125,6 +125,7 @@ fn reply(stays: bool, input: &[u8], size: usize, method: &[u8], path: &[u8]) -> 
 }
 
 /// 16 進の数字 1 つ。
+#[total]
 fn digit(byte: u8) -> Option<u8>
     ensures value { result ≡ specs.digit byte }
     ensures small { (it : ℕ) → result ≡ Some it → it < 16 }
@@ -141,6 +142,7 @@ fn digit(byte: u8) -> Option<u8>
 }
 
 /// `%` の後ろの 2 文字が表す文字。
+#[total]
 fn unescape(rest: &[u8]) -> Option<u8>
     ensures { specs.Unescapes rest.now result }
 {
@@ -157,7 +159,8 @@ fn unescape(rest: &[u8]) -> Option<u8>
 }
 
 /// `%` を復号した path を `place` に書いて返す。復号できないものと、長すぎるものは空になる。
-fn decoded<'a>(path: &[u8], place: &'a mut [u8]) -> &'a [u8]
+#[total]
+pub fn decoded<'a>(path: &[u8], place: &'a mut [u8]) -> &'a [u8]
     requires { length place.old ≡ 101 }
     ensures { result.now ≡ specs.decoded path.now }
 {

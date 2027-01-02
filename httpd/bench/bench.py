@@ -137,6 +137,7 @@ def main():
         os.chmod(site, 0o755)
         public = pathlib.Path(site, "public")
         public.mkdir()
+        pathlib.Path(site, "keys").touch()  # `web_file` の token の表。note は使わないので空
         (public / "bench.css").write_bytes(b"a" * 1023 + b"\n")
         for _ in range(rounds):
             for name in random.sample(names, len(names)):

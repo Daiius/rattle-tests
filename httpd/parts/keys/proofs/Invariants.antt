@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.keys.crate.given use is_visible-given, read_keys-given
+from Rattle.keys.specs use AreSound, AreVisible, HasOneOwner, IsTable
+from Rattle.notes.types use Key
+from RattleGenerated.Prelude use List, length, ◌++◌
+
+abbrev pub is_visible {𝓁} : is_visible-given {𝓁, _}
+is_visible = record { loop-byte = λ now. AreVisible now.byte-iterator → AreVisible now.token.now; }
+
+-- 読んだ行 `keys` に残りの行 `more` を続けると、file 全体の表になる
+abbrev pub read_keys {𝓁} : read_keys-given {𝓁, _}
+read_keys = record {
+  loop-rest = λ now. ((more : List Key) → IsTable now.rest.now more → IsTable now.contents.now (now.keys ++ more))
+    × AreSound now.keys × HasOneOwner now.keys;
+  loop-rest-measure = λ now. length now.rest;
+}
