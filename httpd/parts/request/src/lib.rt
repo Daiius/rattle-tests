@@ -102,7 +102,7 @@ pub fn before<'a>(byte: u8, input: &'a [u8]) -> &'a [u8]
 }
 
 /// 最初の `byte` より後ろの部分。`byte` がなければ空。
-fn after<'a>(byte: u8, input: &'a [u8]) -> &'a [u8]
+pub fn after<'a>(byte: u8, input: &'a [u8]) -> &'a [u8]
     ensures { result.now ≡ specs.after byte input.now }
 {
     let count = before(byte, input).len();
@@ -319,7 +319,7 @@ fn is_blank(byte: u8) -> bool
     byte == 32 || byte == 9
 }
 
-fn skip_blanks<'a>(value: &'a [u8]) -> &'a [u8]
+pub fn skip_blanks<'a>(value: &'a [u8]) -> &'a [u8]
     ensures { result.now ≡ specs.skip_blanks value.now }
 {
     let mut rest = value;
@@ -372,7 +372,7 @@ fn all_blank(bytes: &[u8]) -> bool
 }
 
 /// 両端の空白を除く。途中に空白があれば空にする。
-fn word<'a>(value: &'a [u8]) -> &'a [u8]
+pub fn word<'a>(value: &'a [u8]) -> &'a [u8]
     ensures { result.now ≡ specs.word value.now }
 {
     let inner = skip_blanks(value);
@@ -911,6 +911,19 @@ fn lone<'a>(headers: &'a [u8], name: &[u8]) -> Option<Option<&'a [u8]>>
             }
         }
     }
+}
+
+/// `name` というヘッダーの値。なければ `Some(None)`。2 つ以上あるか、リクエストが読めなければ `None`。
+pub fn field<'a>(input: &'a [u8], name: &[u8]) -> Option<Option<&'a [u8]>>
+    ensures {
+        (elim result [ Some it ↦ Some (elim it [ Some value ↦ Some value.now | None ↦ None ]) | None ↦ None ])
+        ≡ specs.field name.now input.now
+    }
+{
+    let Some(line) = parse_line(input) else {
+        return None;
+    };
+    lone(line.rest, name)
 }
 
 /// client が頼んでいる範囲。`tag` は、いまの file の印。頼んでいないか、全体を返すほうがよければ `None`。

@@ -1,0 +1,103 @@
+-- **誰が何で名乗っているか**と、`/session` への頼みと応答。読むのは `token_of`・`session_of`・`asked`・`login_page`・`page_of`。
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌
+from Rattle.answers.specs.Paths use path_in
+from Rattle.asks.specs use reads
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.logins.types use Ask, Ended, Login, Logout, Misused, NotAllowed, Page, Refused, Unready
+from Rattle.notes.types use Stranger
+from Rattle.replies.specs use page, plain, written
+from Rattle.request.specs use bearer, field, lone, parse, skip_blanks, word
+pub from Rattle.request.specs.Text use line, text
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, true, ◌++◌, ◌∷◌, ◌||◌
+
+pub mod Lemmas
+
+-- ---- cookie（RFC 6265 4.2 節）
+
+abbrev pub onto : (byte : ℕ) → List (List ℕ) → List (List ℕ)
+onto byte [] = [ [ byte ] ]
+onto byte (item ∷ more) = (byte ∷ item) ∷ more
+
+-- `;`（59）で区切る
+abbrev pub items : (value : List ℕ) → List (List ℕ)
+items [] = [ [] ]
+items (byte ∷ rest) = cond (eqb byte 59) ([] ∷ items rest) (onto byte (items rest))
+
+-- session の cookie だけの値を、並んでいる順に。`__Host-` で始まる名前の cookie は、ほかの host や平文の HTTP からは置けない
+abbrev pub sessions_in : List (List ℕ) → List (List ℕ)
+sessions_in [] = []
+sessions_in (item ∷ more) =
+    cond (starts_with eqb (skip_blanks item) (text "__Host-session=")) (drop 15 (skip_blanks item) ∷ sessions_in more) (sessions_in more)
+
+-- なければ Some None。2 つ以上あれば、どちらが本物か決めず、None
+abbrev pub session_in : (value : List ℕ) → Option (Option (List ℕ))
+session_in value = lone (sessions_in (items value))
+
+abbrev pub session_field : (input : List ℕ) → Option (Option (List ℕ))
+session_field input = elim (field (text "Cookie") input) [
+    | Some (Some value) ↦ session_in value
+    | Some None ↦ Some None
+    | None ↦ None
+  ]
+
+-- ---- 名乗り
+
+-- browser は、どのページが送らせた request かを `Sec-Fetch-Site` に書く。ページの側からは書き換えられない
+abbrev pub is_from_here : (input : List ℕ) → Bool
+is_from_here input = elim (field (text "Sec-Fetch-Site") input) [
+    | Some (Some value) ↦ list_eq eqb (word value) (text "same-origin")
+    | _ ↦ false
+  ]
+
+abbrev pub only_reads : (input : List ℕ) → Bool
+only_reads input = elim (parse input) [ Some (method, _, _) ↦ reads method | None ↦ false ]
+
+-- **token で名乗っているなら、その token。** session の cookie も付いていれば None
+abbrev pub token_of : (input : List ℕ) → Option (List ℕ)
+token_of input = elim (session_field input) [ Some None ↦ bearer input | _ ↦ None ]
+
+-- **session で名乗っているなら、その値。** `Authorization` も付いていれば None。
+-- cookie は、どのページが送らせた request にも browser が付ける。だから、読むだけでない頼みは、自分の site のページからでなければ None
+abbrev pub session_of : (input : List ℕ) → Option (List ℕ)
+session_of input = elim (field (text "Authorization") input) [
+    | Some None ↦ cond (only_reads input || is_from_here input) (elim (session_field input) [ Some sent ↦ sent | None ↦ None ]) None
+    | _ ↦ None
+  ]
+
+-- ---- 頼み
+
+abbrev pub ask_for : (method : List ℕ) → Ask
+ask_for method = cond (list_eq eqb method (text "POST")) Login (cond (list_eq eqb method (text "DELETE")) Logout Misused)
+
+abbrev pub asked : (input : List ℕ) → Option Ask
+asked input = elim (parse input) [
+    | Some (method, target, size) ↦
+        cond (leb size (length input)) (cond (list_eq eqb (path_in target) (text "/session")) (Some (ask_for method)) None) None
+    | None ↦ None
+  ]
+
+-- ---- 応答
+
+abbrev pub digit : ℕ → ℕ
+digit value = cond (ltb value 10) (48 + value) (87 + value)
+
+abbrev pub hex : List ℕ → List ℕ
+hex [] = []
+hex (byte ∷ rest) = digit (byte / 16) ∷ digit (byte % 16) ∷ hex rest
+
+-- **session の値を含む応答は、これだけ。** Secure なので、browser は HTTPS か localhost にしか送り返さない。HttpOnly なので、ページの script からは読めない
+abbrev pub login_start : (value : List ℕ) → List ℕ
+login_start value = plain "200 OK" ++ (text "Set-Cookie: __Host-session=" ++ (value ++ line "; Path=/; Secure; HttpOnly; SameSite=Strict"))
+
+abbrev pub login_page : (stays : Bool) (value : List ℕ) → List ℕ
+login_page stays value = page stays true (login_start value) (line "logged in")
+
+-- 401 は、note の場所のものと同じ byte 列
+abbrev pub page_of : (stays with_body : Bool) → Page → List ℕ
+page_of stays with_body Refused = written stays with_body Stranger
+page_of stays with_body Ended =
+    page stays with_body (plain "200 OK" ++ line "Set-Cookie: __Host-session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0") (line "logged out")
+page_of stays with_body NotAllowed = page stays with_body (plain "405 Method Not Allowed" ++ line "Allow: POST, DELETE") (line "method not allowed")
+page_of stays with_body Unready = page stays with_body (plain "503 Service Unavailable") (line "try again later")

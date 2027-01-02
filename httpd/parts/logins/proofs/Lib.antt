@@ -1,0 +1,131 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Cookies
+mod Meaning
+
+use Rattle.logins.crate.needs as needs
+from Rattle.core.crate.impls.Scalars use cmp-scalars-impl-PartialEq-for-u8-eq
+from Rattle.core.specs.Lemmas.Auto use auto, with_lists
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.logins.crate.proofs.Cookies use apart, cut, more, no_more, others, shorter
+from Rattle.logins.specs use items, sessions_in, text
+from Rattle.request.specs use before, kept, lone, skip_blanks
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], drop, eqb, false, length, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_lists, append-nil, append_assoc)
+
+-- 1 つの項目が session の cookie なら、その値だけ
+it_is : (item inner value : List ℕ) → inner ≡ skip_blanks item → starts_with eqb inner (text "__Host-session=") ≡ true → value ≡ drop 15 inner
+    → sessions_in (item ∷ []) ≡ value ∷ []
+it_is item inner value inner_is starts value_is = grind only (inner_is, starts, value_is)
+
+it_is_not : (item inner : List ℕ) → inner ≡ skip_blanks item → starts_with eqb inner (text "__Host-session=") ≡ false → sessions_in (item ∷ []) ≡ []
+it_is_not item inner inner_is starts = grind only (inner_is, starts)
+
+-- byte の比べ方の 2 つの書き方は、同じ答えになる
+same_test {𝓁} : (x y : ℕ) → (cmp-scalars-impl-PartialEq-for-u8-eq {𝓁}) x y ≡ eqb x y
+same_test x y = grind
+
+starts {𝓁} : (inner : List ℕ) {found wanted : Bool} → found ≡ starts_with (cmp-scalars-impl-PartialEq-for-u8-eq {𝓁}) inner (text "__Host-session=") → found ≡ wanted
+    → starts_with eqb inner (text "__Host-session=") ≡ wanted
+starts inner is wanted = sym (is ∙ λ i. starts_with (λ x y. same_test {𝓁} x y i) inner (text "__Host-session=")) ∙ wanted
+
+-- 見つかった値
+abbrev seen : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen found = elim found [ Some value ↦ Some value.now | None ↦ None ]
+
+goes_on : (found new : List (List ℕ)) (l item : List ℕ) → item ≡ before 59 l → new ≡ found ++ sessions_in (item ∷ [])
+    → lone (found ++ sessions_in (items l)) ≡ lone (new ++ sessions_in (others l))
+goes_on found new l item item_is new_is =
+    let all_of : sessions_in (items l) ≡ sessions_in (item ∷ []) ++ sessions_in (others l) =
+      ap sessions_in (cut l) ∙ apart (before 59 l) (others l) ∙ ap (λ it. sessions_in (it ∷ []) ++ sessions_in (others l)) (sym item_is) in
+    grind only (all_of, new_is, append_assoc)
+
+-- 2 つめが見つかったら、残りが何であっても None
+two : (found : Option (RefValue (List ℕ))) (value : List ℕ) (rest : List (List ℕ)) {is : Bool}
+    → is ≡ elim found [ Some _ ↦ true | None ↦ false ] → is ≡ true → None ≡ lone (kept (seen found) ++ (value ∷ rest))
+two (Some _) _ _ _ _ = refl
+two None _ _ is it = absurd (grind only (is, it))
+
+first : (found : Option (RefValue (List ℕ))) {is : Bool} → is ≡ elim found [ Some _ ↦ true | None ↦ false ] → is ≡ false → kept (seen found) ≡ []
+first (Some _) is it = absurd (grind only (is, it))
+first None _ _ = refl
+
+just : (found : Option (RefValue (List ℕ))) → lone (kept (seen found) ++ []) ≡ Some (seen found)
+just (Some _) = refl
+just None = refl
+
+-- 2 つの長さが違うなら、`;` がある
+differs : (l item : List ℕ) {one two : ℕ} → item ≡ before 59 l → one ≡ length item → two ≡ length l → ¬ (one ≡ two) → ¬ (length (before 59 l) ≡ length l)
+differs l item item_is one_is two_is not_same same = not_same (one_is ∙ ap length item_is ∙ same ∙ sym two_is)
+
+pub session_in-items-smaller {𝓁} : needs.session_in-items-smaller-goal {𝓁}
+session_in-items-smaller known =
+    let l = known.items.rest.now in
+    omega only (shorter l (differs l _ known.before-item.ensures.value known.len.ensures.value known.len-2.ensures.value known.if-len-len.is),
+      ap length known.after-rest.ensures.value)
+
+pub session_in-returns-then-is_some {𝓁} : needs.session_in-returns-then-is_some-goal {𝓁}
+session_in-returns-then-is_some known =
+    let inner = known.skip_blanks-inner.result.now in
+    let item = known.before-item.result.now in
+    let l = known.items.rest.now in
+    let here = it_is item inner (drop 15 inner) known.skip_blanks-inner.ensures.value
+      (starts {𝓁} inner known.starts_with.ensures.value known.if-starts_with.is) refl in
+    two known.items.found (drop 15 inner) (sessions_in (others l)) known.is_some.ensures.value known.if-is_some.is
+    ∙ sym (known.items.invariant ∙ goes_on (kept (seen known.items.found)) _ l item known.before-item.ensures.value refl
+        ∙ ap lone (append_assoc (kept (seen known.items.found)) (sessions_in (item ∷ [])) (sessions_in (others l)))
+        ∙ ap (λ it. lone (kept (seen known.items.found) ++ (it ++ sessions_in (others l)))) here)
+
+-- この項目を見たあとの「見つかったもの」。`hit` は項目が session の cookie だったとき、`missed` は違ったとき
+mod _ {𝓁} (found new : Option (RefValue (List ℕ))) (item inner : List ℕ) {starting : Bool} (inner_is : inner ≡ skip_blanks item)
+    (is : starting ≡ starts_with (cmp-scalars-impl-PartialEq-for-u8-eq {𝓁}) inner (text "__Host-session=")) where
+  hit : (value : RefValue (List ℕ)) {some_found : Bool} → starting ≡ true → some_found ≡ elim found [ Some _ ↦ true | None ↦ false ] → some_found ≡ false
+      → value.now ≡ drop 15 inner → new ≡ Some value → kept (seen new) ≡ kept (seen found) ++ sessions_in (item ∷ [])
+  hit value starting_is found_is none_yet value_is new_is =
+      ap (λ it. kept (seen it)) new_is ∙ ap (λ it. it ∷ []) value_is
+      ∙ sym (ap (λ it. kept (seen found) ++ it) (it_is item inner (drop 15 inner) inner_is (starts {𝓁} inner is starting_is) refl)
+        ∙ ap (λ it. it ++ (drop 15 inner ∷ [])) (first found found_is none_yet))
+
+  missed : starting ≡ false → new ≡ found → kept (seen new) ≡ kept (seen found) ++ sessions_in (item ∷ [])
+  missed starting_is new_is =
+      ap (λ it. kept (seen it)) new_is
+      ∙ sym (ap (λ it. kept (seen found) ++ it) (it_is_not item inner inner_is (starts {𝓁} inner is starting_is)) ∙ append-nil (kept (seen found)))
+
+pub session_in-returns-then-len-len {𝓁} : needs.session_in-returns-then-len-len-goal {𝓁}
+session_in-returns-then-len-len known =
+    let item_is = known.before-item.ensures.value in
+    let l = known.items.rest.now in
+    let found = known.if-starts_with.found in
+    let step : kept (seen found) ≡ kept (seen known.items.found) ++ sessions_in (known.before-item.result.now ∷ []) =
+      elim known.if-starts_with.branch [
+        | inl way ↦ hit {𝓁} known.items.found found known.before-item.result.now _ known.skip_blanks-inner.ensures.value known.starts_with.ensures.value
+            way.split_at.result.1 way.if-starts_with.is way.is_some.ensures.value way.if-is_some.is way.split_at.ensures.rest way.found-is
+        | inr way ↦ missed {𝓁} known.items.found found known.before-item.result.now _ known.skip_blanks-inner.ensures.value known.starts_with.ensures.value
+            way.if-starts_with.is way.found-is
+      ] in
+    sym (known.items.invariant ∙ goes_on (kept (seen known.items.found)) (kept (seen found)) l _ item_is step
+      ∙ ap (λ it. lone (kept (seen found) ++ sessions_in it))
+          (no_more l (ap length (sym item_is) ∙ sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value))
+      ∙ just found)
+
+pub session_in-items-preserved {𝓁} : needs.session_in-items-preserved-goal {𝓁}
+session_in-items-preserved known =
+    let item_is = known.before-item.ensures.value in
+    let l = known.items.rest.now in
+    let found = known.if-starts_with.found in
+    let step : kept (seen found) ≡ kept (seen known.items.found) ++ sessions_in (known.before-item.result.now ∷ []) =
+      elim known.if-starts_with.branch [
+        | inl way ↦ hit {𝓁} known.items.found found known.before-item.result.now _ known.skip_blanks-inner.ensures.value known.starts_with.ensures.value
+            way.split_at.result.1 way.if-starts_with.is way.is_some.ensures.value way.if-is_some.is way.split_at.ensures.rest way.found-is
+        | inr way ↦ missed {𝓁} known.items.found found known.before-item.result.now _ known.skip_blanks-inner.ensures.value known.starts_with.ensures.value
+            way.if-starts_with.is way.found-is
+      ] in
+    known.items.invariant ∙ goes_on (kept (seen known.items.found)) (kept (seen found)) l _ item_is step
+    ∙ ap (λ it. lone (kept (seen found) ++ sessions_in it)) (more l (differs l _ item_is known.len.ensures.value known.len-2.ensures.value known.if-len-len.is)
+        ∙ ap items (sym known.after-rest.ensures.value))

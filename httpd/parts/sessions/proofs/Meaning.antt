@@ -1,0 +1,37 @@
+-- 仕様が意図どおりの意味になっているかの確認。コードには触れない。
+
+from Rattle.sessions.specs use Finds, Has
+from Rattle.sessions.types use Session, Sessions
+from RattleGenerated.Prelude use List, None, Some, [], ℕ, ◌∷◌, ◌≡◌
+from std.Logic use inl, inr
+from std.Path use refl
+
+-- 利用者 1 が値 7 で、利用者 2 が値 8 で login している
+pub two : List Session
+two = record { value = 7 ∷ []; user = 1 } ∷ record { value = 8 ∷ []; user = 2 } ∷ []
+
+has_both : Has two (7 ∷ []) 1 × Has two (8 ∷ []) 2
+unfolding two
+has_both = (inl (refl, refl), inr (inl (refl, refl)))
+
+-- **ほかの人のものでも、ほかの値のものでもない**
+has_no_other : (Has two (7 ∷ []) 2 → ⊥) × (Has two (8 ∷ []) 1 → ⊥) × ((user : ℕ) → Has two (9 ∷ []) user → ⊥)
+unfolding two
+has_no_other = ((λ has. first has), (λ has. second has), (λ user has. third user has))
+  where
+    first : Has (record { value = 7 ∷ []; user = 1 } ∷ record { value = 8 ∷ []; user = 2 } ∷ []) (7 ∷ []) 2 → ⊥
+    first (inl (_, wrong)) = absurd (cc only wrong)
+    first (inr (inl (wrong, _))) = absurd (cc only wrong)
+    first (inr (inr never)) = never
+    second : Has (record { value = 7 ∷ []; user = 1 } ∷ record { value = 8 ∷ []; user = 2 } ∷ []) (8 ∷ []) 1 → ⊥
+    second (inl (wrong, _)) = absurd (cc only wrong)
+    second (inr (inl (_, wrong))) = absurd (cc only wrong)
+    second (inr (inr never)) = never
+    third : (user : ℕ) → Has (record { value = 7 ∷ []; user = 1 } ∷ record { value = 8 ∷ []; user = 2 } ∷ []) (9 ∷ []) user → ⊥
+    third _ (inl (wrong, _)) = absurd (cc only wrong)
+    third _ (inr (inl (wrong, _))) = absurd (cc only wrong)
+    third _ (inr (inr never)) = never
+
+-- 見つからないと答えてよいのは、誰のものもないときだけ
+none_means_none : (sessions : Sessions) (value : List ℕ) (user : ℕ) → Has sessions.all value user → Finds sessions value None → ⊥
+none_means_none _ _ user has nobody = nobody user has

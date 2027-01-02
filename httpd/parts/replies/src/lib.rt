@@ -32,7 +32,7 @@ fn listing(all: &[Vec<u8>]) -> Vec<u8>
 }
 
 /// `place` の後ろに書く。`start` は、`Content-Length` より前の全部。
-fn page(place: &mut Vec<u8>, stays: bool, with_body: bool, start: &[u8], body: &[u8])
+pub fn page(place: &mut Vec<u8>, stays: bool, with_body: bool, start: &[u8], body: &[u8])
     ensures { place.new ≡ place.old ++ specs.page stays with_body start.now body.now }
 {
     add(place, start);

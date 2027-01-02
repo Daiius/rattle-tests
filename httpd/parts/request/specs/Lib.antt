@@ -35,7 +35,7 @@ pub from Rattle.request.specs.Chunked use Chunks, Framed, digit
 pub from Rattle.request.specs.Walk use Fits, add_to, after_byte, after_size, grown, is_over, least, least_after, spaced, step, walk
 pub from Rattle.request.types use Counted, Start
 pub from Rattle.request.specs.Tags use is_this, items, lacks_tag, lists_tag, names_tag, noted, tag_in
-pub from Rattle.request.specs.Ranges use Asked, asks_range, byte_range, is_same_file, lone_in, range_of
+pub from Rattle.request.specs.Ranges use Asked, asks_range, byte_range, field, is_same_file, kept, lone, lone_in, range_of
 pub from Rattle.request.specs.Bearer use bearer, bearer_among, credential, if_any
 pub from Rattle.request.specs.Body use body_in, counted_in, last_of, told
 pub from Rattle.request.specs.Dates use modified_since, trim_end, trimmed, unless, unmodified_since, value_unless

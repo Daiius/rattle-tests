@@ -1,0 +1,193 @@
+//! login と session を、HTTP の上でどう表すか。誰が何で名乗っているか、`/session` への頼み、その応答の byte 列。
+//! 何を保証しているかは `specs/Lib.antt` にある。通信はしない。session の表は `sessions`。
+
+#![targets("x86_64-linux")]
+#![total]
+
+use answers::decoded;
+use asks::reads;
+use notes::Reply;
+use replies::{page, write};
+use request::{after, before, bearer, field, parse, skip_blanks, target_path, word};
+
+/// `/session` への頼み。
+#[derive(Drop, Clone, Copy)]
+pub enum Ask {
+    /// token で名乗って、session を始める
+    Login,
+    /// この session を終える
+    Logout,
+    /// その頼み方はできない
+    Misused,
+}
+
+/// session の値を含まない応答。
+#[derive(Drop, Clone, Copy)]
+pub enum Page {
+    /// 名乗っていない
+    Refused,
+    /// session を終えた
+    Ended,
+    NotAllowed,
+    /// 乱数を読めなかったので、いまは始められない
+    Unready,
+}
+
+/// Cookie の値の中の、session の値。なければ `Some(None)`、2 つ以上あれば `None`。
+fn session_in<'a>(value: &'a [u8]) -> Option<Option<&'a [u8]>>
+    ensures {
+        (elim result [ Some it ↦ Some (elim it [ Some value ↦ Some value.now | None ↦ None ]) | None ↦ None ])
+        ≡ specs.session_in value.now
+    }
+{
+    let mut rest = value;
+    let mut found = None;
+    'items: loop {
+        let item = before(59, rest);
+        let inner = skip_blanks(item);
+        if inner.starts_with(b"__Host-session=") {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(inner.split_at(15).1);
+        }
+        if item.len() == rest.len() {
+            return Some(found);
+        }
+        rest = after(59, rest);
+    }
+}
+
+fn session_field<'a>(input: &'a [u8]) -> Option<Option<&'a [u8]>>
+    ensures {
+        (elim result [ Some it ↦ Some (elim it [ Some value ↦ Some value.now | None ↦ None ]) | None ↦ None ])
+        ≡ specs.session_field input.now
+    }
+{
+    match field(input, b"Cookie") {
+        Some(Some(value)) => session_in(value),
+        Some(None) => Some(None),
+        None => None,
+    }
+}
+
+/// 自分の site のページが送らせたと、browser が言っているか。
+fn is_from_here(input: &[u8]) -> bool
+    ensures { result ≡ specs.is_from_here input.now }
+{
+    match field(input, b"Sec-Fetch-Site") {
+        Some(Some(value)) => word(value) == b"same-origin",
+        _ => false,
+    }
+}
+
+/// 何も変えない頼みか。
+fn only_reads(input: &[u8]) -> bool
+    ensures { result ≡ specs.only_reads input.now }
+{
+    match parse(input) {
+        Some(request) => reads(request.method),
+        None => false,
+    }
+}
+
+/// 名乗るのに使った token。session の cookie も付いていれば、どちらの人か決まらないので `None`。
+pub fn token_of<'a>(input: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (elim result [ Some sent ↦ Some sent.now | None ↦ None ]) ≡ specs.token_of input.now }
+{
+    match session_field(input) {
+        Some(None) => bearer(input),
+        _ => None,
+    }
+}
+
+/// 名乗るのに使った session の値。何かを変える頼みなら、自分の site のページからのときだけ返す。
+pub fn session_of<'a>(input: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (elim result [ Some sent ↦ Some sent.now | None ↦ None ]) ≡ specs.session_of input.now }
+{
+    let Some(None) = field(input, b"Authorization") else {
+        return None;
+    };
+    if !only_reads(input) && !is_from_here(input) {
+        return None;
+    }
+    match session_field(input) {
+        Some(sent) => sent,
+        None => None,
+    }
+}
+
+/// `/session` への頼み。その場所ではないか、正しいリクエストが全部そろっていなければ `None`。
+pub fn asked(input: &[u8]) -> Option<Ask>
+    ensures { result ≡ specs.asked input.now }
+{
+    let Some(request) = parse(input) else {
+        return None;
+    };
+    if request.size > input.len() {
+        return None;
+    }
+    let mut place = [0; 101];
+    if decoded(target_path(request.target), &mut place) != b"/session" {
+        return None;
+    }
+    Some(if request.method == b"POST" {
+        Ask::Login
+    } else if request.method == b"DELETE" {
+        Ask::Logout
+    } else {
+        Ask::Misused
+    })
+}
+
+fn digit(value: u8) -> u8
+    requires { value < 16 }
+    ensures { result ≡ specs.digit value }
+{
+    if value < 10 { 48 + value } else { 87 + value }
+}
+
+/// 1 byte を、16 進数の 2 文字にする。
+pub fn hex(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.hex bytes.now }
+{
+    let mut letters = Vec::new();
+    for &byte in bytes {
+        letters.push(digit(byte / 16));
+        letters.push(digit(byte % 16));
+    }
+    letters
+}
+
+fn add(place: &mut Vec<u8>, piece: &[u8])
+    ensures { place.new ≡ place.old ++ piece.now }
+{
+    place.extend_from_slice(piece);
+}
+
+/// login の応答を、`place` の後ろに書く。**session の値を書くのは、ここだけ。**
+pub fn write_login(place: &mut Vec<u8>, stays: bool, value: &[u8])
+    ensures { place.new ≡ place.old ++ specs.login_page stays value.now }
+{
+    let mut start = Vec::new();
+    add(&mut start, b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nSet-Cookie: __Host-session=");
+    add(&mut start, value);
+    add(&mut start, b"; Path=/; Secure; HttpOnly; SameSite=Strict\r\n");
+    page(place, stays, true, &start, b"logged in\r\n");
+}
+
+const ENDED: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nSet-Cookie: __Host-session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0\r\n";
+const NOT_ALLOWED: &[u8] = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: POST, DELETE\r\n";
+const UNREADY: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n";
+
+/// ほかの応答を、`place` の後ろに書く。`with_body` は本文も付けるか（HEAD なら `false`）。
+pub fn write_page(place: &mut Vec<u8>, stays: bool, with_body: bool, it: Page)
+    ensures { place.new ≡ place.old ++ specs.page_of stays with_body it }
+{
+    match it {
+        Page::Refused => write(place, stays, with_body, &Reply::Stranger),
+        Page::Ended => page(place, stays, with_body, ENDED, b"logged out\r\n"),
+        Page::NotAllowed => page(place, stays, with_body, NOT_ALLOWED, b"method not allowed\r\n"),
+        Page::Unready => page(place, stays, with_body, UNREADY, b"try again later\r\n"),
+    }
+}

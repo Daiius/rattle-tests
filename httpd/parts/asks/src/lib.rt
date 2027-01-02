@@ -34,7 +34,7 @@ fn spot_of(path: &[u8]) -> Option<Spot>
     }
 }
 
-fn reads(method: &[u8]) -> bool
+pub fn reads(method: &[u8]) -> bool
     ensures { result ≡ specs.reads method.now }
 {
     method == b"GET" || method == b"HEAD"

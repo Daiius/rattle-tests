@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.logins.crate.given use hex-given, session_in-given
+from Rattle.logins.specs use hex as letters_of, items, sessions_in
+from Rattle.request.specs use kept, lone
+from RattleGenerated.Prelude use None, Option, Some, length, ◌++◌, ◌≡◌
+
+abbrev pub hex {𝓁} : hex-given {𝓁, _}
+hex = record { loop-byte = λ now. now.letters ++ letters_of now.byte-iterator ≡ letters_of now.bytes.now; }
+
+-- 答えは、ここまでに見つかったものと、残りだけで決まる
+abbrev pub session_in {𝓁} : session_in-given {𝓁, _}
+session_in = record {
+  items = λ now. lone (sessions_in (items now.value.now))
+    ≡ lone (kept (elim now.found [ Some value ↦ Some value.now | None ↦ None ]) ++ sessions_in (items now.rest.now));
+  items-measure = λ now. length now.rest;
+}

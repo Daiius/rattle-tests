@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "logins",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//httpd/parts/answers",
+        "//httpd/parts/asks",
+        "//httpd/parts/notes",
+        "//httpd/parts/replies",
+        "//httpd/parts/request",
+        "@rattle//library/std",
+    ],
+)
