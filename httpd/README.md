@@ -28,6 +28,7 @@
 | `journal/` | アクセスログの 1 行を組み立てる。`epoll/` と `web_file/` が使う |
 | `connection/` | `epoll/` が使う、接続 1 本の状態機械。keep-alive とアクセスログもここ |
 | `notes/` | 利用者ごとの note を預かり、自分の note だけを見せる。通信はしない。使うのは `servers/web_file` と `servers/replay` |
+| `keys/` | 利用者と token の表を、file の中身から作る。file は開かない。使うのは `servers/web_file` |
 | `replies/` | `notes` の応答を、HTTP の byte 列にする。通信はしない。使うのは `servers/web_file` |
 | `asks/` | リクエストを `notes` への頼みに変える。通信はしない。使うのは `servers/web_file` |
 
@@ -54,7 +55,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try_requests.sh`（リクエストごとの応答。111 項目）、`try_slow_client.sh`（送信の timeout）、`try_epoll.sh`（`epoll` の並行動作）、`try_keepalive.sh`（keep-alive）、
-  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）、`try_notes.sh`（`web_file` の note の API。25 項目）。どれも 1 分以内に終わり、並べて実行できる。
+  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）、`try_notes.sh`（`web_file` の note の API。25 項目）、`try_keys.sh`（`web_file` が正しくない token の表を断ること。19 項目）。どれも 1 分以内に終わり、並べて実行できる。
   `try_requests.sh` と `try_slow_client.sh` は `web_file` を試し、引数に `epoll` を付けるとその版を試す。`try_keepalive.sh` は逆で、`web_file` を付ける
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`web_file` は `Date` を付ける。`epoll` と `web_file` はアクセスログを書く（捨て先は `/dev/null`）。
@@ -183,7 +184,7 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 `Authorization` の読み方は `parts/request` の `bearer` の契約で言う。
 
-まだ述べていない law: 同じ token が 2 回出る表や短い token を起動時に断ること。
+同じ token が 2 回出る表や短い token を断ることは、表を作る `parts/keys` が受け持つ（下の節）。
 応答が token の中身を映さないことは、`respond` も `parts/replies` も token を受け取らないことから分かるが、補題にはしていない。
 
 述べないこと:
@@ -193,6 +194,21 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 
 壊した版は 11 件（`broken/notes_*`）。specs のほうを 1 か所ずつ間違えさせる `../tools/weaken_specs.py notes` では、9 か所すべてに補題が気付く。
 `Alone.antt` だけのときは 7 か所に気付かず、token の持ち主を取り違える specs も通っていた。`Useful.antt` はそれを塞ぐために足した。
+
+## `parts/keys/`: 利用者と token の表（ライブラリ）
+
+`番号 token` を 1 行に 1 つ書いた file の中身（byte 列）を読み、表にする。**1 行でも正しくなければ、全体を断る。**
+
+契約は、読み方ではなく、受け入れた表が満たすことだけを言う（`specs/Lib.antt`）。読み方を AnTT でもう一度書くと、コードと同じ勘違いをしても証明が通ってしまうため。
+
+- file に書いてあるのは、ちょうどこの表だけ（`IsTable`）。読み飛ばした行はない。
+- token はどれも 32 文字以上で、空白と制御文字を含まない（`AreSound`）。
+- **1 つの token は 1 人だけを指す**（`HasOneOwner`）。1 人が 2 つの token を持つのはよい。
+- 同じ中身から、違う 2 つの表は作れない（`lemmas/Only.antt` の `same_table`）。
+
+述べないこと: 正しい file を必ず受け入れること（`try_keys.sh` で確かめる）。token が推測しにくい値であること。長さしか見ないので、`a` が 32 個でも通る。
+
+壊した版は 5 件（`broken/keys_*`）。
 
 ## `parts/replies/`: note の応答を HTTP の形にする（ライブラリ）
 
@@ -448,7 +464,7 @@ signal を block するのだけを任せて、読むための signalfd は自�
 ## `servers/web_file/`: 接続も file も、std の型の履歴で証明する版（試作）
 
 127.0.0.1:18085 で待ち受け、1 スレッドで 32 本までの接続を並行して処理する（keep-alive あり、受信と送信の timeout はリクエストごとに 10 秒ずつ）。
-手で動かすときは、`public/` のある場所で `../bazel-bin/httpd/servers/web_file/web_file`。
+手で動かすときは、`public/` と `keys`（token の表。下の「note の API」）のある場所で `../bazel-bin/httpd/servers/web_file/web_file`。
 
 ほかの版は、接続を file descriptor の番号で持ち、「どの接続で何を呼んだか」を自分の記録の言葉で書いていた。
 この版は、fork した Rattle の `std::net::logged::accept` が返す `Connection` を使う。中に `File` を持つ別の型で、その接続への呼び出しだけの履歴（session）を持つので、
@@ -473,9 +489,9 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
 
 保証すること:
 
-- 呼び出しは、準備（signal の block・socket・bind・listen・epoll・signalfd）と、accept・接続からの read・file の open と read・接続への write・close、待ち受ける socket の `shutdown` だけ。bind する address は固定。
+- 呼び出しは、準備（token の表の読み取り・signal の block・socket・bind・listen・epoll・signalfd）と、accept・接続からの read・file の open と read・接続への write・close、待ち受ける socket の `shutdown` だけ。bind する address は固定。
 - 接続から読むのは、リクエストがそろう前（`is_ready` が false）で、4096 byte に届く前だけ（`MayHear`）。
-- 開く file は、**ある接続の、そろったリクエストが指している名前**の `public/` + 名前だけ（`Wants`）。読み取り専用、`O_NOFOLLOW` 付き。
+- 開く file は、始めに 1 回だけ開く `keys` のほかは、**ある接続の、そろったリクエストが指している名前**の `public/` + 名前だけ（`Wants`）。読み取り専用、`O_NOFOLLOW` 付き。
 - 接続に書くのは、その接続から読んだ入力に対する正しい応答の続きだけ（`MaySay`）。**そろっていないリクエストに返せるのは 408 だけ**なので、途中まで届いた token や名前に応答することはない。file の応答なら、その中身は
   この process がその名前を開いて読み終え、閉じた結果である（`Fetched`。読めなくなった file や上限に届いた file を、全体として返さない）。
 - **次のリクエストを読み始めるのは、前の応答を全部送り終えたあとだけ**（`Between`）。前のリクエストの byte は、次の応答に混ざらない。
@@ -570,5 +586,14 @@ note について述べないこと:
   追加した note が見えることは、`try_notes.sh` で動かして確かめる。
 - 保存。表はメモリの中だけにあり、終わると消える。
 
-**token はまだ、試すための決まった値である**（`specs/Notes.antt` の `keys`）。source に書いてあるので秘密ではない。起動時に読み込む形にするまで、試すほかには使わない。
+**token の表は、起動した場所の `keys` という file から読む。** 1 行に `番号 token` で、最後の行も改行で終える。64 KiB 未満。note を使わないなら、空の file を置く。
+
+```bash
+(umask 077; printf '1 %s\n' "$(openssl rand -hex 32)" > keys)
+```
+
+- file がない、読めない、symlink である、正しくない、のどれかなら、待ち受けを始めずに 1 で終わる（`try_keys.sh`）。理由は表示しない。
+- `public/` の外にあるので、client に返すことはない。ほかの利用者が読めないようにするのは、置く人の役目である（権限は確かめない）。
+- **表は、この process が最初に開いた file に書いてあった、ちょうど全部**（`AreKeys`）。開くのは 1 回だけで、**動いている間ずっと同じ表である**（`one_table`）。token を替えるには、起動し直す。
+
 note のほかのページと file は、これまでどおり token なしで返す。1 つの note は 2048 byte まで。受け取れるのは、ヘッダーも含めて 4096 byte までである。

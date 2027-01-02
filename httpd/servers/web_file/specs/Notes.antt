@@ -8,16 +8,12 @@ from Rattle.request.specs use bearer
 from Rattle.request.specs.Text use text
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
-from std.List use List, [], ◌∷◌
+from std.List use List
 from std.Option use Option, none, some
 
--- token と利用者の表。**試すための決まった値。** 起動時に読み込む形に直すまで、本当の token は入れない
-abbrev pub keys : List Key
-keys = record { token = text "ann-token"; user = 1 } ∷ record { token = text "bob-token"; user = 2 } ∷ []
-
--- **リクエストの送り主。** 名乗った token の持ち主
-abbrev pub caller_of : (input : List ℕ) → Option ℕ
-caller_of input = elim (bearer input) [ some token ↦ holder keys token | none ↦ none ]
+-- **リクエストの送り主。** 名乗った token の、表 `keys` での持ち主。表は、起動時に読んだもの（`Rules` の `AreKeys`）
+abbrev pub caller_of : (keys : List Key) (input : List ℕ) → Option ℕ
+caller_of keys input = elim (bearer input) [ some token ↦ holder keys token | none ↦ none ]
 
 -- HEAD には本文を付けない
 abbrev pub shows_body : (input : List ℕ) → Bool

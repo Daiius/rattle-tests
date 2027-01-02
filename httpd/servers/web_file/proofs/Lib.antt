@@ -19,14 +19,18 @@ from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ⊤
 from Rattle.web_file.crate.proofs.Pieces use take_rest, drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
 from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, path_built, run_kept, tagged, was_no_status, was_opened, was_status
 from Rattle.journal.specs use line
+from Rattle.keys.specs use AreSound, HasOneOwner, IsTable
+from Rattle.notes.types use Key
+from Rattle.request.specs.Text use text
 from Rattle.web_file.specs.Rules use
+    LoadingKeys, keys_loaded, keys_opened, loads_keys, opens_keys,
     AllCameFrom, Responds, address, from_notes,
     logs, Fetched, Between, IsApart, IsOver, shuts, drains, Hearing, IsNext, IsReady, IsSetup, Loading, OpensFile, Saying, Says, dates, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, blocks, catches, checked, closes, creates, fixed, from_file, full, heard, hears,
     describes, file_answer, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, reuses, said, says, sets_up, stops, timed, timed_out,
     waits, watches, watches_again, whole
 from Rattle.web_file.specs.Steps use
-    Answers, AnswersNote, HeardFromNowOn, run_of, AllBegun, Came, Beside, IsDone, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs,
+    Answers, AnswersNote, HeardFromNowOn, KeysFromNowOn, run_of, AllBegun, Came, Beside, IsDone, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs,
     WantedFromNowOn, found_as
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file
@@ -41,12 +45,12 @@ from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.dates.specs use noted, stamped
 from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.System.Fs.Clauses use
-    Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok
+    Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, file_for, if_ok, next, progress
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
 from RattleDescriptions.Calls use panic
 from std.Bool use false≢true
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
-from RattleDescriptions.Io.Sessions use Log, a_start, no_calls, then_call
+from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleDenotation.Platform use Exchange, SystemRequest
 from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take
@@ -783,6 +787,129 @@ mod _ {𝓁} (ghost : Ghost {𝓁}) (means : Means ghost Serving) where
               (connection.session.id, connection.descriptor, input, response, connection.session.calls, later, joined, saying,
                 subst IsApart (sym so_far) beside.1, refl))
 
+-- ---- token の表
+
+keys_path : IsString (text "keys" ++ [ 0 ])
+keys_path = a_string _ refl
+
+-- 開けたなら、答えが descriptor で、履歴はその呼び出し 1 つ
+file_opened : (session : Session) (call : Exchange) (file : OpenFile) → file_for (after session call) call.result ≡ some file
+    → (call.result ≡ pos file.descriptor) × (file.session ≡ after session call)
+file_opened session call file found = go call.result refl found
+  where
+    go : (answer : ℤ) → call.result ≡ answer → file_for (after session call) answer ≡ some file
+        → (call.result ≡ pos file.descriptor) × (file.session ≡ after session call)
+    go (pos _) is found = let same = some_is found in (is ∙ ap (λ it. pos it.descriptor) same, ap (λ it. it.session) (sym same))
+      where
+        some_is : {one other : OpenFile} → some one ≡ some other → one ≡ other
+        some_is {one} same = ap (λ it. elim it [ some it ↦ it | none ↦ one ]) same
+    go (negsuc _) _ never = absurd (cc only never)
+
+-- 読み終えた中身から作れた表は、このあとずっと `AreKeys`
+loaded_table : (run : Run) (old : Session) (descriptor size : ℕ) (last : Exchange) (contents : List ℕ) (result : Option (List Key))
+    → old.run ≡ run → old.id ≡ 1 → HasMade (after old last) → LoadingKeys old.calls descriptor contents
+    → IsRead descriptor size last → last.result ≡ pos 0
+    → elim result [ Some keys ↦ IsTable contents keys × AreSound keys × HasOneOwner keys | None ↦ ⊤ ]
+    → elim result [ Some keys ↦ KeysFromNowOn run keys | None ↦ ⊤ ]
+loaded_table _ _ _ _ _ _ none _ _ _ _ _ _ _ = tt
+loaded_table run old descriptor size last contents (some keys) same_run first made loading isread ended (table, sound, one_owner) =
+    λ now is_now.
+      let (later, joined) = made now (subst (λ run. MayBe run now) (sym same_run) is_now) in
+      (old.calls, later, descriptor, size, contents, last,
+        sym (append_assoc old.calls [ last ] later) ∙ joined ∙ ap (λ id. history id now) first,
+        loading, isread, ended, table, sound, one_owner)
+
+mod _ {𝓁} where
+  pub load_keys-open_with-file-requires : needs.load_keys-open_with-file-requires-goal {𝓁}
+  load_keys-open_with-file-requires known = record {
+    plain = (keys_path, refl);
+    io = (may_begin, may_do (ghost_for Serving) Serving (means_it Serving) _ _
+      λ call it _ _ kept _. (kept.1, opens_keys it (ap suc (ap length known.requires.io))));
+  }
+
+  pub load_keys-open_with-file-always : needs.load_keys-open_with-file-always-goal {𝓁}
+  load_keys-open_with-file-always _ = within_claim (ghost_for Serving) Serving (means_it Serving)
+
+  pub load_keys-loop-count-init : needs.load_keys-loop-count-init-goal {𝓁}
+  load_keys-loop-count-init known =
+      let file = known.in-Ok.field-0 in
+      let ((call, isopen, _, found, _), _) = known.open_with-file.ensures.io in
+      let (answer, is) = file_opened (next (progress known.this-call.ends known.io.old)) call file (found ∙ ap if_ok known.in-Ok.is) in
+      (omega, ap (λ it. it.run) is, ap (λ it. it.id) is ∙ ap suc (ap length known.requires.io),
+        subst (λ calls. LoadingKeys calls file.descriptor []) (ap (λ it. it.calls) (sym is)) (keys_opened call _ isopen answer),
+        ap length known.new-contents.ensures.value ∙ length-replicate 65536 0, tt)
+
+  pub load_keys-read-requires : needs.load_keys-read-requires-goal {𝓁}
+  load_keys-read-requires known =
+      let (_, _, _, loading, long, _) = known.loop-count.invariant in
+      let contents = known.loop-count.contents in
+      let count = known.loop-count.count in
+      let file = known.loop-count.file in
+      let size_is : length known.split_at_mut-free.result.1.old ≡ largest - count =
+        ap length (known.split_at_mut-free.ensures.rest ∙ ap (drop count) known.deref_mut-contents.ensures.value) ∙ length-drop count contents ∙ ap (◌- count) long in
+      record {
+        not_empty = omega only (size_is, known.loop-count-test.is);
+        allowed = may_do (ghost_for Serving) Serving (means_it Serving) file.session _
+          λ call it _ _ kept so_far.
+            (kept.1, loads_keys file.descriptor _ _ it (subst (λ calls. LoadingKeys calls file.descriptor (take count contents)) (sym so_far) loading));
+      }
+
+  pub load_keys-loop-count-preserved : needs.load_keys-loop-count-preserved-goal {𝓁}
+  load_keys-loop-count-preserved known =
+      let (few, same_run, first, loading, long, _) = known.loop-count.invariant in
+      let contents = known.loop-count.contents in
+      let count = known.loop-count.count in
+      let fresh = known.borrow-read.new in
+      let size_is : length known.split_at_mut-free.result.1.old ≡ largest - count =
+        ap length (known.split_at_mut-free.ensures.rest ∙ ap (drop count) known.deref_mut-contents.ensures.value) ∙ length-drop count contents ∙ ap (◌- count) long in
+      let taken : length (take count contents) ≡ count =
+        length_take_is count contents (omega only (long, known.loop-count-test.is)) in
+      let (call, isread, made, starts, answer) = known.read.ensures.reads in
+      let more = known.in-Ok-read.field-0 in
+      let succeeded : call.result ≡ pos more = was_ok (λ it. it) call.result answer known.in-Ok-read.is in
+      let counted : count_of call ≡ more = λ i. count_of (record call { result = succeeded i }) in
+      let is_suc : more ≡ suc (more - 1) = omega only (known.in_default.is.0) in
+      let at_most : more ≤ largest - count = omega only (isread.at_most, counted, size_is) in
+      let front_is : known.split_at_mut-free.result.0.new ≡ take count contents =
+        known.end-value-field-0 ∙ known.split_at_mut-free.ensures.front ∙ ap (take count) known.deref_mut-contents.ensures.value in
+      let new_is : known.borrow-deref_mut.new ≡ take count contents ++ fresh =
+        known.deref_mut-contents.ensures.unnamed-2 ∙ known.split_at_mut-free.ensures.writes_back ∙ (λ i. front_is i ++ known.end-free i) in
+      let read_is : take more fresh ≡ bytes_read call = ap (λ n. take n fresh) (sym counted) ∙ starts in
+      let placed_is : take known.count.result known.borrow-deref_mut.new ≡ take count contents ++ bytes_read call =
+        ap (λ n. take n known.borrow-deref_mut.new) (known.count.is ∙ ap (◌+ more) (sym taken))
+        ∙ ap (take (length (take count contents) + more)) new_is
+        ∙ take_after (take count contents) fresh more ∙ ap (take count contents ++◌) read_is in
+      (omega only (known.count.is, at_most, known.loop-count-test.is),
+        ap (λ file. file.session.run) (sym made.is) ∙ same_run,
+        ap (λ file. file.session.id) (sym made.is) ∙ first,
+        subst (λ it. LoadingKeys known.borrow-read-2.new.session.calls known.borrow-read-2.new.descriptor it) (sym placed_is)
+          (subst (λ file. LoadingKeys file.session.calls file.descriptor (take count contents ++ bytes_read call)) made.is
+            (keys_loaded known.loop-count.file.session.calls known.loop-count.file.descriptor (take count contents) _ (more - 1) call
+              loading isread (succeeded ∙ ap pos is_suc))),
+        ap length new_is ∙ length-append (take count contents) fresh ∙ omega only (taken, known.borrow-read.length, size_is, known.loop-count-test.is),
+        tt)
+
+  pub load_keys-returns-in_0 : needs.load_keys-returns-in_0-goal {𝓁}
+  load_keys-returns-in_0 known =
+      let (few, same_run, first, loading, long, _) = known.loop-count.invariant in
+      let contents = known.loop-count.contents in
+      let count = known.loop-count.count in
+      let old = known.loop-count.file in
+      let (call, isread, made, _, answer) = known.read.ensures.reads in
+      let succeeded : call.result ≡ pos 0 = was_ok (λ it. it) call.result answer known.in-Ok-read.is ∙ ap pos known.in_0.is in
+      let taken : length (take count contents) ≡ count =
+        length_take_is count contents (omega only (long, known.loop-count-test.is)) in
+      let front_is : known.split_at_mut-free.result.0.new ≡ take count contents =
+        known.end-value-field-0 ∙ known.split_at_mut-free.ensures.front ∙ ap (take count) known.deref_mut-contents.ensures.value in
+      let text_is : known.split_at.result.0.now ≡ take count contents =
+        known.split_at.ensures.front ∙ ap (take count) (known.deref-contents.ensures.value ∙ known.deref_mut-contents.ensures.unnamed-2
+          ∙ known.split_at_mut-free.ensures.writes_back ∙ ap (◌++ known.split_at_mut-free.result.1.new) front_is)
+        ∙ take_front_is count (take count contents) known.split_at_mut-free.result.1.new taken in
+      record { io = tt; plain = loaded_table known.this-call.ends old.session old.descriptor _ call (take count contents) known.read_keys.result
+        same_run first made.is_logged loading isread succeeded
+        (subst (λ contents. elim known.read_keys.result [ Some keys ↦ IsTable contents keys × AreSound keys × HasOneOwner keys | None ↦ ⊤ ]) text_is
+          known.read_keys.ensures.value) }
+
 -- ---- note
 
 -- いまのリクエストに応じたあとも、どの note にも出どころがある
@@ -794,8 +921,8 @@ answer_note-invariant_of generics known =
       let here = subst (λ run. MayBe run now) run_is is_now in
       subst (AllCameFrom now)
         (ap (λ caller. after_ask caller known.replace-notes.result.notes known.in-Some.field-0) (sym known.caller_of-caller.ensures.value) ∙ sym known.respond-reply.ensures.keeps)
-        (stays_honest now known.args.request.now known.replace-notes.result.notes known.in-Some.field-0
-          (known.requires now here) (sym known.asked-ask.ensures.value ∙ known.in-Some.is)
+        (stays_honest now known.args.request.now known.args.book.now.keys known.replace-notes.result.notes known.in-Some.field-0
+          (known.requires now here) (known.ranges.book-invariant.known now here) (sym known.asked-ask.ensures.value ∙ known.in-Some.is)
           (known.replace-notes.range-invariant.honest now (subst (λ run. MayBe run now) (sym old_run) here))) }
 
 -- 組み立てた応答は、仕様どおりのもの
@@ -807,14 +934,14 @@ answer_note-returns generics known =
     let notes = known.replace-notes.result.notes in
     let ask = known.in-Some.field-0 in
     let old_run = known.replace-notes.ensures.value ∙ known.ranges.book-invariant.same in
-    let page_is : known.borrow-write.new ≡ place ++ written known.args.stays (shows_body input) (answer_to (caller_of input) notes ask) =
+    let page_is : known.borrow-write.new ≡ place ++ written known.args.stays (shows_body input) (answer_to (caller_of known.args.book.now.keys input) notes ask) =
       known.write.ensures.value ∙ ap (λ it. place ++ written known.args.stays it known.respond-reply.result) known.shows_body.ensures.value
       ∙ ap (λ it. place ++ written known.args.stays (shows_body input) it)
           (known.respond-reply.ensures.says ∙ ap (λ caller. answer_to caller notes ask) known.caller_of-caller.ensures.value) in
-    (omega only (ap length page_is, length-append place (written known.args.stays (shows_body input) (answer_to (caller_of input) notes ask)), room),
+    (omega only (ap length page_is, length-append place (written known.args.stays (shows_body input) (answer_to (caller_of known.args.book.now.keys input) notes ask)), room),
       λ now is_now.
-        (ask, notes, sym known.asked-ask.ensures.value ∙ known.in-Some.is,
-          known.replace-notes.range-invariant.honest now (subst (λ run. MayBe run now) (sym old_run) is_now),
+        (ask, notes, known.args.book.now.keys, sym known.asked-ask.ensures.value ∙ known.in-Some.is,
+          known.replace-notes.range-invariant.honest now (subst (λ run. MayBe run now) (sym old_run) is_now), known.ranges.book-invariant.known now is_now,
           ap (drop 37) page_is ∙ drop_front_is place _ 37 room))
 
 -- ---- 接続 1 本と、待ち受け

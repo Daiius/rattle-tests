@@ -8,6 +8,7 @@ rattle_binary(
         "//httpd/parts/dates",
         "//httpd/parts/files",
         "//httpd/parts/journal",
+        "//httpd/parts/keys",
         "//httpd/parts/notes",
         "//httpd/parts/replies",
         "//httpd/parts/request",

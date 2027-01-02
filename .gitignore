@@ -3,6 +3,9 @@
 *.log
 out/
 __pycache__/
+# token の表
+keys
+!/httpd/parts/keys
 # make_broken.py が作るもの
 /httpd/broken/*/
 /runtime/broken/driver_*/

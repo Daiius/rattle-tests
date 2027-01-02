@@ -331,6 +331,12 @@ WEB_FILE = {
                       "return Some((size, true)),", "return Some((size, false)),"),
     # ---- panic。終わった会話をまた `poll` する間違いは、`runtime/parts/tasks` の版で確かめる。待ち受けと signal の間違いは `runtime/parts/listening` の版で
     "panics_on_long": ("長いリクエストが来ると panic する。", "        let stays = may_stay(request,", "        assert!(size < 4000);\n        let stays = may_stay(request,"),
+    # ---- token の表。読み方の間違いは、`keys` の版で確かめる
+    "keys_later": ("待ち受けを始めてから token の表を読む。最初の呼び出しではないので、別の file の履歴と区別できない。",
+                   "    let Some(keys) = load_keys() else {\n        return 1;\n    };\n    let Some(mut listening) = Listening::start(&ADDRESS) else {\n        return 1;\n    };\n", "    let Some(mut listening) = Listening::start(&ADDRESS) else {\n        return 1;\n    };\n    let Some(keys) = load_keys() else {\n        return 1;\n    };\n"),
+    "keys_public": ("token の表を `public/` の中から読む。client が GET で読めてしまう。", 'open_with(b"keys\\0"', 'open_with(b"public/keys\\0"'),
+    "keys_half": ("途中で読めなくなっても、そこまでの行を表とする。", "            Err(_) => break,\n        }\n    }\n    // 読めなくなったか",
+                  "            Err(_) => {\n                let _ = file.close();\n                return read_keys(contents.split_at(count).0);\n            }\n        }\n    }\n    // 読めなくなったか"),
     # ---- note。部品の中の間違いは、`notes`・`replies`・`asks`・`request` の版で確かめる
     "notes_as_first": ("誰にでも、利用者 1 として答える。", "let caller = caller_of(book, request);", "let caller = Some(1);", ["answer_note-invariant_of", "answer_note-returns"]),
     "notes_planted": ("頼まれていない note を、利用者 1 のものとして足す。", "    let reply = reply_to(caller,", "    notes.push(Note { owner: 1, words: Vec::new() });\n    let reply = reply_to(caller,",
@@ -409,6 +415,15 @@ ASKS = {
     "empty_for_chunks": ("区切って送られてきた本文を、空の note として預かる。", "return Ask::Unmeasured;", "return Ask::Add(Vec::new());"),
 }
 
+KEYS = {
+    "short_token": ("短い token も受け入れる。", "token.len() < SHORTEST || !is_visible(token)", "!is_visible(token)"),
+    "seen_twice": ("同じ token が 2 回出ても断らない。1 つの token が 2 人を指す。",
+                   "if holder(&keys, &key.token).is_some() {\n            return None;\n        }", "", ["read_keys-loop-rest-preserved"]),
+    "skips_rest": ("形が違う行があれば、そこまでの行だけで始める。", "= read_line(rest) else {\n            return None;", "= read_line(rest) else {\n            return Some(keys);"),
+    "one_user": ("番号を読まず、誰の token も利用者 1 のものにする。", "Key { token: copy, user }", "Key { token: copy, user: 1 }"),
+    "any_byte": ("空白や制御文字の混ざった token も受け入れる。", "token.len() < SHORTEST || !is_visible(token)", "token.len() < SHORTEST"),
+}
+
 REPLIES = {
     "stored": ("`Cache-Control: no-store` を付けない。途中の cache が、note を別の人に渡しうる。", 'b"Cache-Control: no-store\\r\\nX-', 'b"X-'),
     "wrong_length": ("`Content-Length` に、本文ではないものの長さを書く。", "add_number(place, body.len());", "add_number(place, start.len());"),
@@ -439,7 +454,7 @@ NOTES = {
 
 
 TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
-          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "web_file": WEB_FILE}
+          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 

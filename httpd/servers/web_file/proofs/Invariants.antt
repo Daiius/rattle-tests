@@ -1,10 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
-from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, receive-given, send-given
+from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, load_keys-given, main-given, receive-given, send-given
 from Rattle.web_file.specs use room
 from std.Option use Option
-from Rattle.web_file.specs.Rules use Between, Hearing, Loading, Saying, Serving
+from Rattle.web_file.specs.Rules use Between, Hearing, Loading, LoadingKeys, Saying, Serving
 from Rattle.tasks.specs use AllGoing as tasks_going
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
@@ -74,4 +74,13 @@ main ⦃the-converse-future = hidden⦄ = record {
   StdoutSession-ghosts = record { allows = ghost_for Serving };
   loop-listening = λ now. AllGoing hidden now.talks.slots;
   loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request) × Unit {𝓁};
+}
+
+abbrev pub load_keys {𝓁} : load_keys-given {𝓁, _}
+load_keys = record {
+  File-ghosts = record { allows = ghost_for Serving };
+  loop-count = λ now.
+      (now.count ≤ largest) × (now.file.session.run ≡ now.this-call.ends) × (now.file.session.id ≡ 1)
+      × LoadingKeys now.file.session.calls now.file.descriptor (take now.count now.contents)
+      × (length now.contents ≡ largest) × Unit {𝓁};
 }

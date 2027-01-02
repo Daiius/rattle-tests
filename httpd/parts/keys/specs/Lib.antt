@@ -1,0 +1,44 @@
+-- **受け入れた表が満たすこと。** どう読むかは書かない。断るべきでない file を断らないことも言わない（動かす試験で確かめる）。
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use read
+from Rattle.notes.specs use holder
+from Rattle.notes.types use Key
+from std.Logic use ◌⊎◌
+from RattleGenerated.Prelude use List, Some, [], length, ◌++◌, ◌∷◌, ◌≡◌
+
+pub mod Lemmas
+
+-- 利用者の番号の上限
+abbrev pub most : ℕ
+most = 1000000000
+
+-- `contents` は、`key` の行（番号、空白、token、改行）に `after` が続いたもの
+abbrev pub IsLine : (contents : List ℕ) → Key → (after : List ℕ) → Type 0
+IsLine contents key after =
+    (digits : List ℕ) × (read most digits ≡ Some key.user) × (contents ≡ digits ++ 32 ∷ (key.token ++ 10 ∷ after))
+
+-- **file に書いてあるのは、ちょうどこの表だけ。** 行の順も同じで、読み飛ばした行はない
+abbrev pub IsTable : (contents : List ℕ) → List Key → Type 0
+IsTable contents [] = contents ≡ []
+IsTable contents (key ∷ rest) = (after : List ℕ) × IsLine contents key after × IsTable after rest
+
+-- どれも、空白でも制御文字でもない ASCII の文字。改行が混ざらないので、2 行を 1 つの token と読み違えることはない
+abbrev pub AreVisible : List ℕ → Type 0
+AreVisible [] = Unit {0}
+AreVisible (byte ∷ rest) = (33 ≤ byte) × (byte ≤ 126) × AreVisible rest
+
+-- **短い token はない。** 32 文字は、128 bit を 16 進で書いた長さ。推測しにくい値かどうかまでは分からない
+abbrev pub IsSound : Key → Type 0
+IsSound key = (32 ≤ length key.token) × AreVisible key.token
+
+abbrev pub AreSound : List Key → Type 0
+AreSound [] = Unit {0}
+AreSound (key ∷ rest) = IsSound key × AreSound rest
+
+abbrev pub IsAmong : Key → List Key → Type 0
+IsAmong _ [] = ⊥
+IsAmong key (one ∷ rest) = (one ≡ key) ⊎ IsAmong key rest
+
+-- **1 つの token は 1 人だけを指す。** どの行の token で引いても、その行の利用者になる
+abbrev pub HasOneOwner : List Key → Type 0
+HasOneOwner keys = (key : Key) → IsAmong key keys → holder keys key.token ≡ Some key.user

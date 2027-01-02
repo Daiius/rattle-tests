@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "keys",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//httpd/parts/notes",
+        "@rattle//library/std",
+    ],
+)

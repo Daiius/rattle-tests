@@ -17,7 +17,7 @@ if [ "${2:-}" != inside ]; then
   exec timeout 60 unshare -rn "$PWD/httpd/try_stop.sh" "$1" inside
 fi
 ip link set lo up; sysctl -qw net.ipv4.tcp_wmem="4096 4096 4096"  # 送信が途中で止まる状態を作る
-site=$(mktemp -d); trap 'rm -r $site' EXIT; mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; cd $site
+site=$(mktemp -d); trap 'rm -r $site' EXIT; mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big; cd $site
 python3 - <<'PY'
 import os, signal, socket, subprocess, sys, time
 failed = 0; PORT, LATEST, SERVER = int(os.environ["PORT"]), int(os.environ["LATEST"]), os.environ["SERVER"]; big = open("public/big", "rb").read()

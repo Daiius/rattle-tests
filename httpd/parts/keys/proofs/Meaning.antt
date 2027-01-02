@@ -1,0 +1,75 @@
+-- 仕様が意図どおりの意味になっているかの確認。コードには触れない。
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use read
+from Rattle.keys.specs use AreSound, AreVisible, HasOneOwner, IsAmong, IsSound, IsTable, most
+from Rattle.notes.specs use holder
+from Rattle.notes.types use Key
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ◌++◌, ◌∷◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, ◌∙◌
+
+-- 番号の綴り `numbers` と表 `keys` から作った file
+back : (numbers : List (List ℕ)) → List Key → List ℕ
+back (number ∷ numbers) (key ∷ keys) = number ++ 32 ∷ (key.token ++ 10 ∷ back numbers keys)
+back _ _ = []
+
+Spells : (numbers : List (List ℕ)) → List Key → Type 0
+Spells [] [] = Unit {0}
+Spells (number ∷ numbers) (key ∷ keys) = (read 1000000000 number ≡ Some key.user) × Spells numbers keys
+Spells _ _ = ⊥
+
+-- **表を書き戻すと、元の file になる。** 読み飛ばした行も、足した行もない
+writes_back : (contents : List ℕ) (keys : List Key) → IsTable contents keys
+    → (numbers : List (List ℕ)) × Spells numbers keys × (contents ≡ back numbers keys)
+unfolding back Spells
+writes_back _ [] empty = ([], tt, empty)
+writes_back _ (key ∷ keys) (after, (number, reads, is), more) =
+    let (numbers, spells, rest) = writes_back after keys more in
+    (number ∷ numbers, (reads, spells), is ∙ ap (λ it. number ++ 32 ∷ (key.token ++ 10 ∷ it)) rest)
+
+In : ℕ → List ℕ → Type 0
+In _ [] = ⊥
+In byte (one ∷ rest) = (one ≡ byte) ⊎ In byte rest
+
+-- **どの行の token も、32 文字以上の、目に見える ASCII の文字**
+all_sound : (keys : List Key) (key : Key) → AreSound keys → IsAmong key keys
+    → (32 ≤ length key.token) × ((byte : ℕ) → In byte key.token → (33 ≤ byte) × (byte ≤ 126))
+unfolding In
+all_sound [] _ _ never = elim never [ ]
+all_sound (one ∷ _) _ (this, _) (inl same) =
+    subst (λ (it : Key). (32 ≤ length it.token) × ((byte : ℕ) → In byte it.token → (33 ≤ byte) × (byte ≤ 126))) same (this.0, seen one.token this.1)
+  where
+    seen : (token : List ℕ) → AreVisible token → (byte : ℕ) → In byte token → (33 ≤ byte) × (byte ≤ 126)
+    seen [] _ _ never = elim never [ ]
+    seen (_ ∷ _) (low, high, _) _ (inl same) = subst (λ it. (33 ≤ it) × (it ≤ 126)) same (low, high)
+    seen (_ ∷ rest) (_, _, more) byte (inr later) = seen rest more byte later
+all_sound (_ ∷ rest) key (_, others) (inr later) = all_sound rest key others later
+
+-- **同じ token の行は、同じ利用者のもの**
+one_owner : (keys : List Key) (one other : Key) → HasOneOwner keys → IsAmong one keys → IsAmong other keys → one.token ≡ other.token → one.user ≡ other.user
+one_owner keys one other owns is_one is_other same = cc only (owns one is_one, owns other is_other, ap (holder keys) same)
+
+-- どの行も、表にある
+each_among : (before after : List Key) (key : Key) → IsAmong key (before ++ key ∷ after)
+each_among [] _ _ = inl refl
+each_among (_ ∷ before) after key = inr (each_among before after key)
+
+-- ---- 例。ちょうど境目のもの
+
+-- 32 文字で、使える一番小さい文字と一番大きい文字だけの token
+edge : Key
+edge = record { token = [ 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126, 33, 126 ]; user = 1000000000 }
+
+edge_is_sound : IsSound edge
+unfolding edge
+edge_is_sound = (omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, (omega, omega, tt)))))))))))))))))))))))))))))))))
+
+-- 1 行だけの file
+edge_file : IsTable ([ 49, 48, 48, 48, 48, 48, 48, 48, 48, 48 ] ++ 32 ∷ (edge.token ++ [ 10 ])) [ edge ]
+unfolding edge std.List.all
+edge_file = ([], ([ 49, 48, 48, 48, 48, 48, 48, 48, 48, 48 ], refl, refl), refl)
+
+largest_number : (read most [ 49, 48, 48, 48, 48, 48, 48, 48, 48, 48 ] ≡ Some 1000000000) × (read most [ 49, 48, 48, 48, 48, 48, 48, 48, 48, 49 ] ≡ None)
+unfolding std.List.all
+largest_number = (refl, refl)

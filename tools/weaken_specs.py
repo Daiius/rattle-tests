@@ -30,11 +30,12 @@ CRATES = {
     "dates": ("httpd/parts/dates", ["Calendar", "Spelling", "Reading", "Stamping"], "same"),
     "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
+    "keys": ("httpd/parts/keys", ["Lib"], "cut"),
     "notes": ("httpd/parts/notes", ["Lib"], "copied"),
     "replies": ("httpd/parts/replies", ["Lib"], "add"),
     "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges", "Dates", "Bearer", "Body"], "is_blank"),
     "web": ("runtime/servers/web", ["Talking"], "may_stay"),
-    "web_file": ("httpd/servers/web_file", ["Rules", "Notes"], "has_passed"),
+    "web_file": ("httpd/servers/web_file", ["Rules", "Notes"], "is_nothing_yet"),
 }
 # `request` では、文法（`Grammar`・`Chunked`）と計算方法（`Parse`・`Walk`）が食い違わないことを `lemmas/` が見る。
 # しかし、両方が使う定義の間違いは、たまたま証明の書き方に引っかかったときしか `lemmas/` では落ちない。

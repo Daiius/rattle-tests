@@ -2,9 +2,9 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.dates.specs use end_of_time
 from Rattle.files.specs use largest
-from Rattle.notes.types use Note
+from Rattle.notes.types use Key, Note
 from Rattle.web_file.specs.Notes use asked
-from Rattle.web_file.specs.Rules use AllCameFrom, Heard, IsNoteAnswer, Between, FetchedIn, Found, Hearing, IsApart, IsOver, IsReady, Saying, Says, Wants, missing, most, read, stale, too_large, unread
+from Rattle.web_file.specs.Rules use AllCameFrom, AreKeys, Heard, IsNoteAnswer, Between, FetchedIn, Found, Hearing, IsApart, IsOver, IsReady, Saying, Says, Wants, missing, most, read, stale, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Added, IsWrite, Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from RattleDenotation.Platform use Exchange
@@ -113,6 +113,10 @@ Logs before bytes after = (call : Exchange) × IsWrite 1 bytes call × Added bef
 
 abbrev pub HeardFromNowOn : Run → (input : List ℕ) → Type 0
 HeardFromNowOn run input = FromNowOn run λ now. Heard now input
+
+-- token の表は、この実行の間ずっと `keys`
+abbrev pub KeysFromNowOn : Run → List Key → Type 0
+KeysFromNowOn run keys = FromNowOn run λ now. AreKeys now keys
 
 -- どの note にも出どころがある
 abbrev pub AreHonest : Run → List Note → Type 0

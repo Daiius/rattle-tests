@@ -14,8 +14,8 @@ pub from Rattle.files.specs use is_file_name, largest
 pub from Rattle.journal.specs use line
 pub from Rattle.std.specs.System.Fs.Clauses use IsWrite, MayDo
 pub from RattleDescriptions.Io.Known use HasMade, Run
-pub from Rattle.web_file.specs.Notes use caller_of, keys, shows_body
+pub from Rattle.web_file.specs.Notes use caller_of, shows_body
 pub from Rattle.web_file.specs.Rules use IsClaim, Kept, Serving, file_answer
 pub from Rattle.web_file.specs.Steps use
-    AllBegun, Answers, Beside, Came, Checks, IsBetween, IsDone, Logs, SaidAll, FetchedFromNowOn, HasBegun, HasRoom, IsSame, IsWritable, Keeps, Tells, WantedFromNowOn,
+    KeysFromNowOn, AllBegun, Answers, Beside, Came, Checks, IsBetween, IsDone, Logs, SaidAll, FetchedFromNowOn, HasBegun, HasRoom, IsSame, IsWritable, Keeps, Tells, WantedFromNowOn,
     AnswersNote, AreHonest, HeardFromNowOn, found_as, room, run_of

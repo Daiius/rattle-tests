@@ -9,6 +9,9 @@ from Rattle.answers.specs use file_too_large, head_of, is_ready, late_answer, pe
 from Rattle.dates.specs use noted, stamped
 from Rattle.journal.specs use line as log_line
 from Rattle.files.specs use largest, located, outside, partial_page, path_of, tagged_page
+from Rattle.keys.specs use AreSound, IsAmong
+from Rattle.notes.specs use holder
+from Rattle.notes.types use Key
 from Rattle.request.specs use Asked, asks_range, line, text
 from Rattle.std.specs.System.Fs.Clauses use IsAccept, IsClose, IsOpenWith, IsRead, IsWrite
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate, IsShutdown
@@ -20,7 +23,7 @@ from Rattle.web_file.specs.Rules use
     Between, CanSend, Fetched, FetchedIn, Found, Hearing, IsNext, IsOver, IsReady, Loading, MayDescribe, MayHear, MayLoad, MayLog, MaySay, OpensFile,
     Responds, Saying, Says, Serving, Wants, accept_flags, accepted, heard, checked, accepts, address, adds, answered, answering, asks_clock, begins, binds, blocks,
     catches, closes, creates, dates, described, describes, drains, failed, file_answer, fixed, from_file, from_notes, full, hears, listening, listens,
-    loaded, loads, logs, missing, no_file, no_status, not_file, opens, oversized, read, refused, reuses, said, says, sent, sets_up, shuts, skipped,
+    AreKeys, LoadingKeys, OpensKeys, keys_loaded, keys_opened, loaded, loads, loads_keys, opens_keys, logs, missing, no_file, no_status, not_file, opens, oversized, read, refused, reuses, said, says, sent, sets_up, shuts, skipped,
     stale, stop_signals, stops, tag_for, timed, timed_out, too_large, too_large_answer, unread, waits, watches, watches_again, whole
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, a_start, history, then_call
@@ -33,7 +36,7 @@ from std.Bool use Bool, false, true
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- 印と中身の順（reads_before_tag、tags_directory、tags_too_large、rounds_time、forgets_size）
 
@@ -82,7 +85,7 @@ unready_gets_408 _ input _ _ unready short (from_file _ _ _ _ _ ready _ _ _) = a
 fixed_page_or_408 : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → asked input ≡ none → wanted input ≡ none
     → Responds log input stays response → (response ≡ respond stays input) ⊎ (response ≡ late_answer input)
 fixed_page_or_408 _ _ _ _ _ _ timed_out = inr refl
-fixed_page_or_408 _ _ _ _ no_note _ (from_notes _ _ _ (_, _, is, _, _)) = absurd (cc only (no_note, is))
+fixed_page_or_408 _ _ _ _ no_note _ (from_notes _ _ _ (_, _, _, is, _, _, _)) = absurd (cc only (no_note, is))
 fixed_page_or_408 _ _ _ _ _ _ (fixed _ _ _ _) = inl refl
 fixed_page_or_408 _ _ _ _ _ nothing (from_file _ _ _ _ _ _ _ is _) = absurd (cc only (nothing, is))
 
@@ -126,16 +129,16 @@ answers_the_file : (log : Log) (input : List ℕ) (stays : Bool) (response name 
     → (response ≡ late_answer input) ⊎ ((asked : List ℕ) × (body : Bool) × (file : ℕ) × (found : Found) × (wanted input ≡ some (asked, body))
       × FetchedIn log file asked found × (response ≡ file_answer stays input asked body found))
 answers_the_file _ _ _ _ _ _ _ _ timed_out = inl refl
-answers_the_file _ _ _ _ _ _ no_note _ (from_notes _ _ _ (_, _, is, _, _)) = absurd (cc only (no_note, is))
+answers_the_file _ _ _ _ _ _ no_note _ (from_notes _ _ _ (_, _, _, is, _, _, _)) = absurd (cc only (no_note, is))
 answers_the_file _ _ _ _ _ _ _ is (fixed _ _ _ nothing) = absurd (cc only (is, nothing))
 answers_the_file _ _ _ _ _ _ _ _ (from_file _ name body file found _ _ wants fetched) =
     inr (name, body, file, found, wants, fetched, refl)
 
 -- ---- どの system call にも、許される理由がある（opens_unasked、shuts_after_cut、sends_when_late）
 
--- file を開けるのは、頼まれた名前だけ。ほかのどの規則も、`openat` を許さない
+-- file を開けるのは、頼まれた名前と、始めの 1 回の `keys` だけ。ほかのどの規則も、`openat` を許さない
 opens_only_wanted : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "openat" → IsNext earlier call session
-    → (name : List ℕ) × OpensFile name call × Wants earlier name
+    → ((name : List ℕ) × OpensFile name call × Wants earlier name) ⊎ (OpensKeys call × (session ≡ 1))
 opens_only_wanted _ _ _ is (sets_up blocks) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up catches) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
@@ -150,7 +153,9 @@ opens_only_wanted _ _ _ is (creates it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (stops _ it) = absurd (cc only (is, it.0))
 opens_only_wanted _ _ _ is (begins it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (accepts _ it) = absurd (cc only (is, it))
-opens_only_wanted _ _ _ _ (opens name it wants) = (name, it, wants)
+opens_only_wanted _ _ _ _ (opens name it wants) = inl (name, it, wants)
+opens_only_wanted _ _ _ _ (opens_keys it first) = inr (it, first)
+opens_only_wanted _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -180,6 +185,8 @@ writes_only_answers _ _ _ is (stops _ it) = absurd (cc only (is, it.0))
 writes_only_answers _ _ _ is (begins it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
 writes_only_answers _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 writes_only_answers _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -209,6 +216,8 @@ shuts_only_after_all _ _ _ _ (stops descriptor it) = (descriptor, inr it)
 shuts_only_after_all _ _ _ is (begins it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -218,6 +227,39 @@ shuts_only_after_all _ _ _ _ (shuts descriptor it may) = (descriptor, inl (it, m
 shuts_only_after_all _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (dates it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (closes _ it) = absurd (cc only (is, it))
+
+-- **token の表は、session 1 で `keys` を開き、終わりまで読んで得たもの。** 最後の呼び出しは、同じ descriptor からの read で、0 を返している。
+-- どの行の token も 32 文字以上で、その token で引けば、その行の利用者になる
+table_from_file : (log : Log) (keys : List Key) → AreKeys log keys
+    → (opening last : Exchange) × (middle later : List Exchange) × (descriptor size : ℕ)
+      × (opening ∷ middle ++ last ∷ later ≡ history 1 log)
+      × IsOpenWith 0xa0900 0 (text "keys" ++ [ 0 ]) opening × (opening.result ≡ pos descriptor)
+      × IsRead descriptor size last × (last.result ≡ pos 0)
+      × ((key : Key) → IsAmong key keys → (32 ≤ length key.token) × (holder keys key.token ≡ some key.user))
+table_from_file log keys (calls, later, descriptor, size, contents, last, joined, loading, isread, ended, _, sound, one_owner) =
+    let (opening, middle, is, opens_it, answers) = starts_at calls descriptor contents loading in
+    (opening, last, middle, later, descriptor, size, ap (λ it. it ++ last ∷ later) (sym is) ∙ joined, opens_it, answers, isread, ended,
+      λ key among. (long keys key sound among, one_owner key among))
+  where
+    starts_at : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) → LoadingKeys calls descriptor contents
+        → (opening : Exchange) × (middle : List Exchange) × (calls ≡ opening ∷ middle)
+          × IsOpenWith 0xa0900 0 (text "keys" ++ [ 0 ]) opening × (opening.result ≡ pos descriptor)
+    starts_at _ _ _ (keys_opened opening _ opens_it answers) = (opening, [], refl, opens_it, answers)
+    starts_at _ _ _ (keys_loaded calls descriptor contents _ _ call before _ _) =
+        let (opening, middle, is, opens_it, answers) = starts_at calls descriptor contents before in
+        (opening, middle ++ [ call ], ap (◌++ [ call ]) is, opens_it, answers)
+    long : (keys : List Key) (key : Key) → AreSound keys → IsAmong key keys → 32 ≤ length key.token
+    long [] _ _ never = elim never [ ]
+    long (one ∷ _) _ (this, _) (inl same) = subst (λ (it : Key). 32 ≤ length it.token) same this.0
+    long (_ ∷ rest) key (_, others) (inr later) = long rest key others later
+
+-- 読み進めるごとに、その read が返した bytes が後ろに付く。`keys` から読む以外の呼び出しは混ざらない
+reads_the_table : (calls : List Exchange) (descriptor : ℕ) (contents : List ℕ) → LoadingKeys calls descriptor contents
+    → ((opening : Exchange) × (calls ≡ [ opening ]) × (contents ≡ []))
+      ⊎ ((before : List Exchange) × (sofar : List ℕ) × (size count : ℕ) × (call : Exchange) × (calls ≡ before ++ [ call ])
+        × LoadingKeys before descriptor sofar × IsRead descriptor size call × (call.result ≡ pos (suc count)) × (contents ≡ sofar ++ bytes_read call))
+reads_the_table _ _ _ (keys_opened opening _ _ _) = inl (opening, refl, refl)
+reads_the_table _ _ _ (keys_loaded before _ sofar size count call loading it more) = inr (before, sofar, size, count, call, refl, loading, it, more, refl)
 
 -- 大きさと更新時刻を調べられるのは、開いた直後の file だけ
 describes_only_opened : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "fstat" → IsNext earlier call session
@@ -237,6 +279,8 @@ describes_only_opened _ _ _ is (stops _ it) = absurd (cc only (is, it.0))
 describes_only_opened _ _ _ is (begins it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ _ (describes descriptor it may) = (descriptor, it, may)
 describes_only_opened _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -247,11 +291,11 @@ describes_only_opened _ _ _ is (drains _ _ it _) = absurd (cc only (is, it.reque
 describes_only_opened _ _ _ is (dates it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (closes _ it) = absurd (cc only (is, it))
 
--- 読めるのは、時間内の受信か、開いた file か、応答のあとの読み捨てか、のどれかだけ
+-- 読めるのは、受信か、開いた file か、応答のあとの読み捨てか、始めに開いた `keys` か、のどれかだけ
 reads_for_a_reason : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "read" → IsNext earlier call session
     → (descriptor size : ℕ) × IsRead descriptor size call
       × (MayHear earlier session descriptor ⊎ (MayLoad (history session earlier) descriptor size
-        ⊎ IsOver (history session earlier) descriptor))
+        ⊎ (IsOver (history session earlier) descriptor ⊎ ((contents : List ℕ) × LoadingKeys (history session earlier) descriptor contents))))
 reads_for_a_reason _ _ _ is (sets_up blocks) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up catches) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
@@ -267,13 +311,15 @@ reads_for_a_reason _ _ _ is (stops _ it) = absurd (cc only (is, it.0))
 reads_for_a_reason _ _ _ is (begins it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (opens _ it _) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ _ (loads_keys descriptor size contents it loading) = (descriptor, size, it, inr (inr (inr (contents, loading))))
 reads_for_a_reason _ _ _ _ (hears descriptor size it may) = (descriptor, size, it, inl may)
 reads_for_a_reason _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ _ (loads descriptor size it may) = (descriptor, size, it, inr (inl may))
 reads_for_a_reason _ _ _ is (says _ _ it _) = absurd (cc only (is, it.request))
 reads_for_a_reason _ _ _ is (logs _ it _) = absurd (cc only (is, it.request))
 reads_for_a_reason _ _ _ is (shuts _ it _) = absurd (cc only (is, it.0))
-reads_for_a_reason _ _ _ _ (drains descriptor size it may) = (descriptor, size, it, inr (inr may))
+reads_for_a_reason _ _ _ _ (drains descriptor size it may) = (descriptor, size, it, inr (inr (inl may)))
 reads_for_a_reason _ _ _ is (dates it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (closes _ it) = absurd (cc only (is, it))
 

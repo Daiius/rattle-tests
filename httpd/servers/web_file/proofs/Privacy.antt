@@ -3,60 +3,102 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Privacy ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.answers.specs use late_answer
+from Rattle.keys.specs use IsTable
+from Rattle.keys.specs.Lemmas.Only use same_table
 from Rattle.notes.specs use answer, holder, view
 from Rattle.notes.specs.Lemmas.Alone use same_answer
-from Rattle.notes.types use Add, Ask, Note, Stranger
+from Rattle.notes.types use Add, Ask, Key, Note, Stranger
 from Rattle.replies.specs use written
 from Rattle.request.specs use bearer
 from Rattle.request.specs.Text use text
-from Rattle.web_file.specs.Notes use asked, caller_of, keys, shows_body
-from Rattle.web_file.specs.Rules use AllCameFrom, CameFrom, Hearing, IsNoteAnswer, IsReady, Responds, fixed, from_file, from_notes, timed_out
+from Rattle.web_file.specs.Notes use asked, caller_of, shows_body
+from Rattle.web_file.specs.Rules use AllCameFrom, AreKeys, CameFrom, Hearing, IsNoteAnswer, IsReady, LoadingKeys, Responds, fixed, from_file, from_notes, keys_loaded, keys_opened, timed_out
+from Rattle.std.specs.System.Io use bytes_read
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, history
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ◌++◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, true, ◌++◌, ◌∷◌, ◌≡◌
+from RattleIntegers.Integer use negsuc, pos
+from std.List use append-nil, append_assoc
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, sym, ◌∙◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 -- その note は `user` のもので、**`user` の token を持つリクエストが、ある接続に最後まで届いて、この中身の追加を頼んでいる**。
 -- `CameFrom` を使わずに書き下す。同じ定義を使うと、定義の間違いに一緒に引っかかる
-abbrev pub AddedBy : (log : Log) (user : ℕ) → Note → Type 0
-AddedBy log user note =
+abbrev pub AddedBy : (log : Log) (keys : List Key) (user : ℕ) → Note → Type 0
+AddedBy log keys user note =
     (note.owner ≡ user)
     × (connection descriptor : ℕ) × (calls later : List Exchange) × (input token : List ℕ)
     × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
     × (bearer input ≡ Some token) × (holder keys token ≡ Some user) × (asked input ≡ Some (Add note.words))
 
-abbrev pub AllMine : (log : Log) (user : ℕ) → List Note → Type 0
-AllMine _ _ [] = Unit {0}
-AllMine log user (note ∷ rest) = AddedBy log user note × AllMine log user rest
+abbrev pub AllMine : (log : Log) (keys : List Key) (user : ℕ) → List Note → Type 0
+AllMine _ _ _ [] = Unit {0}
+AllMine log keys user (note ∷ rest) = AddedBy log keys user note × AllMine log keys user rest
 
 -- 送り主が分かったなら、token を 1 つ名乗り、それが表にある
-by_token : (input : List ℕ) (user : ℕ) → caller_of input ≡ Some user → (token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
-by_token input user is = go (bearer input) refl is
+-- この形の呼び出しが続く間に読んだ byte。session 1 の履歴だけから計算できる
+so_far : List Exchange → List ℕ
+so_far [] = []
+so_far (call ∷ rest) = elim call.result [ pos n ↦ elim n [ suc _ ↦ bytes_read call ++ so_far rest | zero ↦ [] ] | negsuc _ ↦ [] ]
+
+go_on : (call : Exchange) (rest : List Exchange) (n : ℕ) → call.result ≡ pos (suc n) → so_far (call ∷ rest) ≡ bytes_read call ++ so_far rest
+unfolding so_far
+go_on call rest n is = ap (λ it. elim it [ pos n ↦ elim n [ suc _ ↦ bytes_read call ++ so_far rest | zero ↦ [] ] | negsuc _ ↦ [] ]) is
+
+stop_here : (call : Exchange) (rest : List Exchange) → call.result ≡ pos 0 → so_far (call ∷ rest) ≡ []
+unfolding so_far
+stop_here call rest is = ap (λ it. elim it [ pos n ↦ elim n [ suc _ ↦ bytes_read call ++ so_far rest | zero ↦ [] ] | negsuc _ ↦ [] ]) is
+
+read_so_far : (calls rest : List Exchange) (descriptor : ℕ) (contents : List ℕ) → LoadingKeys calls descriptor contents
+    → so_far (drop 1 (calls ++ rest)) ≡ contents ++ so_far rest
+read_so_far _ _ _ _ (keys_opened _ _ _ _) = refl
+read_so_far _ rest _ _ (keys_loaded calls descriptor contents _ count call before _ some_read) =
+    ap (λ it. so_far (drop 1 it)) (append_assoc calls (call ∷ []) rest)
+    ∙ read_so_far calls (call ∷ rest) descriptor contents before
+    ∙ ap (λ it. contents ++ it) (go_on call rest count some_read)
+    ∙ sym (append_assoc contents (bytes_read call) (so_far rest))
+
+-- **token の表は、動いている間ずっと 1 つ。**
+pub one_table : (log : Log) (one other : List Key) → AreKeys log one → AreKeys log other → one ≡ other
+one_table log one other (calls, later, descriptor, _, contents, last, joined, loading, _, ended, table, sound, _)
+    (calls2, later2, descriptor2, _, contents2, last2, joined2, loading2, _, ended2, table2, sound2, _) =
+    same_table contents one other table
+      (subst (λ it. IsTable it other) (sym (all_read calls2 last2 later2 descriptor2 contents2 joined2 loading2 ended2) ∙ all_read calls last later descriptor contents joined loading ended) table2)
+      sound sound2
+  where
+    all_read : (calls : List Exchange) (last : Exchange) (later : List Exchange) (descriptor : ℕ) (contents : List ℕ)
+        → calls ++ last ∷ later ≡ history 1 log → LoadingKeys calls descriptor contents → last.result ≡ pos 0
+        → so_far (drop 1 (history 1 log)) ≡ contents
+    all_read calls last later descriptor contents joined loading ended =
+        ap (λ it. so_far (drop 1 it)) (sym joined) ∙ read_so_far calls (last ∷ later) descriptor contents loading
+        ∙ ap (λ it. contents ++ it) (stop_here last later ended) ∙ append-nil contents
+
+by_token : (keys : List Key) (input : List ℕ) (user : ℕ) → caller_of keys input ≡ Some user → (token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
+by_token keys input user is = go (bearer input) refl is
   where
     go : (sent : Option (List ℕ)) → bearer input ≡ sent → elim sent [ Some token ↦ holder keys token | None ↦ None ] ≡ Some user
         → (token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
     go (Some token) sent known = (token, sent, known)
     go None _ never = absurd (cc only never)
 
-added_by : (log : Log) (user : ℕ) (note : Note) → note.owner ≡ user → CameFrom log note → AddedBy log user note
-added_by log user note owned (input, (connection, descriptor, calls, later, joined, hearing, ready), caller, asks) =
-    let (token, sent, known) = by_token input user (caller ∙ ap Some owned) in
+added_by : (log : Log) (keys : List Key) (user : ℕ) (note : Note) → AreKeys log keys → note.owner ≡ user → CameFrom log note → AddedBy log keys user note
+added_by log keys user note now owned (input, then, (connection, descriptor, calls, later, joined, hearing, ready), known_then, caller, asks) =
+    let (token, sent, known) = by_token keys input user (ap (λ it. caller_of it input) (one_table log keys then now known_then) ∙ caller ∙ ap Some owned) in
     (owned, connection, descriptor, calls, later, input, token, joined, hearing, ready, sent, known, asks)
 
 mine : (user : ℕ) → List Note → List Note
 mine _ [] = []
 mine user (note ∷ rest) = cond (eqb note.owner user) (note ∷ mine user rest) (mine user rest)
 
-are_mine : (log : Log) (user : ℕ) (notes : List Note) → AllCameFrom log notes → AllMine log user (mine user notes)
+are_mine : (log : Log) (keys : List Key) (user : ℕ) (notes : List Note) → AreKeys log keys → AllCameFrom log notes → AllMine log keys user (mine user notes)
 unfolding mine
-are_mine _ _ [] _ = tt
-are_mine log user (note ∷ rest) (this, others) = go (eqb note.owner user) refl (are_mine log user rest others)
+are_mine _ _ _ [] _ _ = tt
+are_mine log keys user (note ∷ rest) known (this, others) = go (eqb note.owner user) refl (are_mine log keys user rest known others)
   where
-    go : (b : Bool) → eqb note.owner user ≡ b → AllMine log user (mine user rest) → AllMine log user (cond b (note ∷ mine user rest) (mine user rest))
-    go true is later = (added_by log user note (grind only is) this, later)
+    go : (b : Bool) → eqb note.owner user ≡ b → AllMine log keys user (mine user rest) → AllMine log keys user (cond b (note ∷ mine user rest) (mine user rest))
+    go true is later = (added_by log keys user note known (grind only is) this, later)
     go false _ later = later
 
 same_view : (user : ℕ) (notes : List Note) → view user (mine user notes) ≡ view user notes
@@ -79,30 +121,34 @@ only_note_answers _ _ _ _ _ is (fixed _ _ nothing _) = absurd (cc only (is, noth
 only_note_answers _ _ _ _ _ is (from_file _ _ _ _ _ _ nothing _ _) = absurd (cc only (is, nothing))
 
 -- **本人への応答は、本人が自分の token で追加した note だけから決まる。** ほかの人の note は、応答の byte 列に何の影響も与えない
-pub only_mine : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (user : ℕ)
-    → caller_of input ≡ Some user → IsNoteAnswer log input stays response
-    → (ask : Ask) × (own : List Note) × (asked input ≡ Some ask) × AllMine log user own
+pub only_mine : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (keys : List Key) (user : ℕ)
+    → AreKeys log keys → caller_of keys input ≡ Some user → IsNoteAnswer log input stays response
+    → (ask : Ask) × (own : List Note) × (asked input ≡ Some ask) × AllMine log keys user own
       × (response ≡ written stays (shows_body input) (answer (Some user) own ask))
-only_mine log input stays response user is (ask, notes, asks, all, answers) =
-    (ask, mine user notes, asks, are_mine log user notes all,
-      answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) is
+only_mine log input stays response keys user known is (ask, notes, then, asks, all, known_then, answers) =
+    (ask, mine user notes, asks, are_mine log keys user notes known all,
+      answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) (ap (λ it. caller_of it input) (one_table log then keys known_then known) ∙ is)
       ∙ ap (written stays (shows_body input)) (same_answer user ask notes (mine user notes) (sym (same_view user notes))))
 
 -- **token のない人、知らない token の人への応答は、note によらず同じ 401**
-pub nothing_to_strangers : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ)
-    → caller_of input ≡ None → IsNoteAnswer log input stays response → response ≡ written stays (shows_body input) Stranger
-nothing_to_strangers _ input stays _ is (ask, notes, _, _, answers) =
-    answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) is
+pub nothing_to_strangers : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (keys : List Key)
+    → AreKeys log keys → caller_of keys input ≡ None → IsNoteAnswer log input stays response → response ≡ written stays (shows_body input) Stranger
+nothing_to_strangers log input stays _ keys known is (ask, notes, then, _, _, known_then, answers) =
+    answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) (ap (λ it. caller_of it input) (one_table log then keys known_then known) ∙ is)
 
 -- HEAD への応答にだけ、本文がない
 head_only : (shows_body (text "HEAD /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ false) × (shows_body (text "GET /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ true)
     × (shows_body (text "HEADS /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ true)
 head_only = (refl, refl, refl)
 
--- 試すための token の表
-who : (caller_of (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer ann-token\r\n\r\n") ≡ Some 1)
-    × (caller_of (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer bob-token\r\n\r\n") ≡ Some 2)
-    × (caller_of (text "GET /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ None)
+-- 例
+example : List Key
+example = record { token = text "ann-token"; user = 1 } ∷ record { token = text "bob-token"; user = 2 } ∷ []
+
+who : (caller_of example (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer ann-token\r\n\r\n") ≡ Some 1)
+    × (caller_of example (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer bob-token\r\n\r\n") ≡ Some 2)
+    × (caller_of example (text "GET /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ None)
+unfolding example
 who = (refl, refl, refl)
 
 -- 決まったページと file は、note の場所でないときにだけ返す

@@ -1,0 +1,64 @@
+-- 表の後ろに 1 行足しても、表の性質が保たれること。
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.keys.specs use AreSound, HasOneOwner, IsAmong, IsSound
+from Rattle.notes.specs use holder
+from Rattle.notes.types use Key
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, take, true, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?, length
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub parted : (index : ℕ) (bytes : List ℕ) (byte : ℕ) → get_elem? bytes index ≡ Some byte
+    → bytes ≡ take index bytes ++ byte ∷ drop 1 (drop index bytes)
+parted _ [] _ is = absurd (cc only is)
+parted zero (first ∷ rest) byte is = grind only is
+parted (suc index) (first ∷ rest) byte is = ap (λ it. first ∷ it) (parted index rest byte is)
+
+pub still_sound : (keys : List Key) (key : Key) → AreSound keys → IsSound key → AreSound (keys ++ key ∷ [])
+still_sound [] _ _ new = (new, tt)
+still_sound (_ ∷ rest) key (this, others) new = (this, still_sound rest key others new)
+
+-- 前の行に見つかれば、後ろに足しても変わらない
+found_before : (keys more : List Key) (sent : List ℕ) (user : ℕ) → holder keys sent ≡ Some user → holder (keys ++ more) sent ≡ Some user
+found_before [] _ _ _ is = absurd (cc only is)
+found_before (one ∷ rest) more sent user is = go (list_eq eqb one.token sent) (found_before rest more sent user) is
+  where
+    go : (b : Bool) → (holder rest sent ≡ Some user → holder (rest ++ more) sent ≡ Some user)
+        → cond b (Some one.user) (holder rest sent) ≡ Some user → cond b (Some one.user) (holder (rest ++ more) sent) ≡ Some user
+    go true _ it = it
+    go false later it = later it
+
+found_last : (keys : List Key) (key : Key) → holder keys key.token ≡ None → holder (keys ++ key ∷ []) key.token ≡ Some key.user
+found_last [] key _ = ap (λ b. cond b (Some key.user) None) (list_eq_itself eqb key.token (λ _. grind))
+found_last (one ∷ rest) key is = go (list_eq eqb one.token key.token) (found_last rest key) is
+  where
+    go : (b : Bool) → (holder rest key.token ≡ None → holder (rest ++ key ∷ []) key.token ≡ Some key.user)
+        → cond b (Some one.user) (holder rest key.token) ≡ None
+        → cond b (Some one.user) (holder (rest ++ key ∷ []) key.token) ≡ Some key.user
+    go true _ it = absurd (cc only it)
+    go false later it = later it
+
+among : (keys : List Key) (key it : Key) → IsAmong it (keys ++ key ∷ []) → IsAmong it keys ⊎ (key ≡ it)
+among [] _ _ (inl same) = inr same
+among [] _ _ (inr later) = elim later [ ]
+among (_ ∷ _) _ _ (inl same) = inl (inl same)
+among (_ ∷ rest) key it (inr later) = elim (among rest key it later) [ inl before ↦ inl (inr before) | inr last ↦ inr last ]
+
+-- **まだ表にない token の行を足しても、1 つの token は 1 人だけを指す**
+pub still_one_owner : (keys : List Key) (key : Key) → HasOneOwner keys → holder keys key.token ≡ None → HasOneOwner (keys ++ key ∷ [])
+still_one_owner keys key all new it where_ = elim (among keys key it where_) [
+    | inl before ↦ found_before keys (key ∷ []) it.token it.user (all it before)
+    | inr last ↦ subst (λ one. holder (keys ++ key ∷ []) one.token ≡ Some one.user) last (found_last keys key new)
+  ]
+
+pub unknown : (keys : List Key) (sent : List ℕ) (found : Option ℕ) → found ≡ holder keys sent
+    → elim found [ Some _ ↦ true | None ↦ false ] ≡ false → holder keys sent ≡ None
+unknown _ _ None is _ = sym is
+unknown _ _ (Some _) _ is = absurd (cc only is)
+
+pub nothing_left : (rest : List ℕ) → length rest ≤ 0 → rest ≡ []
+nothing_left [] _ = refl
+nothing_left (_ ∷ _) is = absurd (omega only is)

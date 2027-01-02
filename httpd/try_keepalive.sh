@@ -11,7 +11,7 @@ if [ "${2:-}" != inside ]; then
   exec timeout 60 unshare -rn "$PWD/httpd/try_keepalive.sh" "$server" inside
 fi
 ip link set lo up
-site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big; echo 'a {}' > $site/public/a.css
+site=$(mktemp -d); mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big; echo 'a {}' > $site/public/a.css
 (cd $site; exec $BIN > log) & pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $site' EXIT
 sleep 0.5

@@ -2,9 +2,9 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.notes.specs use added, after, fits, has_room, view
-from Rattle.notes.types use Add, Ask, Elsewhere, Misused, Note, One, Unmeasured, Whole
+from Rattle.notes.types use Add, Ask, Elsewhere, Key, Misused, Note, One, Unmeasured, Whole
 from Rattle.web_file.specs.Notes use asked, caller_of
-from Rattle.web_file.specs.Rules use AllCameFrom, CameFrom, Heard
+from Rattle.web_file.specs.Rules use AllCameFrom, AreKeys, CameFrom, Heard
 from RattleDescriptions.Io.Sessions use Log
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
 from std.Path use refl
@@ -14,11 +14,11 @@ at_end _ [] _ _ new = (new, tt)
 at_end log (_ ∷ rest) note (this, others) new = (this, at_end log rest note others new)
 
 -- **表に増えるのは、いまのリクエストが頼んだ note だけ**
-pub stays_honest : (log : Log) (input : List ℕ) (notes : List Note) (ask : Ask)
-    → Heard log input → asked input ≡ Some ask → AllCameFrom log notes → AllCameFrom log (after (caller_of input) notes ask)
-stays_honest log input notes ask heard is all = go (caller_of input) ask refl is
+pub stays_honest : (log : Log) (input : List ℕ) (keys : List Key) (notes : List Note) (ask : Ask)
+    → Heard log input → AreKeys log keys → asked input ≡ Some ask → AllCameFrom log notes → AllCameFrom log (after (caller_of keys input) notes ask)
+stays_honest log input keys notes ask heard known is all = go (caller_of keys input) ask refl is
   where
-    go : (caller : Option ℕ) (ask : Ask) → caller_of input ≡ caller → asked input ≡ Some ask → AllCameFrom log (after caller notes ask)
+    go : (caller : Option ℕ) (ask : Ask) → caller_of keys input ≡ caller → asked input ≡ Some ask → AllCameFrom log (after caller notes ask)
     go None _ _ _ = all
     go (Some _) Whole _ _ = all
     go (Some _) (One _) _ _ = all
@@ -28,5 +28,5 @@ stays_honest log input notes ask heard is all = go (caller_of input) ask refl is
     go (Some user) (Add words) owner asks = fit (fits words && has_room (view user notes))
       where
         fit : (b : Bool) → AllCameFrom log (cond b (notes ++ record { owner = user; words = words } ∷ []) notes)
-        fit true = at_end log notes _ all (input, heard, owner, asks)
+        fit true = at_end log notes _ all (input, keys, heard, known, owner, asks)
         fit false = all

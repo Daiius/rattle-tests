@@ -12,13 +12,14 @@ use answers::{file_too_large, is_ready, persists, respond, late_answer, wanted};
 use asks::asked;
 use dates::{LINE, NOTE, note, read_date, stamp};
 use files::{LARGEST, PAGE, TAG, append, build_not_the_same, build_outside, build_partial, build_tagged, build_unmodified, locate, write_tag};
+use keys::read_keys;
 use journal::{LONGEST, line};
 use notes::{Key, Note, holder, respond as reply_to};
 use replies::write;
 use listening::Listening;
 use request::{asks_range, bearer, lacks_tag, modified_since, names_tag, unmodified_since};
 use std::cell::{Cell, HasKey, KeyedCell, Seen};
-use std::fs::logged::{FileSession, Logged, file_session};
+use std::fs::logged::{FileSession, Logged, file_session, open_with};
 use std::future::Future;
 use std::io::{Error, StdoutSession, stdout_session};
 use std::net::Shutdown;
@@ -442,32 +443,49 @@ struct Book {
     keys: Vec<Key>,
     table: KeyedCell<Table>,
     of: Seen<Listener>,
-    ghost known: { keys ≡ specs.keys },
+    ghost known: { specs.KeysFromNowOn (specs.run_of of.1.file) keys },
     ghost same: { specs.run_of table.first.of.1.file ≡ specs.run_of of.1.file },
 }
 
-fn key(token: &[u8], user: u64) -> Key
-    ensures { result ≡ record { token = token.now; user = user } }
+/// token の表を、`keys` という file から読む。読めないか、正しくなければ `None`。**最初の system call として呼ぶ。**
+fn load_keys() -> Option<Vec<Key>>
+    requires io { io.old ≡ [] }
+    always io { specs.Kept specs.Serving io.log }
+    ensures { elim result [ Some keys ↦ specs.KeysFromNowOn this-call.ends keys | None ↦ ⊤ ] }
 {
-    let mut copy = Vec::new();
-    copy.extend_from_slice(token);
-    Key { token: copy, user }
+    let Ok(mut file) = open_with(b"keys\0", OPEN_FLAGS, 0) else {
+        return None;
+    };
+    let mut contents = Box::new([0; LARGEST]);
+    let mut count = 0;
+    while count < LARGEST {
+        let (_, free) = contents.split_at_mut(count);
+        match file.read(free) {
+            Ok(0) => {
+                let _ = file.close();
+                return read_keys(contents.split_at(count).0);
+            }
+            Ok(more) => count += more,
+            Err(_) => break,
+        }
+    }
+    // 読めなくなったか、大きすぎて、終わりまで読めなかった
+    let _ = file.close();
+    None
 }
 
-/// まだ note のない表。token は、試すための決まった値
-fn empty_book(listener: &Listener) -> Book
+/// まだ note のない表
+fn empty_book(listener: &Listener, keys: Vec<Key>) -> Book
+    requires { specs.KeysFromNowOn (specs.run_of listener.now.file) keys }
     ensures { result.of.1 ≡ listener.now }
 {
-    let mut keys = Vec::new();
-    keys.push(key(b"ann-token", 1));
-    keys.push(key(b"bob-token", 2));
     let of = Seen::of(listener);
     Book { keys, table: KeyedCell::new(Table { notes: Vec::new(), of: of.clone() }), of }
 }
 
 /// 名乗った token の持ち主
 fn caller_of(book: &Book, request: &[u8]) -> Option<u64>
-    ensures { result ≡ specs.caller_of request.now }
+    ensures { result ≡ specs.caller_of book.now.keys request.now }
 {
     match bearer(request) {
         Some(token) => holder(&book.keys, token),
@@ -573,12 +591,15 @@ async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: 
 fn main() -> u8
     always io { specs.Kept specs.Serving io.log }
 {
+    let Some(keys) = load_keys() else {
+        return 1;
+    };
     let Some(mut listening) = Listening::start(&ADDRESS) else {
         return 1;
     };
     // 空いた slot がなく、まだ並んでいる接続があるか。次のリクエストを待つだけの会話は、これを見て終わる
     let crowded = Cell::new(false);
-    let book = empty_book(listening.listener());
+    let book = empty_book(listening.listener(), keys);
     let mut talks = Tasks::new();
     while let Some((number, connection)) = listening.next(&mut talks, &crowded) {
         // この接続の応答を書くログ

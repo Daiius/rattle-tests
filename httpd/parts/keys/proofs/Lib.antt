@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Meaning
+mod Table
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_lists
+from Rattle.keys.crate.needs use cut-returns-then-bytes-stop-goal, read_keys-loop-rest-preserved-goal, read_keys-returns-goal
+from Rattle.keys.crate.proofs.Table use nothing_left, parted, still_one_owner, still_sound, unknown
+from Rattle.keys.specs use AreSound, HasOneOwner, IsLine, IsSound, IsTable
+from Rattle.notes.types use Key
+from RattleGenerated.Prelude use List, [], ⊤, ◌++◌, ◌∷◌
+from std.List use append-nil, append_assoc
+from std.Option use none, some
+from std.Path use subst, sym
+
+pub ruleset default_tactic = (auto, with_lists, append-nil, append_assoc)
+
+pub cut-returns-then-bytes-stop {𝓁} : cut-returns-then-bytes-stop-goal {𝓁}
+cut-returns-then-bytes-stop known =
+    let it = parted known.loop-index.index known.args.bytes.now known.element-bytes.value known.element-bytes.is in
+    grind only (it, known.if-bytes-stop.is, known.split_at-before.ensures.front, known.split_at-before.ensures.rest, known.split_at.ensures.rest)
+
+-- 読んだ行を足しても、残りの行を続ければ file 全体の表になることは変わらない
+pub read_keys-loop-rest-preserved {𝓁} : read_keys-loop-rest-preserved-goal {𝓁}
+read_keys-loop-rest-preserved known =
+    let (whole, sound, one_owner) = known.loop-rest.invariant in
+    let keys = known.loop-rest.keys in
+    let (key, after) = known.in-Some.field-0 in
+    let (line, good) : IsLine known.loop-rest.rest.now key after.now × IsSound key =
+      subst (λ it. elim it [ | some it ↦ IsLine known.loop-rest.rest.now it.0 it.1.now × IsSound it.0 | none ↦ ⊤ ]) known.in-Some.is known.read_line-key.ensures.value in
+    let new = unknown keys key.token known.holder.result
+      (grind only (known.holder.ensures.value, known.deref.ensures.value, known.deref-2.ensures.value))
+      (grind only (known.is_some.ensures.value, known.if-is_some.is)) in
+    subst (λ (keys : List Key). ((more : List Key) → IsTable after.now more → IsTable known.args.contents.now (keys ++ more)) × AreSound keys × HasOneOwner keys)
+      (sym known.push.ensures.value)
+      ( (λ more rest. subst (IsTable known.args.contents.now) (sym (append_assoc keys (key ∷ []) more)) (whole (key ∷ more) (after.now, line, rest))),
+        still_sound keys key sound good,
+        still_one_owner keys key one_owner new )
+
+pub read_keys-returns {𝓁} : read_keys-returns-goal {𝓁}
+read_keys-returns known =
+    let (whole, sound, one_owner) = known.loop-rest.invariant in
+    let empty = nothing_left known.loop-rest.rest.now (grind only (known.len.ensures.value, known.loop-rest-test.is)) in
+    (subst (IsTable known.args.contents.now) (append-nil known.loop-rest.keys) (whole [] empty), sound, one_owner)

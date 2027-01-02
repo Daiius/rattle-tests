@@ -5,7 +5,7 @@
 
 ## law
 
-1. **他人の note を見せない。** 本人への応答は、本人が自分の token で追加した note だけから決まる。
+1. **他人の note を見せない。** 本人への応答は、本人が自分の token で追加した note だけから決まる。token の表は、起動時に読んだ `keys` という file のもので、動いている間は変わらない。
 2. **token のない人に、何も教えない。** note の場所への応答は、note によらず同じ 401。
 3. **どんなリクエストが来ても、panic で落ちない。**
 4. **`public/` の外の file を返さない。** 開くのは、届いたリクエストが指す、`public/` の中の名前だけ。
@@ -25,7 +25,7 @@
 
 | 仕様 | どの law のため |
 |---|---|
-| `Heard`・`CameFrom`・`IsNoteAnswer`・`Responds` | 1・2。file や決まったページの応答も残す。自由にすると、そこから note が漏れうる |
+| `AreKeys`・`Heard`・`CameFrom`・`IsNoteAnswer`・`Responds` | 1・2。file や決まったページの応答も残す。自由にすると、そこから note が漏れうる |
 | リクエストの区切り（`Between`・`Hearing`・`Saying`） | 1。同じ接続でも、リクエストごとに送り主が違うことがある。前の人の token で次の人に答えてはいけない |
 | `Wants`・`OpensFile`・`open_flags` | 4 |
 | `IsSetup`・`address`・`IsNext` の呼び出しの種類 | 5 |

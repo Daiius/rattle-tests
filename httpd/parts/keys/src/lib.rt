@@ -1,0 +1,78 @@
+//! 利用者と token の表を、file の中身から作る。1 行に `番号 token`。1 行でも正しくなければ、全体を断る。
+//! 何を保証しているかは `specs/Lib.antt` にある。file は開かない。
+
+#![targets("x86_64-linux")]
+#![total]
+
+use notes::{Key, holder};
+use std::digits::read_decimal;
+
+/// token の長さの下限。16 進で書いた 128 bit
+const SHORTEST: usize = 32;
+/// 利用者の番号の上限
+const MOST: u64 = 1_000_000_000;
+
+/// 最初の `stop` の前と後ろ。
+fn cut<'a>(bytes: &'a [u8], stop: u8) -> Option<(&'a [u8], &'a [u8])>
+    ensures { elim result [ Some it ↦ bytes.now ≡ it.0.now ++ stop ∷ it.1.now | None ↦ ⊤ ] }
+{
+    for index in 0..bytes.len() {
+        if bytes[index] == stop {
+            let (before, rest) = bytes.split_at(index);
+            return Some((before, rest.split_at(1).1));
+        }
+    }
+    None
+}
+
+/// 空白でも制御文字でもない ASCII の文字だけか。
+fn is_visible(token: &[u8]) -> bool
+    ensures { result ≡ true → specs.AreVisible token.now }
+{
+    for &byte in token {
+        if !(33 <= byte && byte <= 126) {
+            return false;
+        }
+    }
+    true
+}
+
+/// 最初の 1 行と、その残り。
+fn read_line<'a>(contents: &'a [u8]) -> Option<(Key, &'a [u8])>
+    ensures { elim result [ Some it ↦ specs.IsLine contents.now it.0 it.1.now × specs.IsSound it.0 | None ↦ ⊤ ] }
+{
+    let Some((digits, rest)) = cut(contents, b' ') else {
+        return None;
+    };
+    let Some((token, after)) = cut(rest, b'\n') else {
+        return None;
+    };
+    let Some(user) = read_decimal(digits, MOST) else {
+        return None;
+    };
+    if token.len() < SHORTEST || !is_visible(token) {
+        return None;
+    }
+    let mut copy = Vec::new();
+    copy.extend_from_slice(token);
+    Some((Key { token: copy, user }, after))
+}
+
+/// 表。形が違う行、短い token、同じ token の 2 回目があれば `None`。
+pub fn read_keys(contents: &[u8]) -> Option<Vec<Key>>
+    ensures { elim result [ Some keys ↦ specs.IsTable contents.now keys × specs.AreSound keys × specs.HasOneOwner keys | None ↦ ⊤ ] }
+{
+    let mut keys = Vec::new();
+    let mut rest = contents;
+    while rest.len() > 0 {
+        let Some((key, after)) = read_line(rest) else {
+            return None;
+        };
+        if holder(&keys, &key.token).is_some() {
+            return None;
+        }
+        keys.push(key);
+        rest = after;
+    }
+    Some(keys)
+}
