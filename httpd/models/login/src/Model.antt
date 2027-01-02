@@ -1,0 +1,141 @@
+-- Sessions as a function: the sessions, fresh random bytes and a request to a reply and the next sessions.
+-- What the note part does is left out: `passed` is what it is asked, and by whom.
+
+from Prim.Native.Nat use ℕ, suc
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+pub data Key : Type 0 where
+  key : (token : Bytes) (user : ℕ) → Key
+
+pub data Session : Type 0 where
+  session : (value : Bytes) (user : ℕ) → Session
+
+-- How a request says who sends it
+pub data Proof : Type 0 where
+  nothing : Proof
+  bearer : (token : Bytes) → Proof
+  cookie : (value : Bytes) → Proof
+  two_cookies : (value other : Bytes) → Proof
+  bearer_and_cookie : (token value : Bytes) → Proof
+
+-- The `Origin` field
+pub data From : Type 0 where
+  here : From
+  elsewhere : From
+  unsaid : From
+
+pub data Ask : Type 0 where
+  login : Ask
+  logout : Ask
+  read : Ask
+  add : Ask
+
+pub data Request : Type 0 where
+  request : (proof : Proof) (from_ : From) (ask : Ask) → Request
+
+pub data Who : Type 0 where
+  nobody : Who
+  user : (id : ℕ) → Who
+
+-- `given` is the value of `Set-Cookie`, `shown` the rest of the reply that depends on the request, `logged` the log's line
+pub data Reply : Type 0 where
+  reply : (status : ℕ) (passed : Who) (given shown logged : List Bytes) → Reply
+
+pub data Result : Type 0 where
+  result : (answer : Reply) (after : List Session) → Result
+
+abbrev pub same : (xs ys : Bytes) → Bool
+same [] [] = true
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+same [] (_ ∷ _) = false
+same (_ ∷ _) [] = false
+
+-- One user's sessions. At one more login, the oldest ends
+abbrev pub most_sessions : ℕ
+most_sessions = 2
+
+abbrev pub holder : List Key → Bytes → Who
+holder [] _ = nobody
+holder (key token id ∷ rest) sent = cond (same token sent) (user id) (holder rest sent)
+
+abbrev pub owner : List Session → Bytes → Who
+owner [] _ = nobody
+owner (session value id ∷ rest) sent = cond (same value sent) (user id) (owner rest sent)
+
+abbrev pub who : List Key → List Session → Proof → Who
+who _ _ nothing = nobody
+who keys _ (bearer token) = holder keys token
+who _ sessions (cookie value) = owner sessions value
+who _ _ (two_cookies _ _) = nobody
+who _ _ (bearer_and_cookie _ _) = nobody
+
+abbrev pub count : ℕ → List Session → ℕ
+count _ [] = 0
+count id (session _ owner ∷ rest) = cond (eqb owner id) (suc (count id rest)) (count id rest)
+
+abbrev pub drop_oldest : ℕ → List Session → List Session
+drop_oldest _ [] = []
+drop_oldest id (session value owner ∷ rest) = cond (eqb owner id) rest (session value owner ∷ drop_oldest id rest)
+
+abbrev pub make_room : ℕ → List Session → List Session
+make_room id sessions = cond (leb (suc (count id sessions)) most_sessions) sessions (drop_oldest id sessions)
+
+abbrev pub without : Bytes → List Session → List Session
+without _ [] = []
+without value (session other id ∷ rest) = cond (same other value) (without value rest) (session other id ∷ without value rest)
+
+abbrev pub refused : ℕ → List Session → Result
+refused status sessions = result (reply status nobody [] [] []) sessions
+
+abbrev pub begin_for : Who → (token fresh : Bytes) → List Session → Result
+begin_for nobody _ _ sessions = refused 401 sessions
+begin_for (user id) token fresh sessions = result (reply 201 nobody (fresh ∷ []) [] []) (make_room id sessions ++ session fresh id ∷ [])
+
+-- Only a token logs in
+abbrev pub logging_in : List Key → Bytes → Proof → List Session → Result
+logging_in _ _ nothing sessions = refused 401 sessions
+logging_in _ _ (cookie _) sessions = refused 401 sessions
+logging_in _ _ (two_cookies _ _) sessions = refused 401 sessions
+logging_in _ _ (bearer_and_cookie _ _) sessions = refused 401 sessions
+logging_in keys fresh (bearer token) sessions = begin_for (holder keys token) token fresh sessions
+
+abbrev pub is_here : From → Bool
+is_here here = true
+is_here elsewhere = false
+is_here unsaid = false
+
+-- A browser sends a cookie whoever asked for the request, but never a token by itself
+abbrev pub may_change : Proof → From → Bool
+may_change (cookie _) from_ = is_here from_
+may_change nothing _ = true
+may_change (bearer _) _ = true
+may_change (two_cookies _ _) _ = true
+may_change (bearer_and_cookie _ _) _ = true
+
+abbrev pub logging_out : Who → Proof → From → List Session → Result
+logging_out (user _) (cookie value) from_ sessions =
+  cond (is_here from_) (result (reply 204 nobody [] [] []) (without value sessions)) (refused 403 sessions)
+logging_out nobody _ _ sessions = refused 401 sessions
+logging_out (user _) nothing _ sessions = refused 401 sessions
+logging_out (user _) (bearer _) _ sessions = refused 401 sessions
+logging_out (user _) (two_cookies _ _) _ sessions = refused 401 sessions
+logging_out (user _) (bearer_and_cookie _ _) _ sessions = refused 401 sessions
+
+abbrev pub reading : Who → List Session → Result
+reading nobody sessions = refused 401 sessions
+reading (user id) sessions = result (reply 200 (user id) [] [] []) sessions
+
+abbrev pub adding : Who → Proof → From → List Session → Result
+adding nobody _ _ sessions = refused 401 sessions
+adding (user id) proof from_ sessions = cond (may_change proof from_) (result (reply 200 (user id) [] [] []) sessions) (refused 403 sessions)
+
+abbrev pub respond : List Key → List Session → Bytes → Request → Result
+respond keys sessions fresh (request proof _ login) = logging_in keys fresh proof sessions
+respond keys sessions _ (request proof from_ logout) = logging_out (who keys sessions proof) proof from_ sessions
+respond keys sessions _ (request proof _ read) = reading (who keys sessions proof) sessions
+respond keys sessions _ (request proof from_ add) = adding (who keys sessions proof) proof from_ sessions

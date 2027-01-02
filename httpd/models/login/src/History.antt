@@ -1,0 +1,188 @@
+-- Whoever a request reaches the notes as, after any requests at all: its token is theirs, or its cookie is the value of a session that a
+-- login with a token of theirs started. The last theorem, `whoever`, is the one to read.
+
+from Prim.Native.Nat use ℕ, suc
+from native.Bool use eqb, eqb-eq-true_iff, leb
+from sessions.Laws use after, answer, passed, proof_of
+from sessions.Model use
+    Bytes, From, Key, Proof, Request, Session, Who, add, adding, bearer, bearer_and_cookie, begin_for, cookie, count, drop_oldest, elsewhere, here
+  , holder, login, logging_out, logout, make_room, may_change, most_sessions, nobody, nothing, owner, read, reading, refused, reply, request
+  , respond, result, same, session, two_cookies, unsaid, user, who, without
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+
+-- The requests so far, the last first, each with the random bytes the server drew for it
+abbrev pub History : Type 0
+History = List (Bytes × Request)
+
+abbrev pub sessions_after : List Key → History → List Session
+sessions_after _ [] = []
+sessions_after keys ((fresh, asked) ∷ earlier) = after (respond keys (sessions_after keys earlier) fresh asked)
+
+-- This value was drawn for a login with a token of this user
+abbrev pub IsLogin : List Key → (fresh : Bytes) → Request → (value : Bytes) (id : ℕ) → Type 0
+IsLogin keys fresh asked value id =
+  (token : Bytes) × (from_ : From) × (asked ≡ request (bearer token) from_ login) × (holder keys token ≡ user id) × (value ≡ fresh)
+
+abbrev pub Begun : List Key → History → (value : Bytes) (id : ℕ) → Type 0
+Begun _ [] _ _ = ⊥
+Begun keys ((fresh, asked) ∷ earlier) value id = IsLogin keys fresh asked value id ⊎ Begun keys earlier value id
+
+abbrev pub Behind : List Key → History → Proof → ℕ → Type 0
+Behind keys _ (bearer token) id = holder keys token ≡ user id
+Behind keys history (cookie value) id = Begun keys history value id
+Behind _ _ nothing _ = ⊥
+Behind _ _ (two_cookies _ _) _ = ⊥
+Behind _ _ (bearer_and_cookie _ _) _ = ⊥
+
+abbrev Every : (P : Bytes → ℕ → Type 0) → List Session → Type 0
+Every _ [] = Unit {0}
+Every P (session value id ∷ rest) = P value id × Every P rest
+
+weaken : (P Q : Bytes → ℕ → Type 0) → ((value : Bytes) (id : ℕ) → P value id → Q value id) → (sessions : List Session) → Every P sessions → Every Q sessions
+weaken _ _ _ [] _ = tt
+weaken P Q more (session value id ∷ rest) (one, others) = (more value id one, weaken P Q more rest others)
+
+with_last : (P : Bytes → ℕ → Type 0) (sessions : List Session) (value : Bytes) (id : ℕ) → Every P sessions → P value id → Every P (sessions ++ session value id ∷ [])
+with_last _ [] _ _ _ last = (last, tt)
+with_last P (session _ _ ∷ rest) value id (one, others) last = (one, with_last P rest value id others last)
+
+dropped : (P : Bytes → ℕ → Type 0) (id : ℕ) (sessions : List Session) → Every P sessions → Every P (drop_oldest id sessions)
+dropped _ _ [] _ = tt
+dropped P id (session value other ∷ rest) (one, others) = go (eqb other id) (dropped P id rest others)
+  where
+    go : (b : Bool) → Every P (drop_oldest id rest) → Every P (cond b rest (session value other ∷ drop_oldest id rest))
+    go true _ = others
+    go false later = (one, later)
+
+roomy : (P : Bytes → ℕ → Type 0) (id : ℕ) (sessions : List Session) → Every P sessions → Every P (make_room id sessions)
+roomy P id sessions all = go (leb (suc (count id sessions)) most_sessions)
+  where
+    go : (b : Bool) → Every P (cond b sessions (drop_oldest id sessions))
+    go true = all
+    go false = dropped P id sessions all
+
+ended : (P : Bytes → ℕ → Type 0) (value : Bytes) (sessions : List Session) → Every P sessions → Every P (without value sessions)
+ended _ _ [] _ = tt
+ended P value (session other id ∷ rest) (one, others) = go (same other value) (ended P value rest others)
+  where
+    go : (b : Bool) → Every P (without value rest) → Every P (cond b (without value rest) (session other id ∷ without value rest))
+    go true later = later
+    go false later = (one, later)
+
+begun_for : (P : Bytes → ℕ → Type 0) (it : Who) (token fresh : Bytes) (sessions : List Session)
+  → ((id : ℕ) → it ≡ user id → P fresh id) → Every P sessions → Every P (after (begin_for it token fresh sessions))
+begun_for _ nobody _ _ _ _ all = all
+begun_for P (user id) _ fresh sessions new all = with_last P (make_room id sessions) fresh id (roomy P id sessions all) (new id refl)
+
+left : (P : Bytes → ℕ → Type 0) (it : Who) (proof : Proof) (from_ : From) (sessions : List Session)
+  → Every P sessions → Every P (after (logging_out it proof from_ sessions))
+left _ nobody _ _ _ all = all
+left P (user _) (cookie value) here sessions all = ended P value sessions all
+left _ (user _) (cookie _) elsewhere _ all = all
+left _ (user _) (cookie _) unsaid _ all = all
+left _ (user _) nothing _ _ all = all
+left _ (user _) (bearer _) _ _ all = all
+left _ (user _) (two_cookies _ _) _ _ all = all
+left _ (user _) (bearer_and_cookie _ _) _ _ all = all
+
+read_leaves : (P : Bytes → ℕ → Type 0) (it : Who) (sessions : List Session) → Every P sessions → Every P (after (reading it sessions))
+read_leaves _ nobody _ all = all
+read_leaves _ (user _) _ all = all
+
+add_leaves : (P : Bytes → ℕ → Type 0) (it : Who) (proof : Proof) (from_ : From) (sessions : List Session)
+  → Every P sessions → Every P (after (adding it proof from_ sessions))
+add_leaves _ nobody _ _ _ all = all
+add_leaves P (user id) proof from_ sessions all = go (may_change proof from_)
+  where
+    go : (b : Bool) → Every P (after (cond b (result (reply 200 (user id) [] [] []) sessions) (refused 403 sessions)))
+    go true = all
+    go false = all
+
+step : (P : Bytes → ℕ → Type 0) (keys : List Key) (sessions : List Session) (fresh : Bytes) (asked : Request)
+  → ((value : Bytes) (id : ℕ) → IsLogin keys fresh asked value id → P value id) → Every P sessions → Every P (after (respond keys sessions fresh asked))
+step P keys sessions fresh (request (bearer token) from_ login) new all =
+  begun_for P (holder keys token) token fresh sessions (λ id is. new fresh id (token, from_, refl, is, refl)) all
+step _ _ _ _ (request nothing _ login) _ all = all
+step _ _ _ _ (request (cookie _) _ login) _ all = all
+step _ _ _ _ (request (two_cookies _ _) _ login) _ all = all
+step _ _ _ _ (request (bearer_and_cookie _ _) _ login) _ all = all
+step P keys sessions _ (request proof from_ logout) _ all = left P (who keys sessions proof) proof from_ sessions all
+step P keys sessions _ (request proof _ read) _ all = read_leaves P (who keys sessions proof) sessions all
+step P keys sessions _ (request proof from_ add) _ all = add_leaves P (who keys sessions proof) proof from_ sessions all
+
+-- Every session there is was started by a login of its user.
+pub all_begun : (keys : List Key) (history : History) → Every (Begun keys history) (sessions_after keys history)
+all_begun _ [] = tt
+all_begun keys ((fresh, asked) ∷ earlier) =
+  step (Begun keys ((fresh, asked) ∷ earlier)) keys (sessions_after keys earlier) fresh asked (λ _ _ is. inl is)
+    (weaken (Begun keys earlier) (Begun keys ((fresh, asked) ∷ earlier)) (λ _ _ was. inr was) (sessions_after keys earlier) (all_begun keys earlier))
+
+equal : (xs ys : Bytes) → same xs ys ≡ true → xs ≡ ys
+equal [] [] _ = refl
+equal (x ∷ xs) (y ∷ ys) is = go (eqb x y) refl is (equal xs ys)
+  where
+    go : (b : Bool) → eqb x y ≡ b → (b && same xs ys) ≡ true → (same xs ys ≡ true → xs ≡ ys) → x ∷ xs ≡ y ∷ ys
+    go true first others later =
+      let one = (eqb-eq-true_iff x y).0 first in
+      let more = later others in
+      λ i. one i ∷ more i
+    go false _ never _ = absurd (cc only never)
+equal [] (_ ∷ _) is = absurd (cc only is)
+equal (_ ∷ _) [] is = absurd (cc only is)
+
+found : (P : Bytes → ℕ → Type 0) (sessions : List Session) (sent : Bytes) (id : ℕ) → Every P sessions → owner sessions sent ≡ user id → P sent id
+found _ [] _ _ _ is = absurd (cc only is)
+found P (session value other ∷ rest) sent id (one, others) is = go (same value sent) refl is (found P rest sent id others)
+  where
+    go : (b : Bool) → same value sent ≡ b → cond b (user other) (owner rest sent) ≡ user id → (owner rest sent ≡ user id → P sent id) → P sent id
+    go true here_ it _ =
+      let whose : other ≡ id = cc only it in
+      subst (λ v. P v id) (equal value sent here_) (subst (λ u. P value u) whose one)
+    go false _ it later = later it
+
+behind : (keys : List Key) (history : History) (proof : Proof) (id : ℕ) → who keys (sessions_after keys history) proof ≡ user id → Behind keys history proof id
+behind _ _ nothing _ is = absurd (cc only is)
+behind _ _ (bearer _) _ is = is
+behind keys history (cookie value) id is = found (Begun keys history) (sessions_after keys history) value id (all_begun keys history) is
+behind _ _ (two_cookies _ _) _ is = absurd (cc only is)
+behind _ _ (bearer_and_cookie _ _) _ is = absurd (cc only is)
+
+read_as : (it : Who) (sessions : List Session) (id : ℕ) → passed (answer (reading it sessions)) ≡ user id → it ≡ user id
+read_as nobody _ _ is = absurd (cc only is)
+read_as (user _) _ _ is = is
+
+add_as : (it : Who) (proof : Proof) (from_ : From) (sessions : List Session) (id : ℕ) → passed (answer (adding it proof from_ sessions)) ≡ user id → it ≡ user id
+add_as nobody _ _ _ _ is = absurd (cc only is)
+add_as (user one) proof from_ sessions id is = go (may_change proof from_) is
+  where
+    go : (b : Bool) → passed (answer (cond b (result (reply 200 (user one) [] [] []) sessions) (refused 403 sessions))) ≡ user id → user one ≡ user id
+    go true it = it
+    go false it = absurd (cc only it)
+
+login_as : (it : Who) (token fresh : Bytes) (sessions : List Session) (id : ℕ) → passed (answer (begin_for it token fresh sessions)) ≡ user id → ⊥
+login_as nobody _ _ _ _ is = cc only is
+login_as (user _) _ _ _ _ is = cc only is
+
+logout_as : (it : Who) (proof : Proof) (from_ : From) (sessions : List Session) (id : ℕ) → passed (answer (logging_out it proof from_ sessions)) ≡ user id → ⊥
+logout_as nobody _ _ _ _ is = cc only is
+logout_as (user _) (cookie _) here _ _ is = cc only is
+logout_as (user _) (cookie _) elsewhere _ _ is = cc only is
+logout_as (user _) (cookie _) unsaid _ _ is = cc only is
+logout_as (user _) nothing _ _ _ is = cc only is
+logout_as (user _) (bearer _) _ _ _ is = cc only is
+logout_as (user _) (two_cookies _ _) _ _ _ is = cc only is
+logout_as (user _) (bearer_and_cookie _ _) _ _ _ is = cc only is
+
+pub whoever : (keys : List Key) (history : History) (fresh : Bytes) (asked : Request) (id : ℕ)
+  → passed (answer (respond keys (sessions_after keys history) fresh asked)) ≡ user id → Behind keys history (proof_of asked) id
+whoever keys history _ (request proof _ read) id is = behind keys history proof id (read_as _ _ id is)
+whoever keys history _ (request proof from_ add) id is = behind keys history proof id (add_as _ proof from_ _ id is)
+whoever keys history _ (request proof from_ logout) id is = absurd (logout_as _ proof from_ _ id is)
+whoever keys history fresh (request (bearer token) _ login) id is = absurd (login_as (holder keys token) token fresh _ id is)
+whoever _ _ _ (request nothing _ login) _ is = absurd (cc only is)
+whoever _ _ _ (request (cookie _) _ login) _ is = absurd (cc only is)
+whoever _ _ _ (request (two_cookies _ _) _ login) _ is = absurd (cc only is)
+whoever _ _ _ (request (bearer_and_cookie _ _) _ login) _ is = absurd (cc only is)

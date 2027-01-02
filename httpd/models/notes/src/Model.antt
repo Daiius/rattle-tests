@@ -1,0 +1,110 @@
+-- The API as a function: users, notes and a request to a reply and the next notes. This is the whole behaviour that the laws are about.
+
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb, leb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub User : Type 0
+User = ℕ
+
+-- One token, and whose it is
+pub data Key : Type 0 where
+  key : (token : Bytes) (user : User) → Key
+
+pub data Note : Type 0 where
+  note : (owner : User) (words : Bytes) → Note
+
+-- One `Authorization` field: a bearer token, or anything else
+pub data Field : Type 0 where
+  bearer : (token : Bytes) → Field
+  unread : Field
+
+pub data Ask : Type 0 where
+  whole : Ask
+  one : (place : ℕ) → Ask
+  add : (words : Bytes) → Ask
+  unknown : Ask
+
+pub data Request : Type 0 where
+  request : (fields : List Field) (ask : Ask) → Request
+
+pub data Reply : Type 0 where
+  reply : (status : ℕ) (told : List Bytes) (no_store : Bool) → Reply
+
+pub data Result : Type 0 where
+  result : (answer : Reply) (after : List Note) → Result
+
+-- Nobody, or one user
+pub data Who : Type 0 where
+  nobody : Who
+  user : (id : User) → Who
+
+abbrev pub same : (xs ys : Bytes) → Bool
+same [] [] = true
+same (x ∷ xs) (y ∷ ys) = eqb x y && same xs ys
+same [] (_ ∷ _) = false
+same (_ ∷ _) [] = false
+
+abbrev pub most_notes : ℕ
+most_notes = 2
+
+abbrev pub most_bytes : ℕ
+most_bytes = 2
+
+abbrev pub least_token : ℕ
+least_token = 2
+
+abbrev pub holder : List Key → Bytes → Who
+holder [] _ = nobody
+holder (key token id ∷ rest) sent = cond (same token sent) (user id) (holder rest sent)
+
+abbrev pub who : List Key → List Field → Who
+who _ [] = nobody
+who keys (bearer sent ∷ []) = holder keys sent
+who _ (unread ∷ []) = nobody
+who _ (_ ∷ _ ∷ _) = nobody
+
+-- What `id` may see
+abbrev pub view : User → List Note → List Bytes
+view _ [] = []
+view id (note owner words ∷ rest) = cond (eqb owner id) (words ∷ view id rest) (view id rest)
+
+abbrev pub at : List Bytes → ℕ → Reply
+at [] _ = reply 404 [] true
+at (words ∷ _) zero = reply 200 (words ∷ []) true
+at (_ ∷ rest) (suc place) = at rest place
+
+abbrev pub adding : User → Bytes → List Note → Result
+adding id words notes =
+  cond (leb (length words) most_bytes)
+    (cond (leb (suc (length (view id notes))) most_notes)
+      (result (reply 201 ((length (view id notes) ∷ []) ∷ []) true) (notes ++ note id words ∷ []))
+      (result (reply 409 [] true) notes))
+    (result (reply 413 [] true) notes)
+
+abbrev pub answer_to : User → Ask → List Note → Result
+answer_to id whole notes = result (reply 200 (view id notes) true) notes
+answer_to id (one place) notes = result (at (view id notes) place) notes
+answer_to id (add words) notes = adding id words notes
+answer_to _ unknown notes = result (reply 404 [] true) notes
+
+abbrev pub admit : Who → Ask → List Note → Result
+admit nobody _ notes = result (reply 401 [] true) notes
+admit (user id) ask notes = answer_to id ask notes
+
+abbrev pub respond : List Key → List Note → Request → Result
+respond keys notes (request fields ask) = admit (who keys fields) ask notes
+
+-- Whether the server starts with these users
+abbrev pub is_new : Bytes → List Key → Bool
+is_new _ [] = true
+is_new token (key other _ ∷ rest) = cond (same token other) false (is_new token rest)
+
+abbrev pub starts : List Key → Bool
+starts [] = true
+starts (key token _ ∷ rest) = leb least_token (length token) && is_new token rest && starts rest
