@@ -2,9 +2,13 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.dates.specs use end_of_time
 from Rattle.files.specs use largest
-from Rattle.notes.types use Key, Note
-from Rattle.web_file.specs.Notes use asked
-from Rattle.web_file.specs.Rules use AllCameFrom, AreKeys, Drawn, Heard, IsNoteAnswer, Between, FetchedIn, Found, Hearing, IsApart, IsOver, IsReady, Saying, Says, Wants, missing, most, read, stale, too_large, unread
+from Rattle.notes.types use Ask, Key, Note
+from Rattle.web_file.specs.Notes use asked, asked_session, caller_of
+from Rattle.logins.specs use hex, login_page
+from Rattle.logins.types use Login, Logout
+from Rattle.sessions.specs use Has
+from Rattle.sessions.types use Sessions
+from Rattle.web_file.specs.Rules use AllCameFrom, AreKeys, Drawn, Heard, IsCaller, IsNoteAnswer, Responds, WasGiven, Between, FetchedIn, Found, Hearing, IsApart, IsOver, IsReady, Saying, Says, Wants, missing, most, read, stale, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Added, IsWrite, Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from RattleDenotation.Platform use Exchange
@@ -126,10 +130,45 @@ DrawnFromNowOn run bytes = FromNowOn run λ now. Drawn now bytes
 abbrev pub AreHonest : Run → List Note → Type 0
 AreHonest run notes = FromNowOn run λ now. AllCameFrom now notes
 
--- note への応答。先頭の 37 byte は、`Date` の行を入れる場所。`none` なら、note の場所への頼みではない
-abbrev pub AnswersNote : Run → (input : List ℕ) (stays : Bool) → Option (List ℕ) → Type 0
-AnswersNote _ input _ none = asked input ≡ none
-AnswersNote run input stays (some page) = (37 ≤ length page) × FromNowOn run λ now. IsNoteAnswer now input stays (drop 37 page)
+-- どの session も、その人が login して受け取ったもの
+abbrev pub AreGiven : Run → Sessions → Type 0
+AreGiven run sessions = (value : List ℕ) (user : ℕ) → Has sessions.all value user → FromNowOn run λ now. WasGiven now value user
+
+abbrev pub GivenFromNowOn : Run → (value : List ℕ) (user : ℕ) → Type 0
+GivenFromNowOn run value user = FromNowOn run λ now. WasGiven now value user
+
+abbrev pub CallsFromNowOn : Run → (keys : List Key) (input : List ℕ) (caller : Option ℕ) → Type 0
+CallsFromNowOn run keys input caller = FromNowOn run λ now. IsCaller now keys input caller
+
+-- `page` を全部送り終えたら、`user` の session を `value` で始めてよい
+abbrev pub IsLogin : Run → (input : List ℕ) (stays : Bool) (plain : List ℕ) (user : ℕ) (value : List ℕ) → Type 0
+IsLogin run input stays plain user value =
+    (keys : List Key) × (bytes : List ℕ) × (asked_session input ≡ some Login) × (caller_of keys input ≡ some user) × (value ≡ hex bytes)
+    × (plain ≡ login_page stays value) × FromNowOn run λ now. AreKeys now keys × Drawn now bytes
+
+-- 応答と、送り終えたら始める session
+abbrev pub Begins : Run → (input : List ℕ) (stays : Bool) (plain : List ℕ) → Option (ℕ × List ℕ) → Type 0
+Begins _ _ _ _ none = Unit {0}
+Begins run input stays plain (some (user, value)) = IsLogin run input stays plain user value
+
+abbrev pub AsksNote : (input : List ℕ) → Ask → Type 0
+AsksNote input ask = asked input ≡ some ask
+
+abbrev pub AsksLogin : (input : List ℕ) → Type 0
+AsksLogin input = (asked input ≡ none) × (asked_session input ≡ some Login)
+
+abbrev pub AsksLogout : (input : List ℕ) → Type 0
+AsksLogout input = (asked input ≡ none) × (asked_session input ≡ some Logout)
+
+-- note への応答。先頭の 37 byte は、`Date` の行を入れる場所
+abbrev pub AnswersNote : Run → (input : List ℕ) (stays : Bool) (page : List ℕ) → Type 0
+AnswersNote run input stays page = (37 ≤ length page) × FromNowOn run λ now. IsNoteAnswer now input stays (drop 37 page)
+
+-- note と `/session` への応答。先頭の 37 byte は、`Date` の行を入れる場所。どちらの場所でもなければ、file を開くための session を返す
+abbrev pub AnswersOurs : Run → (input : List ℕ) (stays : Bool) → types.Ours → Type 0
+AnswersOurs run input _ (types.Elsewhere session) = (asked input ≡ none) × (asked_session input ≡ none) × HasBegun session × (session.run ≡ run)
+AnswersOurs run input stays (types.Page page begins) =
+    (37 ≤ length page) × (FromNowOn run λ now. Responds now input stays (drop 37 page)) × Begins run input stays (drop 37 page) begins
 
 abbrev pub run_of : OpenFile → Run
 run_of file = file.session.run
