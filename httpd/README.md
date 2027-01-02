@@ -61,7 +61,7 @@ servers/web_file ─→ answers ─→ files ─→ request
 - `public/` 配信する file の見本
 - `../check.sh httpd` 証明を検査してビルド（失敗すれば実行ファイルはできない）
 - `./try*.sh` ビルドしたものを動かして確かめる。`try_requests.sh`（リクエストごとの応答。111 項目）、`try_slow_client.sh`（送信の timeout）、`try_epoll.sh`（`epoll` の並行動作）、`try_keepalive.sh`（keep-alive）、
-  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）、`try_notes.sh`（`web_file` の note の API。25 項目）、`try_keys.sh`（`web_file` が正しくない token の表を断ること。19 項目）、`try_session.sh`（`web_file` の login・logout と cookie。26 項目）。どれも 1 分以内に終わり、並べて実行できる。
+  `try_stop.sh`（`epoll` と `web_file` の正常な終了）、`try_log.sh`（`epoll` と `web_file` のアクセスログ）、`try_web_file.sh`（`web_file` の並行動作・timeout・`ETag`・`Range`・`Date`・`Last-Modified` と日付の条件）、`try_notes.sh`（`web_file` の note の API。25 項目）、`try_keys.sh`（`web_file` が正しくない token の表を断ること。19 項目）、`try_session.sh`（`web_file` の login・logout と cookie。26 項目）、`try_histories.py`（login・logout・note の操作の列を自動で作り、model と `web_file` の応答を比べる）。どれも 1 分以内に終わり、並べて実行できる。
   `try_requests.sh` と `try_slow_client.sh` は `web_file` を試し、引数に `epoll` を付けるとその版を試す。`try_keepalive.sh` は逆で、`web_file` を付ける
 - `bench/bench.py` `epoll`・`web`（`../runtime/`）・`web_file`・nginx の速さを、同じ条件で測る。ほかの処理が動いているときは測らない。結果は `bench/README.md`。
   応答の量のほか、次の仕事量の違いがある: nginx は `Date`・`Server` の header を付け、`web_file` は `Date` を付ける。`epoll` と `web_file` はアクセスログを書く（捨て先は `/dev/null`）。
@@ -651,5 +651,11 @@ note について述べないこと:
 - 正しい session を断らないこと。8 個までの制限。
 - 401 の応答が、終わった session と知らない値で変わらないこと（note の場所では証明した。logout の応答では試験だけ）。
 - 値が推測できないこと（kernel の乱数を信じる）、値の比較にかかる時間、盗まれた cookie、期限。session に期限はなく、logout するか、server が終わるまで続く。
+
+**何手かの列で決まる動き**は、`try_histories.py` が試す。操作の列を 300 本作り、利用者が頼る規則だけを書いた小さな model と応答を比べる（約 3 秒）。
+リクエストを途中まで送って止め、ほかの接続の操作をはさむ列も入る。食い違えば、操作を減らした短い列を表示する。
+
+どこまで気付くかは、証明を通ってしまう壊した server で確かめた（2027-01-02）。8 つ作り、2 つは証明が拒否し、残る 6 つの全部に気付いた: logout が表に触れない、logout で全員の session が終わる、
+login でほかの全員の session が終わる、session が 1 回しか使えない、値が e か f で始まる session だけ logout が効かない、上限に届くといつも利用者 1 の session が終わる。`try_session.sh` は、5 つ目に気付かなかった。
 
 note と `/session` のほかのページと file は、これまでどおり token なしで返す。1 つの note は 2048 byte まで。受け取れるのは、ヘッダーも含めて 4096 byte までである。
