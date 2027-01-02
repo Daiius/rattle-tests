@@ -1,6 +1,7 @@
 # 速さの測定
 
 `bench.py` で、`epoll`・`web`・`web_file` と nginx を同じ条件で測った結果（2026-12-26）。
+`epoll` は 2027-01-03 に消したので、いまの `bench.py` では測れない（git の tag `epoll-server` にある）。
 `web_file` は、file に `ETag` を付ける前の版である。いまは file の応答ごとに fstat が 1 回増えている（304 なら read が減る）。応答ごとに、日時の時計の読み取りと、アクセスログの write も 1 回ずつ増えている。測り直していない。
 
 | 条件 | |

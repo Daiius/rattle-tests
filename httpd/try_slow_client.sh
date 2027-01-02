@@ -2,14 +2,11 @@
 # 応答を少しずつしか受け取らない client を、送信全体の timeout（10 秒）で打ち切るかを確かめる。20 秒ほどで終わる。
 #   既定の設定では、64 KB の応答は kernel の送信 buffer に全部入り、write が待たされない。
 #   そこで、専用の network namespace の中だけで buffer を 4096 byte に絞る。ホストの設定は変えない。
-#   引数に epoll を付けると、その版を試す。付けなければ web_file。
-set -u; cd "$(dirname "$0")/.."; server=${1:-web_file}
-case $server in web_file) export PORT=18085 ;; epoll) export PORT=18082 ;; *) echo "epoll か web_file" >&2; exit 2 ;; esac
-export BIN=$PWD/bazel-bin/httpd/servers/$server/$server
+set -u; cd "$(dirname "$0")/.."; export PORT=18085 BIN=$PWD/bazel-bin/httpd/servers/web_file/web_file
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
-if [ "${2:-}" != inside ]; then
+if [ "${1:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }
-  exec timeout 60 unshare -rn "$PWD/httpd/try_slow_client.sh" "$server" inside
+  exec timeout 60 unshare -rn "$PWD/httpd/try_slow_client.sh" inside
 fi
 ip link set lo up; sysctl -qw net.ipv4.tcp_wmem="4096 4096 4096"
 site=$(mktemp -d); mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big

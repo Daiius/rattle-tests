@@ -139,7 +139,7 @@ async fn ── Stream ──[ Mailbox ]── Driver ── read / write（syst
 
 ### `web`: HTTP の会話を `async fn` で書く
 
-`httpd/parts/connection` では、同じ会話を手書きの状態機械で書いていた。「いまどこまで進んだか」を struct の field に入れ、呼ばれるたびに続きを選ぶ形である。
+`httpd/parts/connection`（消した。git の tag `epoll-server` にある。下の表や、`parts/server` の注釈にある `httpd/servers/epoll`・`httpd/parts/talk` も同じ）では、同じ会話を手書きの状態機械で書いていた。「いまどこまで進んだか」を struct の field に入れ、呼ばれるたびに続きを選ぶ形である。
 `web` では、上から順に読める。受け取る `receive` と送る `send` も、ふつうの関数のように分けられた。
 
 ```rust

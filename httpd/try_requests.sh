@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # 証明済みの server を起動し、curl などで確かめて止める。1 分以内に終わる。
-#   ./httpd/try_requests.sh         web_file（18085）
-#   ./httpd/try_requests.sh epoll   epoll 版（18082）。同じ項目を確かめる
 #   先に ./check.sh httpd でビルドしておく。止めるのは、ここで起動したプロセスだけ。
-set -u; cd "$(dirname "$0")/.."; N=${1:-web_file}
-case $N in web_file) P=18085; pipe="404 10B" ;; epoll) P=18082; pipe="200 0B" ;; *) echo "知らない名前: $N" >&2; exit 2 ;; esac
-U=http://127.0.0.1:$P; failed=0; bin=$PWD/bazel-bin/httpd/servers/$N/$N
+set -u; cd "$(dirname "$0")/.."; P=18085
+U=http://127.0.0.1:$P; failed=0; bin=$PWD/bazel-bin/httpd/servers/web_file/web_file
 [ -x $bin ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ -n "$(ss -Hltn "sport = :$P")" ]; then echo "ポート $P は使用中なので、何もせずに終わる" >&2; exit 2; fi
 # 配信するのは、起動した場所の `public/` の中。試験用の file は、専用の一時フォルダーに作る
@@ -124,8 +121,8 @@ check "file: a%20b.html は空白入りの名前" "200 6B" "$(code $U/a%20b.html
 check "file: 日本.css を UTF-8 で" "200 6B" "$(code $U/%E6%97%A5%e6%9c%ac.css)"
 check "/%68ealth は /health と同じ" "200 3B" "$(code $U/%68ealth)"
 check "file: 65536 以上は 500" "500 15B 500 15B" "$(code $U/size65536) $(code $U/size70000)"
-# web_file は、普通の file でないものを返さない
-check "file: FIFO でも止まらない" "$pipe" "$(code $U/pipe)"
+# 普通の file でないものは返さない
+check "file: FIFO でも止まらない" "404 10B" "$(code $U/pipe)"
 check "file: /health は隠されない" "200 3B" "$(code $U/health)"
 check "file: POST は 404" "$nothing" "$(code -d a=1 $U/style.css)"
 check "file: Host がなければ 400" "$bad" "$(raw "GET /style.css HTTP/1.1\r\n\r\n")"

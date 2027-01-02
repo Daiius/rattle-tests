@@ -24,7 +24,6 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SERVER_CPU, CLIENT_CPUS = "2", "4-7"
 SERVERS = {   # 名前: (port, 実行ファイル)
-    "epoll": (18082, "httpd/servers/epoll/epoll"),
     "web": (18084, "runtime/servers/web/web"),
     "web_file": (18085, "httpd/servers/web_file/web_file"),
     "nginx": (18090, None),
