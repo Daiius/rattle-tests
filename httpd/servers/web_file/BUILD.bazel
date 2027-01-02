@@ -11,6 +11,7 @@ rattle_binary(
         "//httpd/parts/notes",
         "//httpd/parts/replies",
         "//httpd/parts/request",
+        "//runtime/parts/tasks",
         "@rattle//library/std",
     ],
 )

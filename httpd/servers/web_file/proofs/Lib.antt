@@ -7,7 +7,6 @@ pub mod Naming
 pub mod Notes
 pub mod Pieces
 pub mod Privacy
-pub mod Table
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web_file.crate.needs as needs
 from Rattle.core.contracts use cell-keyed_cell-KeyedCell-read-Hidden
@@ -17,9 +16,6 @@ from Rattle.answers.specs use is_ready, late_answer, respond, wanted
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some
 from Rattle.web_file.crate.proofs.Pieces use take_rest, drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
 from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, opened_ok, path_built, run_kept, tagged, was_no_status, was_opened, was_status
-from Rattle.web_file.crate.invariants use IsGoing
-from Rattle.web_file.crate.proofs.Table use AllGood, none_yet, pending_is, put
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
 from Rattle.journal.specs use line
 from Rattle.web_file.specs.Rules use
     AllCameFrom, Responds, from_notes,
@@ -47,10 +43,7 @@ from Rattle.std.specs.System.Fs.Clauses use
     Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok, next, progress
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
 from RattleDescriptions.Calls use panic
-from RattleGenerated.Prelude use Poll, ⊤
-from RattleOwnership.References use MutValue
 from std.Bool use false≢true
-from Rattle.core.specs.Lemmas.Written use impossible
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start
 from RattleIntegers.Integer use negsuc, pos, ℤ
@@ -59,7 +52,7 @@ from Rattle.std.specs.System.Linux use Appends
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
 from RattleLanguage.Target use address_space
-from native.List use drop, get_or, length, length-append, length-drop, length-replicate, set, take
+from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
 from std.Bool use false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -1107,116 +1100,13 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
   pub main-prepare-listener-requires : needs.main-prepare-listener-requires-goal {𝓁}
   main-prepare-listener-requires _ = record { plain = record { claim = means_it Serving }; io = tt }
 
-  abbrev Going : converse-future-Hidden.Value the-converse-future → Type 𝓁
-  Going = IsGoing the-converse-future
-
-  abbrev AllGoing : List (Option (converse-future-Hidden.Value the-converse-future)) → Type 𝓁
-  AllGoing = AllGood Going
-
-  abbrev Reached : (start now : converse-future-Hidden.Value the-converse-future) → Poll ⊤ → Type 𝓁
-  Reached = (the-converse-future.Future (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving })).reaches
-
-  -- `as_mut` で借りた会話を進めた
-  polled : (start : _) {lent : MutValue _} {old new : _} (answer : Poll ⊤) → lent ≡ record { old = old; new = new }
-      → (Reached start lent.old Poll.Pending → Reached start lent.new answer) → Reached start old Poll.Pending → Reached start new answer
-  polled start answer is step reached =
-      subst (λ (it : MutValue _). Reached start it.new answer) is
-        (step (subst (λ (it : MutValue _). Reached start it.old Poll.Pending) (sym is) reached))
-
-  -- 会話を `poll` しても panic しない。まだ終わっていないので
-  pub main-poll-allowed : needs.main-poll-allowed-goal {𝓁}
-  main-poll-allowed known panics =
-      let all : AllGoing known.after-if-pending-2.slots =
-        elim known.after-if-pending-2.branch [
-          | inr way ↦ subst AllGoing (sym way.slots-is) known.loop-number.invariant
-          | inl way ↦ subst AllGoing (sym way.slots-is) (elim way.match-accept.branch [
-              | inr arm ↦ subst AllGoing (sym arm.slots-is) known.loop-number.invariant
-              | inl arm ↦ subst AllGoing (sym arm.slots-is) (elim arm.if-epoll_ctl_add-eq0.branch [
-                  | inr it ↦ subst AllGoing (sym it.slots-is) known.loop-number.invariant
-                  | inl it ↦ subst AllGoing (sym it.slots-is) (put Going _ _ _
-                      (λ running is. subst Going (sym it.pin.ensures.value ∙ cc only is) (it.converse.result,
-                        it.converse.ensures.promises.can_poll,
-                        (λ call self context reached panics. ((it.converse.ensures.promises.polls call self context reached).1 panic false≢true panics).lower),
-                        (λ call now answer reached panics. ((it.converse.ensures.cancels.drops call now answer reached).1 panic false≢true panics).lower)))
-                      known.loop-number.invariant)
-                ])
-            ])
-        ] in
-      let (start, reached, polls, drops) = all _ known.in-Some-take.field-0 (known.element-slots.is ∙ ap some (sym known.take.ensures.value ∙ known.in-Some-take.is)) in
-      absurd (polls known.this-call known.as_mut.result _
-        (subst (λ (it : MutValue _). Reached start it.old Poll.Pending) (sym known.as_mut.ensures.value) reached) panics)
-
-  -- 会話を戻す前の slot は、取り出したあとなので空
-  pub main-drop-slots-allowed-2 : needs.main-drop-slots-allowed-2-goal {𝓁}
-  main-drop-slots-allowed-2 known panics =
-      let inside : known.loop-number.number < length known.after-if-pending-2.slots = omega only (known.loop-number-test.is, known.ranges-after-if-pending-2.slots-length) in
-      let empty : known.element-slots-2.value ≡ none = grind (at_set_same known.after-if-pending-2.slots known.loop-number.number known.borrow-take.new inside) in
-      absurd (impossible (rw empty at panics))
-
-  -- 終わった会話を片付けても panic しない
-  pub main-drop-running-allowed : needs.main-drop-running-allowed-goal {𝓁}
-  main-drop-running-allowed known panics =
-      let all : AllGoing known.after-if-pending-2.slots =
-        elim known.after-if-pending-2.branch [
-          | inr way ↦ subst AllGoing (sym way.slots-is) known.loop-number.invariant
-          | inl way ↦ subst AllGoing (sym way.slots-is) (elim way.match-accept.branch [
-              | inr arm ↦ subst AllGoing (sym arm.slots-is) known.loop-number.invariant
-              | inl arm ↦ subst AllGoing (sym arm.slots-is) (elim arm.if-epoll_ctl_add-eq0.branch [
-                  | inr it ↦ subst AllGoing (sym it.slots-is) known.loop-number.invariant
-                  | inl it ↦ subst AllGoing (sym it.slots-is) (put Going _ _ _
-                      (λ running is. subst Going (sym it.pin.ensures.value ∙ cc only is) (it.converse.result,
-                        it.converse.ensures.promises.can_poll,
-                        (λ call self context reached panics. ((it.converse.ensures.promises.polls call self context reached).1 panic false≢true panics).lower),
-                        (λ call now answer reached panics. ((it.converse.ensures.cancels.drops call now answer reached).1 panic false≢true panics).lower)))
-                      known.loop-number.invariant)
-                ])
-            ])
-        ] in
-      let (start, reached, _, drops) = all _ known.in-Some-take.field-0 (known.element-slots.is ∙ ap some (sym known.take.ensures.value ∙ known.in-Some-take.is)) in
-      absurd (drops known.this-call known.borrow-as_mut.new known.poll.result
-        (polled start known.poll.result known.as_mut.ensures.value (known.poll.ensures.advances start) reached) panics)
-
-  pub main-loop-number-preserved : needs.main-loop-number-preserved-goal {𝓁}
-  main-loop-number-preserved known =
-      let all : AllGoing known.after-if-pending-2.slots =
-        elim known.after-if-pending-2.branch [
-          | inr way ↦ subst AllGoing (sym way.slots-is) known.loop-number.invariant
-          | inl way ↦ subst AllGoing (sym way.slots-is) (elim way.match-accept.branch [
-              | inr arm ↦ subst AllGoing (sym arm.slots-is) known.loop-number.invariant
-              | inl arm ↦ subst AllGoing (sym arm.slots-is) (elim arm.if-epoll_ctl_add-eq0.branch [
-                  | inr it ↦ subst AllGoing (sym it.slots-is) known.loop-number.invariant
-                  | inl it ↦ subst AllGoing (sym it.slots-is) (put Going _ _ _
-                      (λ running is. subst Going (sym it.pin.ensures.value ∙ cc only is) (it.converse.result,
-                        it.converse.ensures.promises.can_poll,
-                        (λ call self context reached panics. ((it.converse.ensures.promises.polls call self context reached).1 panic false≢true panics).lower),
-                        (λ call now answer reached panics. ((it.converse.ensures.cancels.drops call now answer reached).1 panic false≢true panics).lower)))
-                      known.loop-number.invariant)
-                ])
-            ])
-        ] in
-      elim known.after-if-has_news.branch [
-        | inl way ↦
-            let (start, reached, polls, drops) = all _ way.in-Some-take.field-0 (way.element-slots.is ∙ ap some (sym way.take.ensures.value ∙ way.in-Some-take.is)) in
-            let taken : AllGoing (set known.after-if-pending-2.slots known.loop-number.number way.borrow-take.new) =
-              put Going _ _ _ (λ running is. let empty : way.borrow-take.new ≡ none = grind in absurd (cc only (empty, is))) all in
-            subst AllGoing (sym way.slots-is) (elim way.if-is_pending.branch [
-              | inr arm ↦ subst AllGoing (sym arm.slots-is) taken
-              | inl arm ↦ subst AllGoing (sym arm.slots-is) (put Going _ _ _
-                  (λ running is. subst Going (cc only is) (start,
-                    subst (Reached start way.borrow-as_mut.new)
-                      (pending_is Going way.poll.result (sym way.is_pending.ensures.value ∙ arm.if-is_pending.is))
-                      (polled start way.poll.result way.as_mut.ensures.value (way.poll.ensures.advances start) reached),
-                    polls, drops)) taken)
-            ])
-        | inr way ↦ subst AllGoing (sym way.slots-is) (elim way.not-then-has_news.branch [
-            | inl arm ↦ subst AllGoing (sym arm.slots-is) all
-            | inr arm ↦ subst AllGoing (sym arm.slots-is)
-                (put Going _ _ _ (λ running is. let empty : arm.borrow-take.new ≡ none = grind in absurd (cc only (empty, is))) all)
-          ])
-      ]
-
-  pub main-loop-stopping-init : needs.main-loop-stopping-init-goal {𝓁}
-  main-loop-stopping-init _ = none_yet Going 32
+  -- 受け付けたばかりの会話は、進めても、途中で捨てても、panic しない
+  pub main-add-requires-clause-going : needs.main-add-requires-clause-going-goal {𝓁}
+  main-add-requires-clause-going known =
+      let promises = known.converse.ensures in
+      (known.converse.result, promises.promises.can_poll,
+        (λ call it context reached panics. ((promises.promises.polls call it context reached).1 panic false≢true panics).lower),
+        (λ call it last reached panics. ((promises.cancels.drops call it last reached).1 panic false≢true panics).lower))
 
   pub main-shutdown-requires : needs.main-shutdown-requires-goal {𝓁}
   main-shutdown-requires known = main-expected known.loop-stopping.listener.file.session _ λ _ _. stops _

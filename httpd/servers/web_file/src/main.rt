@@ -25,8 +25,9 @@ use std::net::logged::{Connection, Listener, accept};
 use std::os::linux;
 use std::os::unix::fs::MetadataExt;
 use std::signal::{Signal, block};
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll};
 use std::time::{Instant, UNIX_EPOCH};
+use tasks::Tasks;
 
 /// 同時に開いておく接続の数
 const SLOTS: usize = 32;
@@ -669,11 +670,10 @@ fn main() -> u8
     let Some((mut listener, epoll)) = prepare() else {
         return 1;
     };
-    let mut context = Context::from_waker(Waker::noop());
     // 空いた slot がなく、まだ並んでいる接続があるか。次のリクエストを待つだけの会話は、これを見て終わる
     let crowded = Cell::new(false);
     let book = empty_book(&listener);
-    let mut slots = [const { None }; SLOTS];
+    let mut talks = Tasks::new();
     // まだ受け付けていない接続があるかもしれない
     let mut pending = false;
     // そのうえ、いま空いている slot がある
@@ -705,7 +705,7 @@ fn main() -> u8
         let mut has_accepted = false;
         for number in 0..SLOTS {
             let mut has_news = news.ready[number] || is_time;
-            if pending && slots[number].is_none() {
+            if pending && talks.is_free(number) {
                 match accept(listener.descriptor(), ACCEPT_FLAGS) {
                     Ok(connection) => {
                         has_accepted = true;
@@ -717,7 +717,7 @@ fn main() -> u8
                             for _request in 0..REQUESTS {
                                 sessions.push(file_session());
                             }
-                            slots[number] = Some(Box::pin(converse(connection, log, sessions, &crowded, &book)));
+                            talks.add(number, converse(connection, log, sessions, &crowded, &book));
                             has_news = true;
                         }
                     }
@@ -725,24 +725,22 @@ fn main() -> u8
                     Err(error) => pending = error.0 != NOTHING_YET,
                 }
             }
-            // 終わった会話は slot に戻さない。それで接続が閉じる
-            if has_news && let Some(mut running) = slots[number].take() {
+            if has_news && !talks.is_free(number) {
                 if stopping {
                     // 次のリクエストを待つだけの会話を、1 本ずつではなく、全部終わらせる
                     crowded.set(true);
                 }
-                if running.as_mut().poll(&mut context).is_pending() {
-                    slots[number] = Some(running);
-                } else {
+                // 終わった会話は捨てられる。それで接続が閉じる
+                if talks.advance(number) {
                     in_a_hurry = pending;
                 }
             }
-            is_full = is_full && slots[number].is_some();
-            is_empty = is_empty && slots[number].is_none();
+            is_full = is_full && !talks.is_free(number);
+            is_empty = is_empty && talks.is_free(number);
         }
         if stopping && is_empty {
             // どの slot も空なので、片付けるものはない
-            std::mem::forget(slots);
+            talks.end();
             return 0;
         }
         // 最後の slot まで受け付けたので、まだ並んでいるかどうかが分からない。登録し直すと、並んでいれば次の epoll_wait がすぐに知らせる

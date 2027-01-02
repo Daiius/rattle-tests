@@ -1,0 +1,33 @@
+-- slot を 1 つだけ替えたとき、全部の slot について言えること。`Good` は、入っているものについての性質。
+mod Table {𝓁} {F : Type 0} (Good : F → Type 𝓁) where
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Sequences.Array use Steps
+from native.List use get_elem?, set
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub AllGood : (slots : List (Option F)) → Type 𝓁
+AllGood slots = (number : ℕ) (now : F) → get_elem? slots number ≡ some (some now) → Good now
+
+-- どれも空で作った
+pub none_yet {ℓ} : {M : Type 0} {gives : M → ℕ → Option F → M → Type ℓ} {f : M} {indices : List ℕ} {slots : List (Option F)}
+    → Steps gives f indices slots
+    → ((f : M) (i : ℕ) (it : Option F) (next : M) → gives f i it next → it ≡ none)
+    → AllGood slots
+none_yet {slots = []} _ _ _ _ is = absurd (cc only is)
+none_yet {indices = []} {slots = _ ∷ _} never _ _ _ _ = absurd never.lower
+none_yet {f = f} {indices = index ∷ _} {slots = first ∷ _} (next, gave, _) each zero _ is = absurd (cc only (is, each f index first next gave))
+none_yet {indices = _ ∷ _} {slots = _ ∷ _} (_, _, steps) each (suc number) now is = none_yet steps each number now is
+
+pub put : (slots : List (Option F)) (number : ℕ) (new : Option F) → ((now : F) → new ≡ some now → Good now)
+    → AllGood slots → AllGood (set slots number new)
+put [] _ _ _ _ _ _ is = absurd (cc only is)
+put (_ ∷ _) zero _ good _ zero now is = good now (cc only is)
+put (_ ∷ _) zero _ _ all (suc at) now is = all (suc at) now is
+put (_ ∷ _) (suc _) _ _ all zero now is = all zero now is
+put (_ ∷ rest) (suc number) new good all (suc at) now is = put rest number new good (λ at. all (suc at)) at now is
+
+-- 空にした
+pub clear : (slots : List (Option F)) (number : ℕ) {new : Option F} → new ≡ none → AllGood slots → AllGood (set slots number new)
+clear slots number empty = put slots number _ λ now is. absurd (cc only (empty, is))

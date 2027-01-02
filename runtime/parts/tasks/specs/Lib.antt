@@ -1,0 +1,23 @@
+-- **持っているものは、どれもまだ終わっていない。** だから、進めても、途中で捨てても、panic しない。
+from RattleGenerated.Prelude use ThisTarget
+mod specs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+use Rattle.core.contracts {𝓁} as core
+from RattleDescriptions.Calls use ThisCall, panic
+from RattleGenerated.Prelude use Poll, ⊤
+from RattleOwnership.References use MutValue
+from native.List use get_elem?
+from std.List use List
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+mod _ {F : Type 0} (future : core.future-Future-Members {𝓁, 𝓁} F ⊤) (its_drop : core.ops-Drop-Members {𝓁, 𝓁} F) where
+  -- `start` から始めて、まだ待ちの途中である
+  abbrev pub IsGoing : F → Type 𝓁
+  IsGoing now =
+      (start : F) × future.reaches start now Poll.Pending
+      × ((call : ThisCall) (it : MutValue F) (context : _) → future.reaches start it.old Poll.Pending → future.poll-allows call it context panic → ⊥)
+      × ((call : ThisCall) (it : F) (last : Poll ⊤) → future.reaches start it last → its_drop.drop-allows call it panic → ⊥)
+
+  abbrev pub AllGoing : (slots : List (Option F)) → Type 𝓁
+  AllGoing slots = (number : ℕ) (now : F) → get_elem? slots number ≡ some (some now) → IsGoing now

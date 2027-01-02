@@ -1,0 +1,67 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+mod Table
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.tasks.crate.needs as needs
+from Rattle.tasks.crate.closures use impl-Tasks-F-new-closure-1-FnMut-members
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
+from Rattle.core.specs.Lemmas.Written use impossible
+from Rattle.core.specs.Sequences.Array use indices
+from Rattle.tasks.crate.proofs.Table use clear, none_yet, put
+from Rattle.tasks.specs use AllGoing, IsGoing
+from Prim.Native.Nat use ◌<◌
+from RattleGenerated.Prelude use Poll, ⊤
+from RattleOwnership.References use MutValue
+from native.List use length
+from std.Bool use false, true
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pending_is : (it : Poll ⊤) → elim it [ Poll.Pending ↦ true | Poll.Ready _ ↦ false ] ≡ true → it ≡ Poll.Pending
+pending_is Poll.Pending _ = refl
+pending_is (Poll.Ready _) is = absurd (cc only is)
+
+pub impl-Tasks-F-new-returns {𝓁} : needs.impl-Tasks-F-new-returns-goal {𝓁}
+impl-Tasks-F-new-returns generics known =
+    none_yet (IsGoing generics.F-Future generics.F-Drop)
+      {gives = (impl-Tasks-F-new-closure-1-FnMut-members generics.F.Value generics.F-Future generics.F-Drop (record {})).post} {indices = indices 0 32}
+      known.from_fn.ensures.value λ _ _ _ _ gave. grind only gave
+
+pub impl-Tasks-F-add-returns {𝓁} : needs.impl-Tasks-F-add-returns-goal {𝓁}
+impl-Tasks-F-add-returns generics known =
+    let Going = IsGoing generics.F-Future generics.F-Drop in
+    subst (λ it. AllGoing generics.F-Future generics.F-Drop it.slots) (sym known.end-self)
+      (put Going _ _ _ (λ now is. subst Going (sym known.pin.ensures.value ∙ cc only is) known.requires.going) known.requires.all)
+
+pub impl-Tasks-F-advance-returns-else-take {𝓁} : needs.impl-Tasks-F-advance-returns-else-take-goal {𝓁}
+impl-Tasks-F-advance-returns-else-take generics known =
+    subst (λ it. AllGoing generics.F-Future generics.F-Drop it.slots) (sym known.end-self)
+      (clear (IsGoing generics.F-Future generics.F-Drop) _ _ known.take-running.ensures.unnamed-2 known.requires.all)
+
+-- 取り出したあとなので、slot は空
+pub impl-Tasks-F-advance-drop-self-slots-allowed {𝓁} : needs.impl-Tasks-F-advance-drop-self-slots-allowed-goal {𝓁}
+impl-Tasks-F-advance-drop-self-slots-allowed generics known panics =
+    let inside : known.args.number < length known.args.self.old.slots = omega only (known.requires.few, known.ranges.self-slots-length) in
+    let empty : known.element-self-slots-2.value ≡ none =
+      grind (at_set_same known.args.self.old.slots known.args.number known.borrow-take.new inside) in
+    absurd (impossible (rw empty at panics))
+
+pub impl-Tasks-F-advance-returns-then-is_pending {𝓁} : needs.impl-Tasks-F-advance-returns-then-is_pending-goal {𝓁}
+impl-Tasks-F-advance-returns-then-is_pending generics known =
+    let Going = IsGoing generics.F-Future generics.F-Drop in
+    let reaches = generics.F-Future.reaches in
+    let (start, reached, polls, drops) = known.requires.all _ known.in-Some.field-0
+      (known.element-self-slots.is ∙ ap some (sym known.take-running.ensures.value ∙ known.in-Some.is)) in
+    let lent = known.as_mut.ensures.value in
+    let moved = known.poll.ensures.advances start (subst (λ (it : MutValue _). reaches start it.old Poll.Pending) (sym lent) reached) in
+    let waits = subst (reaches start known.as_mut.result.new)
+      (pending_is known.poll.result (sym known.is_pending.ensures.value ∙ known.if-is_pending.is)) moved in
+    subst (λ it. AllGoing generics.F-Future generics.F-Drop it.slots) (sym known.end-self)
+      (put Going _ _ _ (λ now is. subst Going (cc only is)
+          (start, subst (λ (it : MutValue _). reaches start it.new Poll.Pending) lent waits, polls, drops))
+        (clear Going _ _ known.take-running.ensures.unnamed-2 known.requires.all))
+
+pub impl-Tasks-F-advance-returns {𝓁} : needs.impl-Tasks-F-advance-returns-goal {𝓁}
+impl-Tasks-F-advance-returns generics known =
+    subst (λ it. AllGoing generics.F-Future generics.F-Drop it.slots) (sym known.end-self)
+      (clear (IsGoing generics.F-Future generics.F-Drop) _ _ known.take-running.ensures.unnamed-2 known.requires.all)

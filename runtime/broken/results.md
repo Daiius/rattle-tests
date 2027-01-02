@@ -404,6 +404,27 @@ error: as printed, the two types first differ where one has `After (Taking (rule
 error: as printed, the two types first differ where one has `known.seconds-now.result` (expected), right after `After (Taken (rule_of generics.R-Rule.allows gen
 ```
 
+## tasks_advances_twice
+
+source: `f4bd47236bb9b56f`、Rattle: `570fd8496`
+
+```
+error: as printed, the two types differ only where one has `known.poll.result` (expected), right after `(elim`, and the other has `known.poll-2.result` (found)
+error: `impl-Tasks-F-advance` has goals that its tactic doesn't prove
+goal poll-2-allowed, line 62 : (future-Future-poll-panics_only_if generics.F.Value ⊤ generics.F-Future this-call as_mut-2.result { old = borrow-poll.new; new = 
+goal drop-running-allowed, line 67 : (⟦T-Drop.drop-allows this-call self panic⟧ where self = borrow-as_mut-2.new) → (⟦⊥⟧)
+```
+
+## tasks_keeps_finished
+
+source: `f9ff675cb61c51ea`、Rattle: `570fd8496`
+
+```
+error: expected type `AllGoing generics.F-Future generics.F-Drop (set (set known.args.self.old.slots known.args.number known.borrow-take.new) known.args.number 
+error: `impl-Tasks-F-advance` has goals that its tactic doesn't prove
+goal drop-self-slots-allowed-2, line 65 : (option-Option-impl-Drop-drop-panics_only_if (pin-PinBox-Value generics.F.Value) (pin-impl-Drop-for-PinBox-T-members g
+```
+
 ## web_any_path
 
 source: `19ae9aa1876833c0`、Rattle: `ac07c5a1c`

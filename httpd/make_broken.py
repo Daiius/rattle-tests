@@ -333,9 +333,7 @@ WEB_FILE = {
                       "return Some((size, true)),", "return Some((size, false)),"),
     # ---- 終わるように頼む signal。終わり方のほかの間違いは、`try_stop.sh` で確かめる
     "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]", ["prepare-signalfd4-answer-always"]),
-    # ---- panic
-    "polls_finished": ("終わった会話も slot に戻す。次に `poll` すると panic する。", "                    in_a_hurry = pending;\n                }", "                    slots[number] = Some(running);\n                    in_a_hurry = pending;\n                }",
-                       ["main-loop-number-preserved", "main-drop-running-allowed"]),
+    # ---- panic。終わった会話をまた `poll` する間違いは、`runtime/parts/tasks` の版で確かめる
     "panics_on_long": ("長いリクエストが来ると panic する。", "        let stays = may_stay(request,", "        assert!(size < 4000);\n        let stays = may_stay(request,"),
     # ---- note。部品の中の間違いは、`notes`・`replies`・`asks`・`request` の版で確かめる
     "notes_as_first": ("誰にでも、利用者 1 として答える。", "let caller = caller_of(book, request);", "let caller = Some(1);", ["answer_note-invariant_of", "answer_note-returns"]),

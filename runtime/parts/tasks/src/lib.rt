@@ -1,0 +1,71 @@
+//! 1 つの thread で、いくつもの `async fn` を並行に進めるための入れ物。中で何をしているかも、いつ進めればよいかも知らない。
+//!
+//! 何を約束しているかは `specs/Lib.antt` にある。
+
+#![targets("x86_64-linux")]
+
+use std::array::from_fn;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
+/// 同時に持てる数
+pub const SLOTS: usize = 32;
+
+/// 進めている途中のもの。終わったものは持たない。
+#[derive(Drop)]
+pub struct Tasks<F> {
+    slots: [Option<Pin<Box<F>>>; SLOTS],
+}
+
+impl<F: Future<Output = ()> + Drop> Tasks<F> {
+    pub fn new() -> Tasks<F>
+        ensures { specs.AllGoing F-Future F-Drop result.slots }
+        panics_only_if { ⊥ }
+    {
+        Tasks { slots: from_fn(|_| -> Option<Pin<Box<F>>> ensures { result ≡ None } panics_only_if { ⊥ } { None }) }
+    }
+
+    pub fn is_free(&self, number: usize) -> bool
+        requires { number < 32 }
+        panics_only_if { ⊥ }
+    {
+        self.slots[number].is_none()
+    }
+
+    /// まだ 1 度も進めていないものを入れる。その slot に前のものがあれば捨てる。
+    pub fn add(&mut self, number: usize, future: F)
+        requires few { number < 32 }
+        requires going { specs.IsGoing F-Future F-Drop future }
+        requires all { specs.AllGoing F-Future F-Drop self.old.slots }
+        ensures { specs.AllGoing F-Future F-Drop self.new.slots }
+        panics_only_if { ⊥ }
+    {
+        self.slots[number] = Some(Box::pin(future));
+    }
+
+    /// 待ちになるか終わるまで進める。終わったら捨てて `true` を返す。その slot が空なら何もしない。
+    pub fn advance(&mut self, number: usize) -> bool
+        requires few { number < 32 }
+        requires all { specs.AllGoing F-Future F-Drop self.old.slots }
+        ensures { specs.AllGoing F-Future F-Drop self.new.slots }
+        panics_only_if { ⊥ }
+    {
+        let Some(mut running) = self.slots[number].take() else {
+            return false;
+        };
+        let mut context = Context::from_waker(Waker::noop());
+        if F::poll(running.as_mut(), &mut context).is_pending() {
+            self.slots[number] = Some(running);
+            return false;
+        }
+        true
+    }
+
+    /// 残っているものを片付けずに終える。
+    pub fn end(self)
+        panics_only_if { ⊥ }
+    {
+        std::mem::forget(self);
+    }
+}
