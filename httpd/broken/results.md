@@ -1568,6 +1568,63 @@ source: `54bd5cbd5966f2f9`、Rattle: `570fd8496`
 error: list a lemma about the terms that it did not look into; list the hypothesis that the call needs, or take `only` out — under `only` the hypotheses are jus
 ```
 
+## sha256_backwards
+
+source: `213af8a54ff512d1`、Rattle: `570fd8496`
+
+```
+error: expected type `get_elem? known.loop-block.h known.loop-i.i ≡ some (?0 this_target known)`, but this has type `IsItem ℕ known.loop-block.h (7 - known.loop
+```
+
+## sha256_counts_bytes
+
+source: `622c428e8b6d5608`、Rattle: `570fd8496`
+
+```
+error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.mul.result` = 1, `length known.args.msg.now` = 1, `
+```
+
+## sha256_drops_partial
+
+source: `adc05d484ffedf49`、Rattle: `570fd8496`
+
+```
+error: as printed, the two types differ only where one has `way.min-take.result` (expected), right after `known.if-not-is_empty.data.now ≡ drop`, and the other 
+```
+
+## sha256_forgets_chaining
+
+source: `e450115af9a9bad5`、Rattle: `570fd8496`
+
+```
+error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.loop-i-3.a` = 4294967295, `get_or known.args.h.old 
+```
+
+## sha256_short_schedule
+
+source: `534146ea495f16c7`、Rattle: `570fd8496`
+
+```
+error: computed as far as they go, the two types differ only where one has `7` (expected) and the other has `6` (found)
+```
+
+## sha256_wrong_constant
+
+source: `76b22260fc40c975`、Rattle: `570fd8496`
+
+```
+error: computed as far as they go, the two types differ only where one has `3329325298` (expected) and the other has `3329325299` (found)
+error: expected type `get_elem? K known.loop-i-3.i ≡ some (?1 this_target known)`, but this has type `IsItem ℕ K256-value known.loop-i-3.i known.element-value.v
+```
+
+## sha256_wrong_rotation
+
+source: `5218646e9098d540`、Rattle: `570fd8496`
+
+```
+error: as printed, the two types first differ where one has `(natural 32)` (expected), right after `bit_xor (bit_xor (rotate_right`, and the other has `32` (fou
+```
+
 ## web_file_begins_early
 
 source: `f59467f3969fb07c`、Rattle: `570fd8496`

@@ -414,8 +414,18 @@ SESSIONS = {
 }
 
 
+SHA256 = {
+    "short_schedule": ("message schedule の 1 項を、1 つ隣から取る。", ".wrapping_add(w[i - 7])", ".wrapping_add(w[i - 6])"),
+    "wrong_rotation": ("Σ1 の回転を 1 つ間違える。", "e.rotate_right(11)", "e.rotate_right(12)"),
+    "wrong_constant": ("定数 K の最後の 1 つを 1 だけ間違える。", "0xc67178f2", "0xc67178f3"),
+    "counts_bytes": ("長さを bit ではなく byte で書く。", "finish256(H256, msg, (msg.len() as u128) * 8)", "finish256(H256, msg, (msg.len() as u128) * 1)"),
+    "backwards": ("答えの word を、後ろから並べる。", "copy_from_slice(&h[i].to_be_bytes())", "copy_from_slice(&h[7 - i].to_be_bytes())"),
+    "forgets_chaining": ("前の block の hash value を足さない。", "h[0] = h[0].wrapping_add(a);", "h[0] = a;"),
+    "drops_partial": ("途中で残った byte を、次の update で捨てる。", "data = &data[take..];", "data = &data[0..];"),
+}
+
 TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
-          "journal": JOURNAL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "logins": LOGINS, "sessions": SESSIONS, "web_file": WEB_FILE}
+          "journal": JOURNAL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "logins": LOGINS, "sessions": SESSIONS, "sha256": SHA256, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 

@@ -40,6 +40,7 @@
 | `asks/` | リクエストを `notes` への頼みに変える。通信はしない。使うのは `servers/web_file` |
 | `logins/` | 誰が何で名乗っているか（token か cookie か）と、`/session` への頼みと応答。通信はしない。使うのは `servers/web_file` |
 | `sessions/` | 始まっていて、まだ終わっていない session の表。通信はしない。使うのは `servers/web_file` |
+| `sha256/` | SHA-256。ほかの project から写した。まだどこからも使っていない（OAuth の PKCE で使う予定） |
 
 依存の向き（矢印の先を使う。ほかの部品を通して届くものは省いた）:
 
@@ -289,6 +290,28 @@ tools/bazel.sh build //httpd/examples && httpd/examples/try.py   # Node.js が�
 - 1 人が同時に持てるのは 8 個まで。次の login で、その人の一番古いものが終わる。契約には書いていないので、`try_session.sh` で確かめる。
 
 壊した版は 6 件（`broken/sessions_*`）。
+
+## `parts/sha256/`: SHA-256（ライブラリ）
+
+[openrattleorg/stack](https://github.com/openrattleorg/stack) の `crypto/` から、commit `ae0890fd7` のものを写した（Apache-2.0。全文は `parts/sha256/LICENSE`）。
+仕様・証明・コードは元のままで、変えたのは出典の注釈と、`src/sha256.rt` を `src/lib.rt` にしたことだけ。直したいことがあれば、先に元の側を見る。
+
+保証すること:
+
+- **`sha256(msg)` の答えは、FIPS 180-4 の定義どおり**（`specs/Lib.antt`。定義ごとに、規格の節の番号が付いている）。必ず終わり、panic しない。
+- 分けて渡す `Sha256` も、つないだ全体の SHA-256 と同じ答えになる。panic するのは、長さが 2^125 byte 以上のときなどだけ。
+
+保証しないこと:
+
+- 衝突が見つからないこと、元の値を当てられないこと。これは SHA-256 という方式の性質で、計算が規格どおりであることとは別である。
+- 計算にかかる時間が、中身によって変わらないこと。
+
+確かめたこと:
+
+- 壊した版 7 件（`broken/sha256_*`）が拒否される。
+- Python の `hashlib` と、0〜300,000 byte の 300 通りで一致した。RFC 7636（PKCE）の付録 B の例とも一致した。
+- 仕様の 312 か所を 1 つずつ間違えさせると、283 か所は仕様に付いている NIST の例が気付く。残る 29 か所の多くは、答えが変わらない所（範囲の外を読んだときの値など）か、
+  短い例では試せない所（512 MiB 以上の長さなど）。`../tools/weaken_specs.py` の対象には入れていない。
 
 ## `parts/files/`: file を 1 つ読んで応答を作る（ライブラリ）
 
