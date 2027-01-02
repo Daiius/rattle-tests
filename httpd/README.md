@@ -38,7 +38,8 @@ servers/epoll ─→ connection ─→ talk ─→ answers ─→ files ─→ r
                      │          └───→ clock
                      └────→ journal ─→ request
 servers/web_file ─→ answers ─→ files ─→ request
-                └─→ dates
+                ├─→ dates
+                └─→ ../runtime/parts の listening ─→ tasks
 ```
 
 `../runtime/` からは、`servers/web` が `answers`・`files`・`request` を、`parts/server` が `clock` を使う。
@@ -455,11 +456,12 @@ signal を block するのだけを任せて、読むための signalfd は自�
 file は `O_NOFOLLOW` を付けて開くので、fork で公開した `open_with` を使う（公式の std では、`custom_flags` に契約がなく、付けた flag を証明できない）。
 
 接続 1 本の会話は、`converse` という 1 つの `async fn` である。socket がまだ読めない・書けない（EAGAIN）ときは `Pause` を await して、ほかの接続に譲る。
-`main` は epoll の知らせを見て、該当する会話の `poll` を呼ぶだけで、約束を守る責任はすべて会話の側にある。
+受け付けと epoll は [`../runtime/parts/listening`](../runtime/README.md)、会話を進めるところは `../runtime/parts/tasks` に任せる。`main` は、`listening.next(..)` が返した接続の会話を `tasks` に入れるだけである。
+`listening` は、`web_file` の規則（`Serving`）が許す system call しか行わない。許すことは `web_file` の側で証明する（`proofs/Lib.antt` の `may_keep_listening`）。
 
 時間切れに気づくのも会話である。受信と送信の始めに `Connection::now()` で時計を読み、read・write の直前に毎回読み直す。
 この時計の読み取りは接続の session の履歴に入るので（fork で足した）、「直前に読んだ時刻で時間内だった」を、read や write と同じ形で証明できる。
-`main` は、知らせのない会話も 1 秒ごとに `poll` して、時計を読み直す機会を作る。
+`listening` は、知らせのない会話も 1 秒ごとに `poll` して、時計を読み直す機会を作る。
 
 file を開くところも会話の中にある。`async fn` には `ensures io` のような全体の記録についての約束を書けないので、
 `main` が接続ごとに `file_session()` で file 用の session を始めておき、会話の中で `session.open_with(..)` を呼ぶ。
@@ -489,7 +491,7 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
   違うのに続きだけを送ると、client の手元で古い前半と新しい後半がつながってしまう。HEAD と空の file では範囲を見ない。
 - file 以外の応答は `parts/answers/` の `respond` で、epoll 版と同じ。file の応答は、印・`Accept-Ranges`・`Cache-Control: no-cache`（保存してよいが、使う前に毎回確かめる）が epoll 版と違う。
 - **どんなリクエストが来ても、panic で落ちない。** crate の全体に `#![never_panics]` を付けてある。会話は、まだ終わっていない間だけ `poll` する
-  （`proofs/Table.antt`。終わった `async fn` をもう一度 `poll` すると panic する）。メモリ不足と stack の使いすぎは含まない。
+  （`../runtime/parts/tasks` の `AllGoing`。終わった `async fn` をもう一度 `poll` すると panic する）。メモリ不足と stack の使いすぎは含まない。
 
 保証しないこと:
 
@@ -506,7 +508,7 @@ file の読み取りは epoll で待てないので、読んでいる間はほ�
   - 条件（`try_web_file.sh`）: 判定の順は、`If-Match` か `If-Unmodified-Since`（412）、`If-None-Match` か `If-Modified-Since`（304）、`If-Range` と `Range`（206・416）。
     印の条件があれば、日付の条件は見ない。読めない日付と、2 つ以上ある日付は無視する。304 と 412 では、中身を読まない。
 - 受け付けたばかりで、まだ 1 byte も届いていない接続をすぐに閉じること。終わるように頼まれていても、時間切れ（10 秒）まで待つ。
-- 10 秒ちょうどに閉じること。会話が時計を読み直すのは `poll` されたときなので、2 秒ほど遅れうる。`main` が必ず `poll` することも、約束に入っていない。
+- 10 秒ちょうどに閉じること。会話が時計を読み直すのは `poll` されたときなので、2 秒ほど遅れうる。`listening` が必ず `poll` することも、約束に入っていない。
 - 何も送らない接続が 32 本あれば、ほかはそれが時間切れになるまで待たされる。
 - 知らせのあった会話を必ず進めること、並んでいる接続を忘れないこと、`epoll_wait` で眠るのが全部の会話が待ちのときだけであることは、約束に入っていない（動作は `try_web_file.sh` で確かめる）。
 - symlink をたどらないのは、最後の名前だけ。`public` という directory 自体が symlink なら、その先をたどる（`openat2` の `RESOLVE_BENEATH` を使っていない）。

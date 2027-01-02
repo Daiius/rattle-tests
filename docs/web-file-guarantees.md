@@ -15,7 +15,7 @@
 |---|---|
 | 1 | 証明済み（`proofs/Privacy.antt` の `only_mine`） |
 | 2 | 証明済み（`nothing_to_strangers`） |
-| 3 | 証明済み（`#![never_panics]`、`proofs/Table.antt`）。使っている `async fn` は、終わったあとに `poll` したときだけ panic する |
+| 3 | 証明済み（`#![never_panics]`、`runtime/parts/tasks` の `AllGoing`）。使っている `async fn` は、終わったあとに `poll` したときだけ panic する |
 | 4 | 証明済み（`Wants`、`proofs/Naming.antt`） |
 | 5 | 証明済み（`IsNext`・`IsSetup`） |
 
