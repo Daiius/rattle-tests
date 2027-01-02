@@ -309,8 +309,6 @@ EPOLL = {
 # std の File で接続と file を扱う版。約束は session をまたいで書いてある
 # 条件で書いた約束は `servers/web_file/proofs/Meaning.antt` の補題が試す。ここには、約束が実際のコードに付いているかを見る代表だけを置く
 WEB_FILE = {
-    "forgets_listener": ("待ち受ける socket を登録し直すつもりで、登録を消す。そのあとに来た client に気づかなくなる。",
-                         "linux::epoll_ctl_mod(epoll, 3, listener.descriptor(), Some(&ARRIVALS))", "linux::epoll_ctl_del(epoll, 2, listener.descriptor())"),
     "follows_symlinks": ("O_NOFOLLOW を付けずに開く。`public/` の中の symlink から外の file を返してしまう。",
                          "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0x80900;"),
     "opens_unasked": ("頼まれていない file を開いて返す。", "let found = fetch(today, session, request, name, &mut tag, &mut written);",
@@ -331,9 +329,7 @@ WEB_FILE = {
     # ---- 時間切れと、応答の数。10 秒で打ち切ることと、100 個で閉じることは、`try_web_file.sh` と `try_keepalive.sh` で確かめる
     "late_as_whole": ("時間切れを、リクエストがそろったと偽る。途中までの token や名前に応答してしまう。",
                       "return Some((size, true)),", "return Some((size, false)),"),
-    # ---- 終わるように頼む signal。終わり方のほかの間違いは、`try_stop.sh` で確かめる
-    "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]", ["prepare-signalfd4-answer-always"]),
-    # ---- panic。終わった会話をまた `poll` する間違いは、`runtime/parts/tasks` の版で確かめる
+    # ---- panic。終わった会話をまた `poll` する間違いは、`runtime/parts/tasks` の版で確かめる。待ち受けと signal の間違いは `runtime/parts/listening` の版で
     "panics_on_long": ("長いリクエストが来ると panic する。", "        let stays = may_stay(request,", "        assert!(size < 4000);\n        let stays = may_stay(request,"),
     # ---- note。部品の中の間違いは、`notes`・`replies`・`asks`・`request` の版で確かめる
     "notes_as_first": ("誰にでも、利用者 1 として答える。", "let caller = caller_of(book, request);", "let caller = Some(1);", ["answer_note-invariant_of", "answer_note-returns"]),

@@ -9,16 +9,18 @@ pub mod Pieces
 pub mod Privacy
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web_file.crate.needs as needs
+use Rattle.listening.specs as listening
+from Rattle.listening.specs use Permits
 from Rattle.core.contracts use cell-keyed_cell-KeyedCell-read-Hidden
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.answers.specs use is_ready, late_answer, respond, wanted
-from RattleGenerated.Prelude use Err, None, Ok, Result, Some
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ⊤
 from Rattle.web_file.crate.proofs.Pieces use take_rest, drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
-from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, opened_ok, path_built, run_kept, tagged, was_no_status, was_opened, was_status
+from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, path_built, run_kept, tagged, was_no_status, was_opened, was_status
 from Rattle.journal.specs use line
 from Rattle.web_file.specs.Rules use
-    AllCameFrom, Responds, from_notes,
+    AllCameFrom, Responds, address, from_notes,
     logs, Fetched, Between, IsApart, IsOver, shuts, drains, Hearing, IsNext, IsReady, IsSetup, Loading, OpensFile, Saying, Says, dates, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, blocks, catches, checked, closes, creates, fixed, from_file, full, heard, hears,
     describes, file_answer, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, reuses, said, says, sets_up, stops, timed, timed_out,
@@ -29,7 +31,6 @@ from Rattle.web_file.specs.Steps use
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file
 from Rattle.std.specs.Lemmas.Io use take-drop
-from Rattle.std.specs.Lemmas.Files {0} use may_ask
 from Rattle.std.specs.Lemmas.Fs use Means, agrees, ghost_for, may_do, may_start, means_it, was_error, was_ok, within_claim
 from Rattle.web_file.crate.proofs.Notes use stays_honest
 from Rattle.notes.specs use after as after_ask, answer as answer_to
@@ -40,18 +41,14 @@ from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.dates.specs use noted, stamped
 from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.System.Fs.Clauses use
-    Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok, next, progress
+    Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, if_ok
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
 from RattleDescriptions.Calls use panic
 from std.Bool use false≢true
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
-from RattleDescriptions.Io.Sessions use Log, a_start
+from RattleDescriptions.Io.Sessions use Log, a_start, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos, ℤ
-from Rattle.std.specs.System.Files use WithFiles, is_standard
-from Rattle.std.specs.System.Linux use Appends
 from RattleDenotation.Platform use Exchange, SystemRequest
-from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
-from RattleLanguage.Target use address_space
 from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
 from std.Bool use false, true
@@ -60,62 +57,43 @@ from std.Logic use inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, transport, ◌∙◌, ◌≡◌
 
--- ---- 待ち受ける socket
+-- ---- 待ち受けと、会話を進めるところ（`listening`）が行う呼び出しは、どれも規則が許す
 
-on_no_file : {asked : SystemRequest} → IsSetup asked
-    → (call : Exchange) → is_standard (record call { request = asked }) ≡ true
-on_no_file blocks _ = refl
-on_no_file catches _ = refl
-on_no_file (reuses _) _ = refl
-on_no_file (binds _) _ = refl
-on_no_file (listens _) _ = refl
-on_no_file watches _ = refl
-on_no_file (adds _ _ _) _ = refl
-on_no_file (watches_again _ _ _) _ = refl
-on_no_file asks_clock _ = refl
-on_no_file (waits _ _) _ = refl
+permitted {κ} : {Ours : Exchange → Type 0}
+    → ((earlier : Log) (call : Exchange) (session : ℕ) → Ours call → IsNext earlier call session) → Permits (ghost_for {κ} Serving) Ours
+permitted mine =
+    ((means_it Serving no_calls).1 tt,
+      λ log session call ours holds. (means_it Serving (then_call log session call)).1 ((means_it Serving log).0 holds, mine log call session ours))
 
-may_set_up : {asked : SystemRequest} {old : List Exchange} → IsSetup asked
-    → (step : Step) → OwnStep (Appends asked old) step → Preserves (WithFiles Serving) step
-may_set_up {asked} {old} setup =
-    may_ask Serving asked old (on_no_file setup) tt
-      λ _ _ is kept. (kept, sets_up (subst IsSetup (sym is.0) setup))
+set_up_is_mine : {asked : SystemRequest} → listening.IsSetup address asked → IsSetup asked
+set_up_is_mine listening.blocks = blocks
+set_up_is_mine listening.catches = catches
+set_up_is_mine (listening.reuses _) = reuses _
+set_up_is_mine (listening.binds _) = binds _
+set_up_is_mine (listening.listens _) = listens _
+set_up_is_mine listening.watches = watches
+set_up_is_mine (listening.adds_first _ _ _) = adds _ _ _
 
-mod _ {𝓁} where
-  pub prepare-block-always : needs.prepare-block-always-goal {𝓁}
-  prepare-block-always _ _ = may_set_up blocks
+turn_is_mine : {asked : SystemRequest} → listening.IsTurn asked → IsSetup asked
+turn_is_mine (listening.adds _ _ _) = adds _ _ _
+turn_is_mine (listening.watches_again _ _ _) = watches_again _ _ _
+turn_is_mine listening.asks_clock = asks_clock
+turn_is_mine (listening.waits _ _) = waits _ _
 
-  pub prepare-signalfd4-answer-always : needs.prepare-signalfd4-answer-always-goal {𝓁}
-  prepare-signalfd4-answer-always _ _ = may_set_up catches
+may_start_listening {κ} : Permits (ghost_for {κ} Serving) (listening.Starts address)
+may_start_listening = permitted λ _ _ _. elim [
+  | listening.sets_up setup ↦ sets_up (set_up_is_mine setup)
+  | listening.creates is ↦ creates is
+  | listening.closes_early descriptor is ↦ closes descriptor is
+]
 
-  pub prepare-epoll_ctl_add-2-always : needs.prepare-epoll_ctl_add-2-always-goal {𝓁}
-  prepare-epoll_ctl_add-2-always _ _ = may_set_up (adds _ _ _)
-
-  pub prepare-new-listener-requires : needs.prepare-new-listener-requires-goal {𝓁}
-  prepare-new-listener-requires generics known = record {
-    plain = record { may_pass = refl };
-    io = (may_start generics.File-ghosts.allows Serving known.requires.plain.claim tt (λ _ _ descriptor _ kept _ is. (kept.1, closes descriptor (sym is))),
-      may_do generics.File-ghosts.allows Serving known.requires.plain.claim (next (progress known.this-call.ends known.block.io)) _
-        λ call it now _ kept _. (kept.1, creates it));
-  }
-
-  pub prepare-new-listener-always : needs.prepare-new-listener-always-goal {𝓁}
-  prepare-new-listener-always generics known = within_claim generics.File-ghosts.allows Serving known.requires.plain.claim
-
-  pub prepare-setsockopt_reuseaddr-always : needs.prepare-setsockopt_reuseaddr-always-goal {𝓁}
-  prepare-setsockopt_reuseaddr-always _ _ = may_set_up (reuses _)
-
-  pub prepare-bind-always : needs.prepare-bind-always-goal {𝓁}
-  prepare-bind-always _ _ = may_set_up (binds _)
-
-  pub prepare-listen-always : needs.prepare-listen-always-goal {𝓁}
-  prepare-listen-always _ _ = may_set_up (listens _)
-
-  pub prepare-epoll_create1-answer-always : needs.prepare-epoll_create1-answer-always-goal {𝓁}
-  prepare-epoll_create1-answer-always _ _ = may_set_up watches
-
-  pub prepare-epoll_ctl_add-always : needs.prepare-epoll_ctl_add-always-goal {𝓁}
-  prepare-epoll_ctl_add-always _ _ = may_set_up (adds _ _ _)
+may_keep_listening {κ} : Permits (ghost_for {κ} Serving) listening.Serves
+may_keep_listening = permitted λ _ _ _. elim [
+  | listening.turns turn ↦ sets_up (turn_is_mine turn)
+  | listening.accepts listener is ↦ accepts listener is
+  | listening.stops listener is ↦ stops listener is
+  | listening.closes descriptor is ↦ closes descriptor is
+]
 
 -- ---- keep
 
@@ -1094,11 +1072,11 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
       may_do (ghost_for Serving) Serving (means_it Serving) session Is
         λ call it now _ kept _. (kept.1, each now call it)
 
-  pub main-epoll_wait-count-always : needs.main-epoll_wait-count-always-goal {𝓁}
-  main-epoll_wait-count-always _ = may_set_up (waits _ _)
+  pub main-start-listening-requires : needs.main-start-listening-requires-goal {𝓁}
+  main-start-listening-requires _ = record { plain = record { permits = may_start_listening }; io = tt }
 
-  pub main-prepare-listener-requires : needs.main-prepare-listener-requires-goal {𝓁}
-  main-prepare-listener-requires _ = record { plain = record { claim = means_it Serving }; io = tt }
+  pub main-start-listening-always : needs.main-start-listening-always-goal {𝓁}
+  main-start-listening-always _ = within_claim (ghost_for Serving) Serving (means_it Serving)
 
   -- 受け付けたばかりの会話は、進めても、途中で捨てても、panic しない
   pub main-add-requires-clause-going : needs.main-add-requires-clause-going-goal {𝓁}
@@ -1108,30 +1086,11 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
         (λ call it context reached panics. ((promises.promises.polls call it context reached).1 panic false≢true panics).lower),
         (λ call it last reached panics. ((promises.cancels.drops call it last reached).1 panic false≢true panics).lower))
 
-  pub main-shutdown-requires : needs.main-shutdown-requires-goal {𝓁}
-  main-shutdown-requires known = main-expected known.loop-stopping.listener.file.session _ λ _ _. stops _
+  pub main-next-requires : needs.main-next-requires-goal {𝓁}
+  main-next-requires known = record { plain = record { permits = may_keep_listening; all = known.loop-listening.invariant }; io = tt }
 
-  pub main-try_now-always : needs.main-try_now-always-goal {𝓁}
-  main-try_now-always _ = may_set_up asks_clock
-
-  pub main-accept-requires : needs.main-accept-requires-goal {𝓁}
-  main-accept-requires known = record {
-    plain = tt;
-    io = (may_begin,
-        main-expected (next (progress known.this-call.ends known.loop-number.io)) _ λ _ _. accepts _);
-  }
-
-  pub main-accept-always : needs.main-accept-always-goal {𝓁}
-  main-accept-always _ = within_claim (ghost_for Serving) Serving (means_it Serving)
-
-  pub main-epoll_ctl_add-always : needs.main-epoll_ctl_add-always-goal {𝓁}
-  main-epoll_ctl_add-always _ = may_set_up (adds _ _ _)
-
-  pub main-epoll_ctl_mod-requires : needs.main-epoll_ctl_mod-requires-goal {𝓁}
-  main-epoll_ctl_mod-requires _ = record { plain = record { bytes_4 = refl; may_pass = refl }; io = tt }
-
-  pub main-epoll_ctl_mod-always : needs.main-epoll_ctl_mod-always-goal {𝓁}
-  main-epoll_ctl_mod-always _ = may_set_up (watches_again _ _ _)
+  pub main-next-always : needs.main-next-always-goal {𝓁}
+  main-next-always _ = within_claim (ghost_for Serving) Serving (means_it Serving)
 
   pub main-file_session-requires : needs.main-file_session-requires-goal {𝓁}
   main-file_session-requires known = record {
@@ -1173,22 +1132,21 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
   pub main-stdout_session-log-always : needs.main-stdout_session-log-always-goal {𝓁}
   main-stdout_session-log-always _ = within_claim (ghost_for Serving) Serving (means_it Serving)
 
+  -- 受け付けたばかりの接続
+  just_accepted : {Connection : Type 0} (file_of : Connection → OpenFile) {run : Run} {result : Option (ℕ × Connection)} {it : ℕ × Connection}
+      → elim result [ Some it ↦ (it.0 < 32) × listening.IsFresh run (file_of it.1) | None ↦ ⊤ ] → result ≡ Some it
+      → listening.IsFresh run (file_of it.1)
+  just_accepted file_of {run} fresh is =
+      (subst (λ result. elim result [ Some it ↦ (it.0 < 32) × listening.IsFresh run (file_of it.1) | None ↦ ⊤ ]) is fresh).1
+
   pub main-converse-requires-clause-beside : needs.main-converse-requires-clause-beside-goal {𝓁}
   main-converse-requires-clause-beside known =
-      let file = known.in-Ok.field-0.file in
-      let ((call, _, _, found, _), appended) = known.accept.ensures.io in
-      let session = next (progress known.this-call.ends known.loop-number.io) in
-      let given = found ∙ ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) known.in-Ok.is in
-      let (_, is_session) = opened_ok (after session call) file call.result given in
+      let (_, _, _, _, _, same_run, _) = just_accepted (λ it. it.file) known.next.ensures.plain.fresh known.in-Some-next.is in
       let ((is_log, _), _) = known.stdout_session-log.ensures.io in
-      subst (Beside file) is_log (ap (λ it. it.run) is_session, ([], refl))
+      subst (Beside known.in-Some-next.field-0.1.file) is_log (sym same_run, ([], refl))
 
   pub main-converse-requires-clause-between : needs.main-converse-requires-clause-between-goal {𝓁}
   main-converse-requires-clause-between known =
-      let file = known.in-Ok.field-0.file in
-      let ((call, isaccept, _, found, _), _) = known.accept.ensures.io in
-      let session = next (progress known.this-call.ends known.loop-number.io) in
-      -- `Connection` の中の file が、いま受け付けたもの
-      let given = found ∙ ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) known.in-Ok.is in
-      let (is_answer, is_session) = opened_ok (after session call) file call.result given in
-      subst (λ it. Between it.calls file.descriptor) is_session (accepted call _ file.descriptor isaccept is_answer)
+      let file = known.in-Some-next.field-0.1.file in
+      let (call, _, isaccept, is_answer, is_calls, _, _) = just_accepted (λ it. it.file) known.next.ensures.plain.fresh known.in-Some-next.is in
+      subst (λ calls. Between calls file.descriptor) (sym is_calls) (accepted call _ file.descriptor isaccept is_answer)

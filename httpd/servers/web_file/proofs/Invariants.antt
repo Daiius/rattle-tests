@@ -72,7 +72,6 @@ main ⦃the-converse-future = hidden⦄ = record {
   File-ghosts = record { allows = ghost_for Serving };
   FileSession-ghosts = record { allows = ghost_for Serving };
   StdoutSession-ghosts = record { allows = ghost_for Serving };
-  loop-stopping = λ now. AllGoing hidden now.talks.slots;
-  loop-number = λ now. AllGoing hidden now.talks.slots;
+  loop-listening = λ now. AllGoing hidden now.talks.slots;
   loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request) × Unit {𝓁};
 }

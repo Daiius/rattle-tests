@@ -283,6 +283,42 @@ source: `4edc07a5418b8bb0`、Rattle: `ac07c5a1c`
 error: expected type `LIMIT-value {𝓁} ≡ time_limit`, but this has type `LIMIT-value {𝓁} ≡ LIMIT-value {𝓁}`
 ```
 
+## listening_accepts_blocking
+
+source: `83e06085cbd97edc`、Rattle: `570fd8496`
+
+```
+error: computed as far as they go, the two types differ only where one has `524288` (expected) and the other has `526336` (found)
+error: `impl-Listening-next` has goals that its tactic doesn't prove
+goal returns-then-epoll_ctl_add-eq0, line 184 : impl-Listening-next-io-ensures-as-written generics.F.Value generics.F-Future generics.F-Drop generics.File-ghost
+```
+
+## listening_forgets_listener
+
+source: `9dd928cea10b3480`、Rattle: `570fd8496`
+
+```
+error: `needs.impl-Listening-turn-epoll_ctl_mod-always-goal`: module `Rattle.listening_forgets_listener.crate.needs` has no `impl-Listening-turn-epoll_ctl_mod-a
+error: `impl-Listening-turn` has goals that its tactic doesn't prove
+goal epoll_ctl_del-always, line 220 : AtEveryEvent (λ now. os-linux-epoll_ctl_del-io-always-as-written { } io.old now this-call args.self.old.epoll 2 descriptor
+```
+
+## listening_forgets_sigterm
+
+source: `30de2c3b044f5cea`、Rattle: `570fd8496`
+
+```
+error: expected type `AtEveryEvent {𝓁, 0, 𝓁} (λ now. os-linux-signalfd4-io-always-as-written {𝓁} record {} known.epoll_ctl_add.io now known.this-call 4294967295
+```
+
+## listening_keeps_listening
+
+source: `054fcd053da28d19`、Rattle: `570fd8496`
+
+```
+error: computed as far as they go, the two types differ only where one has `1` (expected) and the other has `0` (found)
+```
+
 ## pieces_writes_thrice
 
 source: `3012d848835f295a`、Rattle: `ac07c5a1c`

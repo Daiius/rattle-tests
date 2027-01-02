@@ -1,7 +1,7 @@
 //! 127.0.0.1:18085 で待ち受け、HTTP のリクエストに、決まったページか `public/` の中の file を返し、利用者ごとの note を預かる server。
 //!
 //! 接続は std の `Connection`、file は `File` で、どちらも `read` などを直接呼ぶ。1 つの thread で 32 本までの接続を並行して進め、
-//! 応答のあとも、続けてよければ次のリクエストを待つ（keep-alive）。`converse` が接続 1 本の会話で、ふつうの `async fn` である。`main` は、epoll が知らせた会話を進める。
+//! 応答のあとも、続けてよければ次のリクエストを待つ（keep-alive）。`converse` が接続 1 本の会話で、ふつうの `async fn` である。epoll の知らせに合わせて会話を進めるのは `listening` と `tasks`（`runtime/parts/`）。
 //! SIGTERM か SIGINT を受け取ると、新しい接続を断り、処理中のものを終えてから 0 で終わる。
 //! 何を約束しているかは `specs/Lib.antt` にある。
 
@@ -15,37 +15,27 @@ use files::{LARGEST, PAGE, TAG, append, build_not_the_same, build_outside, build
 use journal::{LONGEST, line};
 use notes::{Key, Note, holder, respond as reply_to};
 use replies::write;
+use listening::Listening;
 use request::{asks_range, bearer, lacks_tag, modified_since, names_tag, unmodified_since};
 use std::cell::{Cell, HasKey, KeyedCell, Seen};
 use std::fs::logged::{FileSession, Logged, file_session};
 use std::future::Future;
 use std::io::{Error, StdoutSession, stdout_session};
 use std::net::Shutdown;
-use std::net::logged::{Connection, Listener, accept};
-use std::os::linux;
+use std::net::logged::{Connection, Listener};
 use std::os::unix::fs::MetadataExt;
-use std::signal::{Signal, block};
 use std::task::{Context, Poll};
 use std::time::{Instant, UNIX_EPOCH};
 use tasks::Tasks;
 
-/// 同時に開いておく接続の数
-const SLOTS: usize = 32;
-/// `epoll_event` の大きさと、1 回の `epoll_wait` で受け取る数（接続の分と、待ち受ける socket の分と、signal の分）
-const EVENT: usize = 12;
-const EVENTS: usize = 34;
-/// 終わるように頼む signal の知らせに付ける目印
-const CALLED: usize = 33;
 /// 1 本の接続で応答する数の上限
 const REQUESTS: usize = 100;
-/// 知らせがないときに待つ時間（ミリ秒）
-const PATIENCE: u32 = 1000;
 /// 受信と送信の、それぞれの制限時間（ナノ秒）
 const TIME_LIMIT: u128 = 10_000_000_000;
 /// 応答したあと、残りを読み捨てる時間（ナノ秒）と大きさの上限
 const LINGER_LIMIT: u128 = 2_000_000_000;
 const LEFTOVER: usize = 8 << 20;
-/// EAGAIN。いまは読めない、書けない、受け付ける接続がない
+/// EAGAIN。いまは読めない、書けない
 const NOTHING_YET: u16 = 11;
 /// リクエストの大きさの上限
 const MOST: usize = 4096;
@@ -53,16 +43,8 @@ const MOST: usize = 4096;
 const CHUNK: usize = 512;
 /// 受け取ったものを置く場所の大きさ
 const ROOM: usize = MOST + CHUNK;
-/// SOCK_CLOEXEC + SOCK_NONBLOCK
-const ACCEPT_FLAGS: u32 = 0x80800;
 /// O_RDONLY + O_NOCTTY + O_NONBLOCK + O_NOFOLLOW + O_CLOEXEC
 const OPEN_FLAGS: u32 = 0xa0900;
-/// 待ち受ける socket の登録。EPOLLIN + EPOLLET で、目印は 32（どの slot の番号でもない）
-const ARRIVALS: [u8; EVENT] = [1, 0, 0, 128, 32, 0, 0, 0, 0, 0, 0, 0];
-/// signal の登録。EPOLLIN + EPOLLET で、目印は `CALLED`
-const CALLS: [u8; EVENT] = [1, 0, 0, 128, 33, 0, 0, 0, 0, 0, 0, 0];
-/// SIGTERM と SIGINT。signal n は、n - 1 番目の bit にあたる
-const STOP_SIGNALS: [u8; 8] = [2, 64, 0, 0, 0, 0, 0, 0];
 /// 応答を組み立てる場所の大きさ。先頭は、`Date` と `Last-Modified` の行を入れるために空けておく
 const WHOLE: usize = LINE + NOTE + PAGE;
 /// 日付に書けるのは、この手前まで。10000 年の初め
@@ -103,46 +85,6 @@ impl Future for Pause {
     }
 
     fn finish(pin self) {}
-}
-
-/// SIGTERM と SIGINT を止め、待ち受ける socket と epoll を作る。失敗したら `None` で、epoll などは process の終わりまで残す。
-/// 止めた signal は、epoll の知らせとして受け取る。準備の途中で届いたものも、最初の `epoll_wait` で分かる。
-fn prepare() -> Option<(Listener, u32)>
-    requires claim { specs.IsClaim File-ghosts.allows }
-    always io { specs.Kept specs.Serving io.log }
-    ensures { elim result [ Some it ↦ specs.run_of it.0.file ≡ this-call.ends | None ↦ ⊤ ] }
-{
-    if block(&[Signal::Terminate, Signal::Interrupt]).is_err() {
-        return None;
-    }
-    let Ok(listener) = Listener::new(2, 0x80801) else {
-        return None;
-    };
-    if linux::setsockopt_reuseaddr(listener.descriptor(), 1, 2, Some(&[1, 0, 0, 0]), 4) < 0 {
-        return None;
-    }
-    if linux::bind(listener.descriptor(), Some(&ADDRESS), 16) < 0 {
-        return None;
-    }
-    if linux::listen(listener.descriptor(), 128) < 0 {
-        return None;
-    }
-    let answer = linux::epoll_create1(0x80000);
-    if answer < 0 {
-        return None;
-    }
-    let epoll = answer as u32;
-    if linux::epoll_ctl_add(epoll, 1, listener.descriptor(), Some(&ARRIVALS)) < 0 {
-        return None;
-    }
-    let answer = linux::signalfd4(0xffff_ffff, &STOP_SIGNALS, 8, 0x80800);
-    if answer < 0 {
-        return None;
-    }
-    if linux::epoll_ctl_add(epoll, 1, answer as u32, Some(&CALLS)) < 0 {
-        return None;
-    }
-    Some((listener, epoll))
 }
 
 /// `place` の `size` bytes 目からに、`arrived` を置く。
@@ -628,127 +570,26 @@ async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: 
     }
 }
 
-/// `epoll_wait` の知らせを、接続ごとのものと、待ち受ける socket のものと、signal のものとに分けた結果
-#[derive(Clone, Copy)]
-struct News {
-    ready: [bool; SLOTS],
-    arrived: bool,
-    called: bool,
-}
-
-/// `epoll_wait` の答えを読む。
-fn read_news(events: &[u8; EVENTS * EVENT], count: isize) -> News {
-    let mut ready = [false; SLOTS];
-    let mut arrived = false;
-    let mut called = false;
-    for index in 0..EVENTS {
-        if (index as isize) < count {
-            let number = events[index * EVENT + 4] as usize;
-            if number < SLOTS {
-                ready[number] = true;
-            } else if number == CALLED {
-                called = true;
-            } else {
-                arrived = true;
-            }
-        }
-    }
-    News { ready, arrived, called }
-}
-
-/// 1 秒以上たったか。時計が読めなかったときも `true`。
-fn has_passed(before: Option<Instant>, now: Option<Instant>) -> bool {
-    let (Some(before), Some(now)) = (before, now) else {
-        return true;
-    };
-    now.duration_since(before).as_secs() >= 1
-}
-
 fn main() -> u8
     always io { specs.Kept specs.Serving io.log }
 {
-    let Some((mut listener, epoll)) = prepare() else {
+    let Some(mut listening) = Listening::start(&ADDRESS) else {
         return 1;
     };
     // 空いた slot がなく、まだ並んでいる接続があるか。次のリクエストを待つだけの会話は、これを見て終わる
     let crowded = Cell::new(false);
-    let book = empty_book(&listener);
+    let book = empty_book(listening.listener());
     let mut talks = Tasks::new();
-    // まだ受け付けていない接続があるかもしれない
-    let mut pending = false;
-    // そのうえ、いま空いている slot がある
-    let mut in_a_hurry = false;
-    // 終わるように頼まれた。もう受け付けない
-    let mut stopping = false;
-    // 最後に全部の会話を進めた時刻
-    let mut walked = None;
-    loop {
-        let mut events = [0; EVENTS * EVENT];
-        let count = linux::epoll_wait(epoll, &mut events, EVENTS as u32, if in_a_hurry { 0 } else { PATIENCE });
-        let news = read_news(&events, count);
-        if news.called && !stopping {
-            // 待ち受けをやめ、並んでいた接続も断る。開いている接続には影響しない
-            let _ = listener.shutdown(Shutdown::Read);
-            stopping = true;
+    while let Some((number, connection)) = listening.next(&mut talks, &crowded) {
+        // この接続の応答を書くログ
+        let log = stdout_session();
+        let mut sessions = Vec::new();
+        for _request in 0..REQUESTS {
+            sessions.push(file_session());
         }
-        pending = !stopping && (pending || news.arrived);
-        // 知らせのない会話も、1 秒ごとに進める。時間切れに気づくのは会話のほう
-        let now = Instant::try_now().ok();
-        let mut is_time = has_passed(walked, now);
-        if is_time {
-            walked = now;
-        }
-        is_time = is_time || crowded.get() || stopping;
-        in_a_hurry = false;
-        let mut is_full = true;
-        let mut is_empty = true;
-        let mut has_accepted = false;
-        for number in 0..SLOTS {
-            let mut has_news = news.ready[number] || is_time;
-            if pending && talks.is_free(number) {
-                match accept(listener.descriptor(), ACCEPT_FLAGS) {
-                    Ok(connection) => {
-                        has_accepted = true;
-                        // この接続の応答を書くログ
-                        let log = stdout_session();
-                        let news = [5, 0, 0, 128, number as u8, 0, 0, 0, 0, 0, 0, 0];
-                        if linux::epoll_ctl_add(epoll, 1, connection.descriptor(), Some(&news)) == 0 {
-                            let mut sessions = Vec::new();
-                            for _request in 0..REQUESTS {
-                                sessions.push(file_session());
-                            }
-                            talks.add(number, converse(connection, log, sessions, &crowded, &book));
-                            has_news = true;
-                        }
-                    }
-                    // もうないか、いまは受け付けられない。後のほうなら、次の回にまた試す
-                    Err(error) => pending = error.0 != NOTHING_YET,
-                }
-            }
-            if has_news && !talks.is_free(number) {
-                if stopping {
-                    // 次のリクエストを待つだけの会話を、1 本ずつではなく、全部終わらせる
-                    crowded.set(true);
-                }
-                // 終わった会話は捨てられる。それで接続が閉じる
-                if talks.advance(number) {
-                    in_a_hurry = pending;
-                }
-            }
-            is_full = is_full && !talks.is_free(number);
-            is_empty = is_empty && talks.is_free(number);
-        }
-        if stopping && is_empty {
-            // どの slot も空なので、片付けるものはない
-            talks.end();
-            return 0;
-        }
-        // 最後の slot まで受け付けたので、まだ並んでいるかどうかが分からない。登録し直すと、並んでいれば次の epoll_wait がすぐに知らせる
-        if is_full && pending && has_accepted {
-            pending = linux::epoll_ctl_mod(epoll, 3, listener.descriptor(), Some(&ARRIVALS)) != 0;
-        }
-        // 混み始めたら、すぐにもう 1 周して、待つだけの会話に知らせる
-        in_a_hurry = in_a_hurry || (is_full && pending && !crowded.get());
-        crowded.set(is_full && pending);
+        talks.add(number, converse(connection, log, sessions, &crowded, &book));
     }
+    // どの会話も終わっているので、片付けるものはない
+    talks.end();
+    0
 }
