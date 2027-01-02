@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
-from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, load_keys-given, main-given, receive-given, send-given
+from Rattle.web_file.crate.given use converse-given, draw-given, fetch-given, linger-given, load_keys-given, main-given, receive-given, send-given
 from Rattle.web_file.specs use room
 from std.Option use Option
 from Rattle.web_file.specs.Rules use Between, Hearing, Loading, LoadingKeys, Saying, Serving
@@ -47,6 +47,9 @@ fetch generics = record {
       × Loading now.args.name.now now.file.session.calls now.file.descriptor now.tag.old (take now.count now.contents)
       × (length now.contents ≡ largest);
 }
+
+abbrev pub draw {𝓁} : (generics : _) → draw-given {𝓁} generics
+draw generics = record { File-ghosts = record { allows = generics.FileSession-ghosts.allows }; }
 
 abbrev pub converse {𝓁} : ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send-future : send-future-Hidden {𝓁}⦄
     ⦃the-linger-future : linger-future-Hidden {𝓁}⦄

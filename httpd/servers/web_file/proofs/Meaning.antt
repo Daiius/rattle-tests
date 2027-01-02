@@ -23,7 +23,7 @@ from Rattle.web_file.specs.Rules use
     Between, CanSend, Fetched, FetchedIn, Found, Hearing, IsNext, IsOver, IsReady, Loading, MayDescribe, MayHear, MayLoad, MayLog, MaySay, OpensFile,
     Responds, Saying, Says, Serving, Wants, accept_flags, accepted, heard, checked, accepts, address, adds, answered, answering, asks_clock, begins, binds, blocks,
     catches, closes, creates, dates, described, describes, drains, failed, file_answer, fixed, from_file, from_notes, full, hears, listening, listens,
-    AreKeys, LoadingKeys, OpensKeys, keys_loaded, keys_opened, loaded, loads, loads_keys, opens_keys, logs, missing, no_file, no_status, not_file, opens, oversized, read, refused, reuses, said, says, sent, sets_up, shuts, skipped,
+    AreKeys, LoadingKeys, MayDraw, OpensKeys, draws, opens_random, keys_loaded, keys_opened, loaded, loads, loads_keys, opens_keys, logs, missing, no_file, no_status, not_file, opens, oversized, read, refused, reuses, said, says, sent, sets_up, shuts, skipped,
     stale, stop_signals, stops, tag_for, timed, timed_out, too_large, too_large_answer, unread, waits, watches, watches_again, whole
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, a_start, history, then_call
@@ -138,7 +138,7 @@ answers_the_file _ _ _ _ _ _ _ _ (from_file _ name body file found _ _ wants fet
 
 -- file を開けるのは、頼まれた名前と、始めの 1 回の `keys` だけ。ほかのどの規則も、`openat` を許さない
 opens_only_wanted : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "openat" → IsNext earlier call session
-    → ((name : List ℕ) × OpensFile name call × Wants earlier name) ⊎ (OpensKeys call × (session ≡ 1))
+    → ((name : List ℕ) × OpensFile name call × Wants earlier name) ⊎ ((OpensKeys call × (session ≡ 1)) ⊎ IsOpenWith 0xa0900 0 (text "/dev/random" ++ [ 0 ]) call)
 opens_only_wanted _ _ _ is (sets_up blocks) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up catches) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
@@ -154,8 +154,10 @@ opens_only_wanted _ _ _ is (stops _ it) = absurd (cc only (is, it.0))
 opens_only_wanted _ _ _ is (begins it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ _ (opens name it wants) = inl (name, it, wants)
-opens_only_wanted _ _ _ _ (opens_keys it first) = inr (it, first)
+opens_only_wanted _ _ _ _ (opens_keys it first) = inr (inl (it, first))
 opens_only_wanted _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+opens_only_wanted _ _ _ _ (opens_random it) = inr (inr it)
+opens_only_wanted _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -187,6 +189,8 @@ writes_only_answers _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+writes_only_answers _ _ _ is (opens_random it) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 writes_only_answers _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 writes_only_answers _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -218,6 +222,8 @@ shuts_only_after_all _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+shuts_only_after_all _ _ _ is (opens_random it) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -281,6 +287,8 @@ describes_only_opened _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+describes_only_opened _ _ _ is (opens_random it) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ _ (describes descriptor it may) = (descriptor, it, may)
 describes_only_opened _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -295,7 +303,7 @@ describes_only_opened _ _ _ is (closes _ it) = absurd (cc only (is, it))
 reads_for_a_reason : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "read" → IsNext earlier call session
     → (descriptor size : ℕ) × IsRead descriptor size call
       × (MayHear earlier session descriptor ⊎ (MayLoad (history session earlier) descriptor size
-        ⊎ (IsOver (history session earlier) descriptor ⊎ ((contents : List ℕ) × LoadingKeys (history session earlier) descriptor contents))))
+        ⊎ (IsOver (history session earlier) descriptor ⊎ (((contents : List ℕ) × LoadingKeys (history session earlier) descriptor contents) ⊎ ((size ≡ 32) × MayDraw (history session earlier) descriptor)))))
 reads_for_a_reason _ _ _ is (sets_up blocks) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up catches) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
@@ -312,7 +320,9 @@ reads_for_a_reason _ _ _ is (begins it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
-reads_for_a_reason _ _ _ _ (loads_keys descriptor size contents it loading) = (descriptor, size, it, inr (inr (inr (contents, loading))))
+reads_for_a_reason _ _ _ _ (loads_keys descriptor size contents it loading) = (descriptor, size, it, inr (inr (inr (inl (contents, loading)))))
+reads_for_a_reason _ _ _ is (opens_random it) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ _ (draws descriptor it may) = (descriptor, 32, it, inr (inr (inr (inr (refl, may)))))
 reads_for_a_reason _ _ _ _ (hears descriptor size it may) = (descriptor, size, it, inl may)
 reads_for_a_reason _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ _ (loads descriptor size it may) = (descriptor, size, it, inr (inl may))

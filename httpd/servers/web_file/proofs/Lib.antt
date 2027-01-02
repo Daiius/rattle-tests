@@ -17,20 +17,20 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌
 from Rattle.answers.specs use is_ready, late_answer, respond, wanted
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ⊤
 from Rattle.web_file.crate.proofs.Pieces use take_rest, drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
-from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, path_built, run_kept, tagged, was_no_status, was_opened, was_status
+from Rattle.web_file.crate.proofs.Files use closed_early, drawn_from_now_on, fetched_from_now_on, just_opened, not_opened, path_built, run_kept, tagged, was_no_status, was_opened, was_status
 from Rattle.journal.specs use line
 from Rattle.keys.specs use AreSound, HasOneOwner, IsTable
 from Rattle.notes.types use Key
 from Rattle.request.specs.Text use text
 from Rattle.web_file.specs.Rules use
-    LoadingKeys, keys_loaded, keys_opened, loads_keys, opens_keys,
+    LoadingKeys, OpensRandom, draws, keys_loaded, keys_opened, loads_keys, opens_keys, opens_random,
     AllCameFrom, Responds, address, from_notes,
     logs, Fetched, Between, IsApart, IsOver, shuts, drains, Hearing, IsNext, IsReady, IsSetup, Loading, OpensFile, Saying, Says, dates, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, blocks, catches, checked, closes, creates, fixed, from_file, full, heard, hears,
     describes, file_answer, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, reuses, said, says, sets_up, stops, timed, timed_out,
     waits, watches, watches_again, whole
 from Rattle.web_file.specs.Steps use
-    Answers, AnswersNote, HeardFromNowOn, KeysFromNowOn, run_of, AllBegun, Came, Beside, IsDone, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs,
+    Answers, AnswersNote, DrawnFromNowOn, HeardFromNowOn, KeysFromNowOn, run_of, AllBegun, Came, Beside, IsDone, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs,
     WantedFromNowOn, found_as
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file
@@ -53,7 +53,7 @@ from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleDenotation.Platform use Exchange, SystemRequest
-from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take
+from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take, take_of_length-le
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
 from std.Bool use false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -909,6 +909,56 @@ mod _ {𝓁} where
         same_run first made.is_logged loading isread succeeded
         (subst (λ contents. elim known.read_keys.result [ Some keys ↦ IsTable contents keys × AreSound keys × HasOneOwner keys | None ↦ ⊤ ]) text_is
           known.read_keys.ensures.value) }
+
+-- ---- 乱数
+
+random_path : IsString (text "/dev/random" ++ [ 0 ])
+random_path = a_string _ refl
+
+mod _ {𝓁} where
+  pub draw-open_with-file-requires-clause-fits : needs.draw-open_with-file-requires-clause-fits-goal {𝓁}
+  draw-open_with-file-requires-clause-fits _ _ = (random_path, refl)
+
+  pub draw-open_with-file-requires-clause-agree : needs.draw-open_with-file-requires-clause-agree-goal {𝓁}
+  draw-open_with-file-requires-clause-agree generics _ = agrees generics.FileSession-ghosts.allows
+
+  pub draw-open_with-file-requires-clause-allowed : needs.draw-open_with-file-requires-clause-allowed-goal {𝓁}
+  draw-open_with-file-requires-clause-allowed generics known =
+      may_do generics.FileSession-ghosts.allows Serving known.requires.claim known.args.session OpensRandom
+        λ call it _ _ kept _. (kept.1, opens_random it)
+
+  pub draw-read-count-requires : needs.draw-read-count-requires-goal {𝓁}
+  draw-read-count-requires generics known =
+      let (call, opening, _, found, _) = known.open_with-file.ensures.value in
+      let file = known.in-Ok.field-0 in
+      let (calls_are, answers, _) = just_opened known.args.session call file known.requires.begun (found ∙ ap if_ok known.in-Ok.is) in
+      record {
+        not_empty = omega only (length-replicate {A = ℕ} 32 0);
+        allowed = subst (λ size. MayDo generics.FileSession-ghosts.allows file.session (IsRead file.descriptor size)) (sym (length-replicate {A = ℕ} 32 0))
+          (may_do generics.FileSession-ghosts.allows Serving known.requires.claim file.session (IsRead file.descriptor 32)
+            λ _ it _ _ kept so_far. (kept.1, draws file.descriptor it (call, so_far ∙ calls_are, opening, answers)));
+      }
+
+  pub draw-returns : needs.draw-returns-goal {𝓁}
+  draw-returns generics known =
+      let (call, opening, _, found, _) = known.open_with-file.ensures.value in
+      let file = known.in-Ok.field-0 in
+      let (calls_are, answers, same_run) = just_opened known.args.session call file known.requires.begun (found ∙ ap if_ok known.in-Ok.is) in
+      let (drawing, isread, made, starts, answer) = known.read-count.ensures.reads in
+      elim known.after-match-count.branch [
+        | inl way ↦
+            let succeeded : drawing.result ≡ pos 32 = was_ok (λ it. it) drawing.result answer way.in-Ok-count.is ∙ ap pos way.if-count-eq32.is in
+            let counted : count_of drawing ≡ 32 = λ i. count_of (record drawing { result = succeeded i }) in
+            let bytes = known.borrow-read.new in
+            let whole : bytes ≡ bytes_read drawing =
+              sym (take_of_length-le bytes {i = 32} (omega only (known.read-count.ensures.same_length, length-replicate {A = ℕ} 32 0))) ∙ ap (λ n. take n bytes) (sym counted) ∙ starts in
+            subst (λ it. elim it [ Some bytes ↦ DrawnFromNowOn known.args.session.run bytes | None ↦ ⊤ ]) (sym way.value-is)
+              (drawn_from_now_on known.args.session.run known.borrow-read-2.new.session bytes (ap (λ (it : OpenFile). it.session.run) (sym made.is) ∙ same_run)
+                (subst (λ (it : OpenFile). HasMade it.session) made.is made.is_logged) (file.descriptor, call, drawing,
+                  ap (λ (it : OpenFile). it.session.calls) (sym made.is) ∙ ap (◌++ [ drawing ]) calls_are, opening, answers,
+                  subst (λ size. IsRead file.descriptor size drawing) (length-replicate {A = ℕ} 32 0) isread, succeeded, whole))
+        | inr way ↦ subst (λ it. elim it [ Some bytes ↦ DrawnFromNowOn known.args.session.run bytes | None ↦ ⊤ ]) (sym way.value-is) tt
+      ]
 
 -- ---- note
 

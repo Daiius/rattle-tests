@@ -304,6 +304,24 @@ fn fetch(today: Option<u64>, session: FileSession, request: &[u8], name: &[u8], 
     Found::Read(contents, count)
 }
 
+/// 推測できない 32 byte を、kernel の乱数から読む。読めなければ `None`。
+fn draw(session: FileSession) -> Option<[u8; 32]>
+    requires claim { specs.IsClaim FileSession-ghosts.allows }
+    requires begun { specs.HasBegun session }
+    ensures { elim result [ Some bytes ↦ specs.DrawnFromNowOn session.run bytes | None ↦ ⊤ ] }
+{
+    let Ok(mut file) = session.open_with(b"/dev/random\0", OPEN_FLAGS, 0) else {
+        return None;
+    };
+    let mut bytes = [0; 32];
+    let count = file.read(&mut bytes);
+    let _ = file.close();
+    match count {
+        Ok(32) => Some(bytes),
+        _ => None,
+    }
+}
+
 /// file を探した結果から、応答を決める。`page` の先頭に組み立て、その長さを返す。
 fn answer_file(
     stays: bool,

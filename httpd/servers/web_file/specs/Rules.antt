@@ -211,6 +211,21 @@ AreKeys log keys =
     × IsRead descriptor size last × (last.result ≡ pos 0)
     × IsTable contents keys × AreSound keys × HasOneOwner keys
 
+-- ---- 乱数
+
+-- kernel が作る乱数の file。`open_flags` の O_NONBLOCK により、乱数の準備ができていなければ、待たずに失敗する
+abbrev pub OpensRandom : Exchange → Type 0
+OpensRandom = IsOpenWith open_flags 0 (text "/dev/random" ++ [ 0 ])
+
+-- **`bytes` は、乱数の file から 1 回で読んだ、ちょうど 32 byte。** 足りなければ使わない。推測できないことは、kernel を信じる
+abbrev pub IsDrawing : (calls : List Exchange) (bytes : List ℕ) → Type 0
+IsDrawing calls bytes =
+    (descriptor : ℕ) × (opening drawing : Exchange) × (calls ≡ [ a_start, opening, drawing ]) × OpensRandom opening
+    × (opening.result ≡ pos descriptor) × IsRead descriptor 32 drawing × (drawing.result ≡ pos 32) × (bytes ≡ bytes_read drawing)
+
+abbrev pub Drawn : (log : Log) (bytes : List ℕ) → Type 0
+Drawn log bytes = (file : ℕ) × (calls later : List Exchange) × (calls ++ later ≡ history file log) × IsDrawing calls bytes
+
 -- ---- note
 
 -- `input` は、ある接続に実際に届いた、そろったリクエストである
@@ -281,6 +296,10 @@ abbrev pub MayHear : (log : Log) (connection descriptor : ℕ) → Type 0
 MayHear log connection descriptor =
     (input : List ℕ) × Hearing (history connection log) descriptor input × (is_ready input ≡ false) × (length input < most)
 
+-- 乱数を読んでよいのは、乱数の file を開いた直後に 1 回だけ
+abbrev pub MayDraw : (calls : List Exchange) (descriptor : ℕ) → Type 0
+MayDraw calls descriptor = (opening : Exchange) × (calls ≡ [ a_start, opening ]) × OpensRandom opening × (opening.result ≡ pos descriptor)
+
 -- 大きさと更新時刻を調べてよいのは、開いた直後だけ
 abbrev pub MayDescribe : (calls : List Exchange) (descriptor : ℕ) → Type 0
 MayDescribe calls descriptor =
@@ -336,6 +355,8 @@ pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
   opens_keys : OpensKeys call → session ≡ 1 → IsNext earlier call session
   loads_keys : (descriptor size : ℕ) (contents : List ℕ) → IsRead descriptor size call
       → LoadingKeys (history session earlier) descriptor contents → IsNext earlier call session
+  opens_random : OpensRandom call → IsNext earlier call session
+  draws : (descriptor : ℕ) → IsRead descriptor 32 call → MayDraw (history session earlier) descriptor → IsNext earlier call session
   hears : (descriptor size : ℕ) → IsRead descriptor size call → MayHear earlier session descriptor
       → IsNext earlier call session
   describes : (descriptor : ℕ) → IsStatus descriptor call → MayDescribe (history session earlier) descriptor
