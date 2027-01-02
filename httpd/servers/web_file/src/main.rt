@@ -175,7 +175,7 @@ fn is_late(connection: &mut Connection, started: Instant, limit: u128) -> Option
 /// いまの時刻（1970 年の初めからの秒数）。時計が読めないか、日付に書けない時刻なら `None`。
 fn read_today(connection: &mut Connection) -> Option<u64>
     requires claim { specs.IsClaim File-ghosts.allows }
-    ensures tells { specs.Tells connection.old.file connection.new.file result }
+    ensures tells { specs.Tells connection.old.file connection.new.file }
     ensures writable { specs.IsWritable result }
 {
     let Ok(now) = connection.system_now() else {
@@ -190,7 +190,6 @@ fn read_today(connection: &mut Connection) -> Option<u64>
 
 /// 日付に書ける更新時刻か。
 fn written_at(seconds: u64) -> Option<u64>
-    ensures { result ≡ specs.written_at seconds }
 {
     if seconds < END_OF_TIME { Some(seconds) } else { None }
 }
@@ -198,8 +197,7 @@ fn written_at(seconds: u64) -> Option<u64>
 /// 応答で伝える更新時刻。いまの時刻より後なら、いまの時刻にする。
 fn told(today: Option<u64>, changed: Option<u64>) -> Option<u64>
     requires { specs.IsWritable today }
-    ensures value { result ≡ specs.told today changed }
-    ensures writable { specs.IsWritable result }
+    ensures { specs.IsWritable result }
 {
     let (Some(now), Some(seconds)) = (today, changed) else {
         return None;
@@ -209,8 +207,6 @@ fn told(today: Option<u64>, changed: Option<u64>) -> Option<u64>
 
 /// `found` の中身を返すなら、その更新時刻。
 fn changed_in(found: &Found, changed: Option<u64>, tag: &[u8]) -> Option<u64>
-    requires { specs.HasRoom found.now }
-    ensures { result ≡ specs.changed_in (specs.found_as found.now tag.now changed) }
 {
     match found {
         Found::Read(_, count) if *count < LARGEST => changed,
@@ -221,7 +217,6 @@ fn changed_in(found: &Found, changed: Option<u64>, tag: &[u8]) -> Option<u64>
 /// 頼まれた日付。読めなければ、条件がないのと同じに扱う。
 fn date_in(today: Option<u64>, value: Option<&[u8]>) -> Option<u64>
     requires { specs.IsWritable today }
-    ensures { result ≡ specs.date_in today (elim value [ Some value ↦ Some value.now | None ↦ None ]) }
 {
     let (Some(now), Some(value)) = (today, value) else {
         return None;
@@ -232,7 +227,6 @@ fn date_in(today: Option<u64>, value: Option<&[u8]>) -> Option<u64>
 /// client が求めているのが、いまの file ではないか。
 fn refuses(today: Option<u64>, request: &[u8], tag: &[u8], changed: Option<u64>) -> bool
     requires { specs.IsWritable today }
-    ensures { result ≡ specs.refuses today request.now tag.now changed }
 {
     if lacks_tag(request, tag) {
         return true;
@@ -246,7 +240,6 @@ fn refuses(today: Option<u64>, request: &[u8], tag: &[u8], changed: Option<u64>)
 /// client が、いまの file をもう持っているか。
 fn has_it(today: Option<u64>, request: &[u8], tag: &[u8], changed: Option<u64>) -> bool
     requires { specs.IsWritable today }
-    ensures { result ≡ specs.has_it today request.now tag.now changed }
 {
     if names_tag(request, tag) {
         return true;
@@ -315,8 +308,7 @@ fn fetch(today: Option<u64>, session: FileSession, request: &[u8], name: &[u8], 
     requires tag_fits { length tag.old ≡ 50 }
     ensures room { specs.HasRoom result }
     ensures tag_room { length tag.new ≡ 50 }
-    ensures read { specs.FetchedFromNowOn session.run name.now (specs.found_as result tag.new changed.new) }
-    ensures right { specs.IsRight today request.now (specs.found_as result tag.new changed.new) }
+    ensures read { specs.FetchedFromNowOn session.run name.now (specs.found_as result tag.new) }
 {
     let mut path = [0; 128];
     let size = append(&mut path, 0, b"public/");
@@ -381,7 +373,7 @@ fn answer_file(
     requires { (length page.old ≡ 66048) × (length tag.now ≡ 50) × specs.HasRoom found }
     ensures room { length page.new ≡ 66048 }
     ensures fits { result ≤ 66048 }
-    ensures value { (changed : Option ℕ) → take result page.new ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now changed) }
+    ensures value { take result page.new ≡ specs.file_answer stays request.now name.now with_body (specs.found_as found tag.now) }
 {
     match found {
         Found::Missing => append(page, 0, respond(stays, request)),

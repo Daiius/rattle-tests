@@ -70,13 +70,13 @@ same_view user (note ∷ rest) = go (eqb note.owner user) refl (same_view user r
     go false _ later = later
 
 -- note の場所への応答は、`IsNoteAnswer` か、時間切れの 408 だけ。決まったページでも file でもない
-only_note_answers : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ) (ask : Ask)
-    → asked input ≡ Some ask → Responds log today input stays changed response
-    → (changed ≡ None) × (IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input))
-only_note_answers _ _ _ _ _ _ _ _ timed_out = (refl, inr refl)
-only_note_answers _ _ _ _ _ _ _ _ (from_notes _ _ _ it) = (refl, inl it)
-only_note_answers _ _ _ _ _ _ _ is (fixed _ _ nothing _) = absurd (cc only (is, nothing))
-only_note_answers _ _ _ _ _ _ _ is (from_file _ _ _ _ _ _ nothing _ _ _) = absurd (cc only (is, nothing))
+only_note_answers : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (ask : Ask)
+    → asked input ≡ Some ask → Responds log input stays response
+    → IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input)
+only_note_answers _ _ _ _ _ _ timed_out = inr refl
+only_note_answers _ _ _ _ _ _ (from_notes _ _ _ it) = inl it
+only_note_answers _ _ _ _ _ is (fixed _ _ nothing _) = absurd (cc only (is, nothing))
+only_note_answers _ _ _ _ _ is (from_file _ _ _ _ _ _ nothing _ _) = absurd (cc only (is, nothing))
 
 -- **本人への応答は、本人が自分の token で追加した note だけから決まる。** ほかの人の note は、応答の byte 列に何の影響も与えない
 pub only_mine : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (user : ℕ)
@@ -106,9 +106,9 @@ who : (caller_of (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer 
 who = (refl, refl, refl)
 
 -- 決まったページと file は、note の場所でないときにだけ返す
-fixed_elsewhere : (log : Log) (today : Option ℕ) (input : List ℕ) (stays : Bool) (changed : Option ℕ) (response : List ℕ)
-    → Responds log today input stays changed response → (asked input ≡ None) ⊎ (IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input))
-fixed_elsewhere _ _ _ _ _ _ timed_out = inr (inr refl)
-fixed_elsewhere _ _ _ _ _ _ (from_notes _ _ _ it) = inr (inl it)
-fixed_elsewhere _ _ _ _ _ _ (fixed _ _ nothing _) = inl nothing
-fixed_elsewhere _ _ _ _ _ _ (from_file _ _ _ _ _ _ nothing _ _ _) = inl nothing
+fixed_elsewhere : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ)
+    → Responds log input stays response → (asked input ≡ None) ⊎ (IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input))
+fixed_elsewhere _ _ _ _ timed_out = inr (inr refl)
+fixed_elsewhere _ _ _ _ (from_notes _ _ _ it) = inr (inl it)
+fixed_elsewhere _ _ _ _ (fixed _ _ nothing _) = inl nothing
+fixed_elsewhere _ _ _ _ (from_file _ _ _ _ _ _ nothing _ _) = inl nothing

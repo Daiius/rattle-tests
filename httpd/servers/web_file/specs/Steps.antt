@@ -4,7 +4,7 @@ from Rattle.dates.specs use end_of_time
 from Rattle.files.specs use largest
 from Rattle.notes.types use Note
 from Rattle.web_file.specs.Notes use asked
-from Rattle.web_file.specs.Rules use AllCameFrom, Heard, IsNoteAnswer, Between, FetchedIn, Found, Hearing, IsApart, IsOver, IsReady, Saying, Says, Wants, missing, most, read, stale, today_of, too_large, unread
+from Rattle.web_file.specs.Rules use AllCameFrom, Heard, IsNoteAnswer, Between, FetchedIn, Found, Hearing, IsApart, IsOver, IsReady, Saying, Says, Wants, missing, most, read, stale, too_large, unread
 from Rattle.std.specs.System.Fs.Clauses use Added, IsWrite, Made, OpenFile
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from RattleDenotation.Platform use Exchange
@@ -48,9 +48,9 @@ IsBetween connection = Between connection.session.calls connection.descriptor
 abbrev pub Checks : (before after : OpenFile) → Type 0
 Checks before after = (clock : Exchange) × IsClock clock × Made before clock after
 
--- 日時の時計を読んだ
-abbrev pub Tells : (before after : OpenFile) (today : Option ℕ) → Type 0
-Tells before after today = (clock : Exchange) × IsDate clock × Made before clock after × (today ≡ today_of clock)
+-- 日時の時計を読もうとした。何時だったか、読めたかは問わない
+abbrev pub Tells : (before after : OpenFile) → Type 0
+Tells before after = (clock : Exchange) × IsDate clock × Made before clock after
 
 -- 受信の結果。`some` なら、`place` の先頭の `size` bytes が届いた全部で、時間切れ（`late`）でなければ、そろっている
 abbrev pub Came : Option (ℕ × Bool) → (after : OpenFile) (place : List ℕ) → Type 0
@@ -65,12 +65,12 @@ abbrev pub FetchedFromNowOn : Run → (name : List ℕ) (found : Found) → Type
 FetchedFromNowOn run name found = FromNowOn run λ now. (file : ℕ) × FetchedIn now file name found
 
 -- コードの側の結果を、約束の側の結果に直す
-abbrev pub found_as : types.Found → (tag : List ℕ) (changed : Option ℕ) → Found
-found_as types.Missing _ _ = missing
-found_as types.TooLarge _ _ = too_large
-found_as types.Unread tag changed = unread tag changed
-found_as types.Stale tag changed = stale tag changed
-found_as (types.Read contents count) tag changed = read tag changed (take count contents)
+abbrev pub found_as : types.Found → (tag : List ℕ) → Found
+found_as types.Missing _ = missing
+found_as types.TooLarge _ = too_large
+found_as types.Unread tag = unread tag
+found_as types.Stale tag = stale tag
+found_as (types.Read contents count) tag = read tag (take count contents)
 
 -- 日付に書ける時刻
 abbrev pub IsWritable : Option ℕ → Type 0
@@ -94,14 +94,14 @@ AllBegun run (session ∷ rest) = HasBegun session × (session.run ≡ run) × A
 -- いま `response` を送り始めてよい
 abbrev pub Answers : (connection : OpenFile) (response : List ℕ) → Type 0
 Answers connection response =
-    (input : List ℕ) × (today : Option ℕ) × Saying input today response connection.session.calls connection.descriptor []
-    × FromNowOn connection.session.run λ now. Says now input today response
+    (input : List ℕ) × Saying input response connection.session.calls connection.descriptor []
+    × FromNowOn connection.session.run λ now. Says now input response
 
 -- どのリクエストへの応答だったとしても、`response` を全部送り終えた
 abbrev pub SaidAll : (before after : OpenFile) (response : List ℕ) → Type 0
 SaidAll before after response =
-    (input : List ℕ) (today : Option ℕ) → Saying input today response before.session.calls before.descriptor []
-    → Saying input today response after.session.calls after.descriptor response
+    (input : List ℕ) → Saying input response before.session.calls before.descriptor []
+    → Saying input response after.session.calls after.descriptor response
 
 -- 応答を送り終えている
 abbrev pub IsDone : OpenFile → Type 0

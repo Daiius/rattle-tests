@@ -29,9 +29,9 @@ abbrev pub send {𝓁} : (generics : _) → send-given {𝓁, _} generics
 send _ = record {
   loop-start = λ now.
       (now.start ≤ length now.response.now) × (now.response.now ≡ now.args.response.now)
-      × ((input : List ℕ) (today : Option ℕ)
-          → Saying input today now.args.response.now now.args.connection.old.file.session.calls now.args.connection.old.file.descriptor []
-          → Saying input today now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.start now.response.now))
+      × ((input : List ℕ)
+          → Saying input now.args.response.now now.args.connection.old.file.session.calls now.args.connection.old.file.descriptor []
+          → Saying input now.response.now now.connection.old.file.session.calls now.connection.old.file.descriptor (take now.start now.response.now))
       × IsSame now.args.connection.old.file now.connection.old.file;
 }
 
@@ -46,7 +46,7 @@ fetch generics = record {
   File-ghosts = record { allows = generics.FileSession-ghosts.allows };
   loop-count = λ now.
       (now.count ≤ largest) × (now.file.session.run ≡ now.args.session.run)
-      × Loading now.args.name.now now.file.session.calls now.file.descriptor now.tag.old now.changed.old (take now.count now.contents)
+      × Loading now.args.name.now now.file.session.calls now.file.descriptor now.tag.old (take now.count now.contents)
       × (length now.contents ≡ largest);
 }
 

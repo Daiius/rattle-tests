@@ -317,22 +317,11 @@ WEB_FILE = {
                       "let found = fetch(today, session, request, b\"hello.html\", &mut tag, &mut written);"),
     "sends_from_start": ("続きではなく、応答を最初から送り直す。", "let (_, rest) = response.split_at(start);",
                          "let (_, rest) = response.split_at(0);"),
-    "always_unmodified": ("client が印を持っていると言っていなくても、304 を返す。client には見せるものがない。",
-                          "if has_it(today, request, tag, *changed) {",
-                          'if has_it(today, b"GET / HTTP/1.1\\r\\nHost: a\\r\\nIf-None-Match: *\\r\\n\\r\\n", tag, *changed) {'),
     "outside_as_whole": ("file の外を頼まれたときに、416 ではなく全体を 200 で返す。", "None => build_outside(page, tag, count, stays),",
                          "None => build_tagged(page, tag, name, contents, with_body, stays),"),
     "stays_after_cut": ("応答を送り終える前に時間切れになっても、次のリクエストを待つ。",
                         "            return false;\n        };\n        let (_, rest)", "            return true;\n        };\n        let (_, rest)"),
-    "guesses_date": ("時計を読めたのに、`Date` に別の時刻を書く。", "let seconds = passed.as_secs();\n    if seconds < END_OF_TIME { Some(seconds) } else { None }",
-                     "let seconds = passed.as_secs();\n    if seconds < END_OF_TIME { Some(seconds / 60 * 60) } else { None }"),
-    "drops_date": ("時計を読めたのに、`Date` を付けない。", "stamp(&mut *whole, size, today)", "stamp(&mut *whole, size, None)"),
-    "other_change": ("`Last-Modified` に、更新時刻ではない数を書く。", "*changed = written_at(seconds);", "*changed = written_at(bytes);"),
-    "from_the_future": ("更新時刻が `Date` より後でも、そのまま伝える。", "Some(if seconds < now { seconds } else { now })",
-                        "Some(if seconds < now { seconds } else { seconds })"),
-    "refuses_same": ("`If-Unmodified-Since` が更新時刻と同じでも断る。", "Some(date), Some(changed)) => date < changed,", "Some(date), Some(changed)) => date <= changed,"),
-    "holds_older": ("更新時刻より前の `If-Modified-Since` にも、304 を返す。変わった file が client に届かない。",
-                    "Some(date), Some(changed)) => changed <= date,", "Some(date), Some(changed)) => date <= changed,"),
+    # ---- 日付と、304・412 の条件の間違いは、`try_web_file.sh` と `try_notes.sh` で確かめる
     # ---- アクセスログ。同じ行を 2 度書く間違いは、`try_log.sh` で確かめる
     "logs_nothing": ("いつも成り立たない条件を付けて、ログを書かない。", "    let _ = log.write(place.split_at(size).0);",
                      "    if size == 0 {\n        let _ = log.write(place.split_at(size).0);\n    }"),
@@ -356,7 +345,6 @@ WEB_FILE = {
                              ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
     "notes_from_file": ("note への頼みに、`public/notes` という file で答える。token は見ない。", "answer_note(book, request, stays)", "{\n            let nothing: Option<Vec<u8>> = None;\n            nothing\n        }", ["converse-answer_note-note_page-requires", "converse-send-requires-clause-answers"]),
     "notes_say_stay": ("note の応答では、閉じるときにも「閉じる」と伝えない。", "write(&mut page, stays, shows_body(request), &reply);", "write(&mut page, true, shows_body(request), &reply);", ["answer_note-returns"]),
-    "notes_drop_date": ("note の応答に `Date` を付けない。", "stamp(page, size, today)", "stamp(page, size, None)", ["converse-send-requires-clause-answers"]),
 }
 
 

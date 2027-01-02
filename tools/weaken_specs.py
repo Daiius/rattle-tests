@@ -63,7 +63,6 @@ SAME = [
     ("dates", "fixed:", "«ltb» (claimed"),  # `end_of_time` は 10000 年
     ("dates", "from_850:", "% «100»"),  # 上の 2 桁は 99 まで
     ("dates", "first_size:", "«0»"),  # LF がなければ、全体の後ろに入るのは同じ
-    ("web_file", "changed_for:", "«64»"),  # 秒数は i64 なので、負の時刻はどちらの幅でも 10000 年より先になり、書けない
     ("web", "IsYoung: ⊤", ""),  # `⊤` と `Unit {0}`
 ]
 
