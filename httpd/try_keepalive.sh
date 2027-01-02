@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
 # 同じ接続で続けてリクエストを受けられるかを確かめる。20 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
-#   ./try_keepalive.sh            epoll 版        ./try_keepalive.sh web_file   web_file 版
 #   専用の network namespace の中で動かすので、ほかの試験と同時に実行してよい。
-set -u; cd "$(dirname "$0")/.."; server=${1:-epoll}
-case $server in epoll) export PORT=18082 ;; web_file) export PORT=18085 ;; *) echo "epoll か web_file" >&2; exit 2 ;; esac
-export BIN=$PWD/bazel-bin/httpd/servers/$server/$server
+set -u; cd "$(dirname "$0")/.."; export PORT=18085 BIN=$PWD/bazel-bin/httpd/servers/web_file/web_file
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
-if [ "${2:-}" != inside ]; then
+if [ "${1:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }
-  exec timeout 60 unshare -rn "$PWD/httpd/try_keepalive.sh" "$server" inside
+  exec timeout 60 unshare -rn "$PWD/httpd/try_keepalive.sh" inside
 fi
 ip link set lo up
 site=$(mktemp -d); mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big; echo 'a {}' > $site/public/a.css
@@ -93,7 +90,7 @@ time.sleep(1.2); full = fds()
 check("32 本で埋まっても、誰も待っていなければ閉じない", full - before == 32, f"残り {full - before} 本")
 start = time.time(); new = connect(); ask(new, more="Connection: close\r\n"); got = answer(new); waited = time.time() - start
 check("遊んでいる 32 本があっても、新しい client に答える", got[0] == "200 OK" and waited < 1.2, f"{waited:.2f} 秒")
-# web_file 版は、client が閉じるのを 2 秒まで待つので、先に閉じてから数える
+# client が閉じるのを 2 秒まで待つので、先に閉じてから数える
 new.close(); time.sleep(0.1); kept = fds() - before; check("閉じたのは 1 本だけ", kept == 31, f"残り {kept} 本")
 for s in idle: s.close()
 time.sleep(0.2)

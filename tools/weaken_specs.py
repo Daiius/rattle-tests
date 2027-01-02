@@ -7,7 +7,7 @@
         約束とコードが同じように間違っていれば、証明はそのまま通るので、気付けるのは補題だけである
 試し検査（`.dev`）だけを 4 件ずつ並べて動かす。気付かなかった所を最後に並べる。それが直ちに誤りとは限らない。
   tools/weaken_specs.py                    全部の crate
-  tools/weaken_specs.py web epoll          その crate だけ
+  tools/weaken_specs.py web web_file       その crate だけ
   tools/weaken_specs.py web_file -- Reads  名前にその語を含むものだけ
 """
 import concurrent.futures
@@ -28,7 +28,6 @@ CRATES = {
     "asks": ("httpd/parts/asks", ["Lib"], "reads"),
     "clock": ("httpd/parts/clock", ["Lib"], "is_late"),
     "dates": ("httpd/parts/dates", ["Calendar", "Spelling", "Reading", "Stamping"], "same"),
-    "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
     "keys": ("httpd/parts/keys", ["Lib"], "cut"),
     "logins": ("httpd/parts/logins", ["Lib"], "is_from_here"),

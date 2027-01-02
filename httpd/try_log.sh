@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
 # アクセスログを確かめる。15 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
-#   httpd/try_log.sh           epoll と web_file の両方を、並行して
-#   httpd/try_log.sh web_file  片方だけ
 #   専用の network namespace の中で動かすので、ほかの試験と同時に実行してよい。
 set -u; cd "$(dirname "$0")/.."
-case "${1:-both}" in
-  both) "$0" epoll & "$0" web_file; second=$?; wait $!; exit $(($? | second)) ;;
-  epoll) export PORT=18082 ;;
-  web_file) export PORT=18085 ;;
-  *) echo "epoll か web_file" >&2; exit 2 ;;
-esac
-export SERVER=$1 BIN=$PWD/bazel-bin/httpd/servers/$1/$1
+export PORT=18085 BIN=$PWD/bazel-bin/httpd/servers/web_file/web_file
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
-if [ "${2:-}" != inside ]; then
+if [ "${1:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }
-  exec timeout 60 unshare -rn "$PWD/httpd/try_log.sh" "$1" inside
+  exec timeout 60 unshare -rn "$PWD/httpd/try_log.sh" inside
 fi
 ip link set lo up
 # 送信 buffer を小さくする。大きいままだと、応答が全部 kernel に入り、client が途中で切っても server には分からない
@@ -22,9 +14,9 @@ echo '4096 4096 4096' > /proc/sys/net/ipv4/tcp_wmem
 site=$(mktemp -d); trap 'rm -r $site' EXIT; mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big; cd $site
 python3 - <<'PY'
 import os, signal, socket, subprocess, sys, time
-failed = 0; PORT, SERVER = int(os.environ["PORT"]), os.environ["SERVER"]
+failed = 0; PORT = int(os.environ["PORT"])
 def check(name, good, value=""):
-    global failed; failed |= not good; print("ok " if good else "NG ", SERVER, name, "|", value, flush=True)
+    global failed; failed |= not good; print("ok " if good else "NG ", name, "|", value, flush=True)
 def start(out):
     p = subprocess.Popen([os.environ["BIN"]], stdout=out)
     for _ in range(100):

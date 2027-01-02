@@ -1,3 +1,0 @@
--- ほかのクレートからも使える証明。
-pub mod Moves
-pub mod Counts

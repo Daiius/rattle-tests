@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# epoll 版が、複数の接続を並行して処理できるかを確かめる。40 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
+# 何十本もの接続が混み合っても、並行して処理できるかを確かめる。40 秒ほどで終わる。先に ./check.sh httpd でビルドしておく。
 #   送信を待たされる場合も試すため、専用の network namespace の中で buffer を 4096 byte に絞る。ホストの設定は変えない。
-set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/epoll/epoll
+set -u; cd "$(dirname "$0")/.."; export BIN=$PWD/bazel-bin/httpd/servers/web_file/web_file
 [ -x "$BIN" ] || { echo "先に ./check.sh httpd でビルドする" >&2; exit 2; }
 if [ "${1:-}" != inside ]; then
   unshare -rn true 2>/dev/null || { echo "unshare が使えないので、確かめられない" >&2; exit 2; }
-  exec timeout 90 unshare -rn "$PWD/httpd/try_epoll.sh" inside
+  exec timeout 90 unshare -rn "$PWD/httpd/try_crowd.sh" inside
 fi
 ip link set lo up; sysctl -qw net.ipv4.tcp_wmem="4096 4096 4096"
-site=$(mktemp -d); mkdir $site/public; head -c 65535 /dev/urandom > $site/public/big
+site=$(mktemp -d); mkdir $site/public; : > $site/keys; head -c 65535 /dev/urandom > $site/public/big
 (cd $site; exec $BIN > log) & pid=$!
 trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -r $site' EXIT
 sleep 0.5
@@ -22,7 +22,7 @@ def check(name, good, value):
 def connect(small=False):
     s = socket.socket(); s.settimeout(30)
     if small: s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
-    s.connect(("127.0.0.1", 18082)); return s
+    s.connect(("127.0.0.1", 18085)); return s
 def ask(path, small=False):
     s = connect(small); s.sendall(f"GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n".encode()); return s
 def rest(s):
@@ -55,7 +55,7 @@ check("埋まっていて次が並んでいても、CPU を使い続けない", 
 start = time.time(); quiet.pop().close(); late.settimeout(5); got = rest(late)
 check("1 本空くと、33 本目がすぐ応答を受け取る", b"200 OK" in got and time.time() - start < 0.2, f"{(time.time()-start)*1000:.1f} ms")
 start = time.time(); answers = [rest(s) for s in quiet]; waited = time.time() - start
-check("黙った 31 本は、まとめて時間切れ（408）になる", all(b" 408 " in a for a in answers) and waited < 12, f"{waited:.1f} 秒後まで")
+check("黙った 31 本は、まとめて時間切れになり、何も送らずに閉じる", all(a == b"" for a in answers) and waited < 12.5, f"{waited:.1f} 秒後まで")
 time.sleep(0.2); check("fd の数は元のまま", fds() == before, f"{before} → {fds()}")
 
 def slow_send(i):

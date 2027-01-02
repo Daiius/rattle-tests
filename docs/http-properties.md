@@ -1,6 +1,6 @@
 # HTTP server として一般に求められる性質と、ここで確かめた範囲
 
-`httpd/servers/epoll`（状態機械）と `runtime/servers/web`（`async fn`）について、
+`httpd/servers/epoll`（状態機械。2027-01-03 に消した。git の tag `epoll-server` にある）と `runtime/servers/web`（`async fn`）について、
 HTTP server に一般に求められる性質（RFC 9110・9112、slowloris などの既知の攻撃、nginx の既定の制限）を並べ、
 それぞれを**どこまで確かめたか**で分けた。確かめたのは commit `3237c1496` の Rattle（2026-12-20〜21）。
 根拠の名前は、各 README と `specs/`・`proofs/` にある。

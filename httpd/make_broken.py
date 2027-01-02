@@ -219,67 +219,6 @@ CLOCK = {
                    "clock_gettime(1, ", "clock_gettime(0, "),
 }
 
-CONNECTION = {
-    # ---- 待ちと終わりの見分け
-    "waits_after_error": ("write の EAGAIN とほかのエラーを取り違える。切断なのに待ち続ける。epoll はもう何も知らせない。",
-                            "match io::write(self.descriptor, rest) {\n            Ok(0) => return Step::Over,\n            Ok(added) => added,\n"
-                            "            Err(error) => return if error.0 == BLOCKED { Step::Wait } else { Step::Over },",
-                            "match io::write(self.descriptor, rest) {\n            Ok(0) => return Step::Over,\n            Ok(added) => added,\n"
-                            "            Err(error) => return if error.0 == BLOCKED { Step::Over } else { Step::Wait },"),
-    "closes_when_blocked": ("read の EAGAIN とほかのエラーを取り違える。まだ届いていないだけなのに、終わったことにして閉じる。",
-                            "match io::read(self.descriptor, free) {\n            Ok(0) => return Step::Over,\n            Ok(added) => added,\n"
-                            "            Err(error) => return if error.0 == BLOCKED { Step::Wait } else { Step::Over },",
-                            "match io::read(self.descriptor, free) {\n            Ok(0) => return Step::Over,\n            Ok(added) => added,\n"
-                            "            Err(error) => return if error.0 == BLOCKED { Step::Over } else { Step::Wait },"),
-    "reports_wait_as_over": ("待ちになったのに、会話が終わったと報告する。", "Step::Wait => return !(crowded && self.is_idle()),", "Step::Wait => return crowded && self.is_idle(),"),
-    "waits_after_end": ("client が切断したのに、待ちになったことにする。epoll はもう何も知らせないので、slot が時間切れまで埋まる。",
-                        "match io::read(self.descriptor, free) {\n            Ok(0) => return Step::Over,",
-                        "match io::read(self.descriptor, free) {\n            Ok(0) => return Step::Wait,"),
-    "waits_before_writing": ("時間切れの応答を用意しただけで、一度も書かずに待つ。書けるのに眠ってしまう。",
-                             "            self.reply(size, false);\n            return Step::Again;", "            self.reply(size, false);\n            return Step::Wait;"),
-    "keeps_not_trying": ("送信に移っても、読み書きしない回のまま進める。やはり一度も書かずに待つ。",
-                         "            may_try = true;\n", ""),
-    # ---- 時間切れ
-    "no_time_limit": ("受信で、始めの時刻どうしを比べる。決して時間切れにならない。",
-                      "if is_late(self.started, now) {\n            // 次", "if is_late(self.started, self.started) {\n            // 次"),
-    "send_no_time_limit": ("送信で、始めの時刻どうしを比べる。",
-                           "if is_late(self.started, now) {\n            return Step::Over;", "if is_late(self.started, self.started) {\n            return Step::Over;"),
-    "keeps_old_clock": ("送信に移るときに時計を計り直さない。受信に 9 秒かかると、送信には 1 秒しか残らない。",
-                        "        self.started = seconds();\n        self.sending = true;", "        self.sending = true;"),
-    "late_with_body": ("届いた分を見ずに 408 を返す。HEAD にも本文を付けてしまう。", "late_answer(self.input.split_at(self.count).0)", "late_answer(self.input.split_at(0).0)"),
-    "ignores_conditions": ("file を返すときに、条件を見ない。", "match checked(stays, input, with_body) {", 'match checked(stays, b"", with_body) {'),
-    # ---- 途中経過
-    "keeps_old_count": ("新しい接続を始めるときに、読んだ長さを 0 に戻さない。前の client が送ったものを、今の client の入力として扱う。",
-                        "        self.sending = false;\n        self.count = 0;", "        self.sending = false;"),
-    "sends_whole_page": ("応答の長さではなく、page 全体を送る。前の接続への応答の残りが漏れる。",
-                         "        self.size = size;", "        self.size = PAGE;"),
-    "sends_from_start": ("続きを書くとき、先頭から送り直す。", ".split_at(self.size).0.split_at(self.count).1", ".split_at(self.size).0.split_at(0).1"),
-    "send_gives_up": ("write が 1 回で全部を受け取らなければ、残りを送らずに終える。",
-                      "        self.count += added;\n        Step::Again\n    }\n\n    /// 次の",
-                      "        self.count += added;\n        Step::Over\n    }\n\n    /// 次の"),
-    # ---- アクセスログ
-    "logs_too_little": ("応答を全部書いても、ログには最初の 1 文字しか残さない。", "place.split_at(size).0", "place.split_at(1).0"),
-    "logs_twice": ("1 つのリクエストを 2 行書く。", "            self.note();\n", "            self.note();\n            self.note();\n"),
-    "logs_to_client": ("ログを、stdout ではなく client へ送る。", "io::write(1, place", "io::write(self.descriptor, place"),
-    "logs_nothing_asked": ("リクエストの長さを覚えない。ログの 1 行目が、いつも空になる。", "self.asked = self.count;", "self.asked = 0;"),
-    "logs_error_as_whole": ("送信が時間切れになっても、送り終えたとしてログに残す。",
-                            "        if is_late(self.started, now) {\n            return Step::Over;\n        }\n        if !ready {\n            return Step::Wait;\n        }\n        let rest",
-                            "        if is_late(self.started, now) {\n            self.note();\n            return Step::Over;\n        }\n        if !ready {\n            return Step::Wait;\n        }\n        let rest"),
-}
-
-CONNECTION.update({
-    # ---- 同じ接続で続ける
-    "swaps_done": ("「閉じる」と伝えたのに続け、「続ける」と伝えたのに閉じる。", "if self.stays { Step::Done } else { Step::Over }", "if self.stays { Step::Over } else { Step::Done }"),
-    "endless_requests": ("1 本の接続で、約束した 100 個を超えて答え続ける。",
-                         "const REQUESTS: u8 = 100;", "const REQUESTS: u8 = 200;"),
-    "stays_anyway": ("届いたものではなく、決まった文を見て判断する。余分に届いていても、`Connection: close` でも、続けると伝える。", "&& persists(input)", "&& persists(b\"GET / HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n\")"),
-    "answers_unasked": ("次のリクエストを待つ間の時間切れでも 408 を送る。client は、次に頼んだことへの応答だと思ってしまう。",
-                        "if self.served > 0 && self.count == 0 {", "let served = self.count;\n            if served > 0 && self.count == 0 {"),
-    "forgets_served": ("答えた数を数えない。次のリクエストを待つだけの接続が、始めたばかりに見える。", "self.start(self.descriptor, self.served + 1)", "self.start(self.descriptor, self.served)"),
-    "never_yields": ("譲るように言われても、次のリクエストを待つだけの接続を残す。", "Step::Wait => return !(crowded && self.is_idle()),", "Step::Wait => {\n                    let crowded = false;\n                    return !(crowded && self.is_idle());\n                }"),
-    "yields_busy": ("応答を送りかけの接続まで、遊んでいるとみなす。譲るときに、応答の途中で閉じてしまう。", "!self.sending && self.count == 0 && self.served > 0", "self.count == 0 && self.served > 0"),
-})
-
 JOURNAL = {
     "raw_newline": ("改行をそのまま書く。リクエストの中身で、偽の行を作れてしまう。", "if 32 <= byte && byte <= 126 {", "if (32 <= byte && byte <= 126) || byte == 10 {"),
     "raw_escape": ("下限を見ない。端末を操作する文字（ESC など）が、そのままログに入る。", "if 32 <= byte && byte <= 126 {", "if byte <= 126 {"),
@@ -288,26 +227,6 @@ JOURNAL = {
     "wrong_status": ("応答の 10 文字目ではなく、9 文字目から status を取る。", "back(response, 9)", "back(response, 8)"),
 }
 
-# 約束の側は `servers/epoll/proofs/Meaning.antt` の補題が試す。ここには、約束が実際のコードに付いているかを見る代表を、関数ごとに置く
-EPOLL = {
-    "leaks_fd": ("会話が終わっても閉じずに、slot だけを空ける。",
-                 "        unsafe { linux::close(slot.connection.descriptor()) };\n", "", ["turn-close-always", "turn-returns"]),
-    "ignores_registration": ("epoll に登録できなかった接続とも、会話を始める。",
-                             "            return Arrival::One;\n        }\n    }\n",
-                             "            return Arrival::One;\n        }\n    } else {\n        slot.connection.start(client, 0);\n    }\n"),
-    "wrong_event_offset": ("知らせの目印を、違う場所から読む。", "events[index * EVENT + 4]", "events[index * EVENT]"),
-    "sleeps_with_free_slot": ("眠ってよいかの判断が、あべこべ。空いた slot と並んでいる接続があるのに、1 秒眠る。",
-                              "let time = if again { 0 } else { 1000 };", "let time = if again { 1000 } else { 0 };"),
-    "never_yields": ("待たせている接続があっても、遊んでいる接続に譲らせない。32 本の keep-alive で、ほかの client を締め出せる。",
-                     "let crowded = pending;", "let crowded = false;"),
-    "misreads_check": ("並んでいるかどうかを、あべこべに読む。待っている client を忘れて眠る。", "linux::poll(&mut entry, 1, 0) != 0", "linux::poll(&mut entry, 1, 0) == 0"),
-    "forgets_sigterm": ("SIGINT だけを受け取る。SIGTERM は block したまま、誰も読まない。", "&[2, 64, 0, 0, 0, 0, 0, 0]", "&[2, 0, 0, 0, 0, 0, 0, 0]"),
-    "stops_uncalled": ("新しい接続の知らせを、終わるように頼まれたと取り違える。", "News { ready, arrived, called }", "News { ready, arrived, called: arrived }"),
-    "misses_first_slot": ("最初の slot を見ずに、全部空いたとみなす。", "    for number in 0..SLOTS {\n        if slots[number].is_open {\n            return", "    for number in 1..SLOTS {\n        if slots[number].is_open {\n            return"),
-}
-
-# std の File で接続と file を扱う版。約束は session をまたいで書いてある
-# 条件で書いた約束は `servers/web_file/proofs/Meaning.antt` の補題が試す。ここには、約束が実際のコードに付いているかを見る代表だけを置く
 WEB_FILE = {
     "follows_symlinks": ("O_NOFOLLOW を付けずに開く。`public/` の中の symlink から外の file を返してしまう。",
                          "const OPEN_FLAGS: u32 = 0xa0900;", "const OPEN_FLAGS: u32 = 0x80900;"),
@@ -496,7 +415,7 @@ SESSIONS = {
 
 
 TABLES = {"dates": DATES, "request": REQUEST, "files": FILES, "answers": ANSWERS, "clock": CLOCK,
-          "connection": CONNECTION, "journal": JOURNAL, "epoll": EPOLL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "logins": LOGINS, "sessions": SESSIONS, "web_file": WEB_FILE}
+          "journal": JOURNAL, "notes": NOTES, "replies": REPLIES, "asks": ASKS, "keys": KEYS, "logins": LOGINS, "sessions": SESSIONS, "web_file": WEB_FILE}
 def files_of(folder):
     return {file.relative_to(folder) for file in folder.rglob("*") if file.is_file()}
 

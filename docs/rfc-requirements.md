@@ -7,7 +7,7 @@
 - 両方の本文から MUST・SHALL・REQUIRED・SHOULD・RECOMMENDED を含む文を抜き出すと 429 ある（MUST を含むもの 285、SHOULD だけのもの 144）。
   そのうち、file を配信するだけの origin server に当てはまるものを人が選んだ。
   client・proxy・cache・TLS の義務と、使っていない機能（PUT、認証、Upgrade、trailer、複数の範囲など）は除いた。**選び方の誤りはありうる。**
-- 直す前と直した後の動きは、`web_file` を動かして確かめた。`epoll` と `runtime` の `web` は、読み取り（`request`）と応答（`answers`）を共有する。
+- 直す前と直した後の動きは、`web_file` を動かして確かめた。`epoll`（2027-01-03 に消した。git の tag `epoll-server` にある）と `runtime` の `web` は、読み取り（`request`）と応答（`answers`）を共有する。
 
 ## 見つけて直した MUST
 
