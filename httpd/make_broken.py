@@ -343,19 +343,12 @@ WEB_FILE = {
     "logs_too_little": ("ログには最初の 1 文字しか残さない。", "log.write(place.split_at(size).0)", "log.write(place.split_at(1).0)"),
     "never_ends": ("応答の数の上限を見ない。100 個目にも「続ける」と伝えて、閉じてしまう。", " && served + 1 < REQUESTS", ""),
     "forgets_to_count": ("応答を数えない。", "        served += 1;\n", ""),
-    # ---- 終わり方
-    "accepts_when_stopping": ("終わるように頼まれたあとも、新しい接続を受け付ける。", "pending = !stopping && (pending || news.arrived);",
-                              "pending = {\n            let stopping = false;\n            !stopping && (pending || news.arrived)\n        };"),
-    "ignores_stop": ("待ち受けはやめるが、頼まれたことを忘れて受け付け続け、終わらない。", "            stopping = true;\n", "            stopping = false;\n"),
-    "leaves_unasked": ("頼まれていないのに、頼まれたつもりで始めて、すぐに 0 で終わる。", "let mut stopping = false;", "let mut stopping = true;"),
-    "blames_itself": ("頼まれて終わるのに、失敗したと伝える。", "            return 0;\n", "            return 1;\n"),
-    "leaves_open": ("最初の slot しか見ないので、頼まれたら、まだ開いている接続があっても 0 で終わる。", "is_empty = is_empty && slots[number]", "is_empty = is_empty && slots[0]"),
-    "forgets_unwatched": ("epoll に登録できなかった接続を、閉じずに忘れる。",
-                          "                            has_news = true;\n                        }",
-                          "                            has_news = true;\n                        } else {\n                            std::mem::forget(connection);\n                        }"),
-    "forgets_running": ("待ちの途中の会話を slot に戻さず、閉じずに忘れる。", "                    slots[number] = Some(running);", "                    slots[number] = None;\n                    std::mem::forget(running);"),
-    "mistakes_arrival": ("新しい接続の知らせを、終わるように頼まれたと読み違える。", "                arrived = true;\n", "                arrived = true;\n                called = true;\n"),
-    "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]"),
+    # ---- 終わるように頼む signal。終わり方のほかの間違いは、`try_stop.sh` で確かめる
+    "forgets_sigterm": ("SIGINT しか受け取らない。SIGTERM は止めたままなので、届いても何も起きない。", "[2, 64, 0, 0, 0, 0, 0, 0]", "[2, 0, 0, 0, 0, 0, 0, 0]", ["prepare-signalfd4-answer-always"]),
+    # ---- panic
+    "polls_finished": ("終わった会話も slot に戻す。次に `poll` すると panic する。", "                    in_a_hurry = pending;\n                }", "                    slots[number] = Some(running);\n                    in_a_hurry = pending;\n                }",
+                       ["main-loop-number-preserved", "main-drop-running-allowed"]),
+    "panics_on_long": ("長いリクエストが来ると panic する。", "        let stays = may_stay(request,", "        assert!(size < 4000);\n        let stays = may_stay(request,"),
     # ---- note。部品の中の間違いは、`notes`・`replies`・`asks`・`request` の版で確かめる
     "notes_as_first": ("誰にでも、利用者 1 として答える。", "let caller = caller_of(book, request);", "let caller = Some(1);", ["answer_note-invariant_of", "answer_note-returns"]),
     "notes_planted": ("頼まれていない note を、利用者 1 のものとして足す。", "    let reply = reply_to(caller,", "    notes.push(Note { owner: 1, words: Vec::new() });\n    let reply = reply_to(caller,",

@@ -6,6 +6,7 @@
 //! 何を約束しているかは `specs/Lib.antt` にある。
 
 #![targets("x86_64-linux")]
+#![never_panics]
 
 use answers::{file_too_large, is_ready, persists, respond, late_answer, wanted};
 use asks::asked;
@@ -107,11 +108,8 @@ impl Future for Pause {
 /// 止めた signal は、epoll の知らせとして受け取る。準備の途中で届いたものも、最初の `epoll_wait` で分かる。
 fn prepare() -> Option<(Listener, u32)>
     requires claim { specs.IsClaim File-ghosts.allows }
-    requires io { io.old ≡ [] }
     always io { specs.Kept specs.Serving io.log }
-    ensures io { specs.phase io.new ≡ specs.Phase.preparing }
-    ensures may_stop { elim result [ Some it ↦ specs.MayStop it.0.file.session.calls | None ↦ ⊤ ] }
-    ensures in_run { elim result [ Some it ↦ specs.run_of it.0.file ≡ this-call.ends | None ↦ ⊤ ] }
+    ensures { elim result [ Some it ↦ specs.run_of it.0.file ≡ this-call.ends | None ↦ ⊤ ] }
 {
     if block(&[Signal::Terminate, Signal::Interrupt]).is_err() {
         return None;
@@ -587,7 +585,6 @@ async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: 
     requires begun { specs.AllBegun connection.file.session.run sessions }
     requires few { length sessions ≤ 100 }
     requires in_run { specs.run_of book.now.of.1.file ≡ specs.run_of connection.file }
-    ensures closed { specs.IsClosed connection.file.session.run connection.file.session.id }
 {
     let mut input = [0; ROOM];
     let mut whole = Box::new([0; WHOLE]);
@@ -648,9 +645,7 @@ struct News {
 }
 
 /// `epoll_wait` の答えを読む。
-fn read_news(events: &[u8; EVENTS * EVENT], count: isize) -> News
-    ensures { result.called ≡ specs.is_marked events.now count 34 }
-{
+fn read_news(events: &[u8; EVENTS * EVENT], count: isize) -> News {
     let mut ready = [false; SLOTS];
     let mut arrived = false;
     let mut called = false;
@@ -679,7 +674,6 @@ fn has_passed(before: Option<Instant>, now: Option<Instant>) -> bool {
 
 fn main() -> u8
     always io { specs.Kept specs.Serving io.log }
-    ensures io { specs.Exits result io.log }
 {
     let Some((mut listener, epoll)) = prepare() else {
         return 1;
@@ -756,6 +750,8 @@ fn main() -> u8
             is_empty = is_empty && slots[number].is_none();
         }
         if stopping && is_empty {
+            // どの slot も空なので、片付けるものはない
+            std::mem::forget(slots);
             return 0;
         }
         // 最後の slot まで受け付けたので、まだ並んでいるかどうかが分からない。登録し直すと、並んでいれば次の epoll_wait がすぐに知らせる

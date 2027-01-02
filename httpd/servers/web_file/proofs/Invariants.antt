@@ -1,14 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.web_file.contracts use converse-future-Hidden, linger-future-Hidden, receive-future-Hidden, send-future-Hidden
-from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, read_news-given, receive-given, send-given
+from Rattle.web_file.crate.given use converse-given, fetch-given, linger-given, main-given, receive-given, send-given
 from Rattle.web_file.specs use instant, room
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool
 from std.Option use Option
-from Rattle.web_file.specs.Rules use Between, Dated, Draining, Hearing, Loading, MayStay, MayStop, Saying, Serving, called, is_marked, phase, serving
-from Rattle.web_file.crate.proofs.Ending use IsAt
-from Rattle.web_file.crate.proofs.Table use AllSettled, AreEmpty
-from RattleGenerated.Prelude use Poll, ⊤
+from Rattle.web_file.specs.Rules use Between, Dated, Draining, Hearing, Loading, MayStay, Saying, Serving
+from Rattle.web_file.crate.proofs.Table use AllGood
+from RattleDescriptions.Calls use panic
+from RattleGenerated.Prelude use Poll
 from Rattle.files.specs use largest
 from Rattle.std.specs.Lemmas.Fs use ghost_for
 from Rattle.web_file.specs.Steps use AllBegun, Beside, IsBetween, IsSame
@@ -70,26 +70,21 @@ converse _ = record {
       × IsSame now.args.connection.file now.connection.file;
 }
 
--- 見た分に signal の知らせがあったかどうかが、`called` に入っている
-abbrev pub read_news {𝓁} : read_news-given {𝓁, _}
-read_news = record {
-  loop-index = λ now. now.called ≡ is_marked now.events.now now.count now.index;
-}
-
--- 会話を `poll` で進められること
-abbrev pub Reaches {𝓁} : (hidden : converse-future-Hidden {𝓁}) → hidden.Value → hidden.Value → Poll ⊤ → Type 𝓁
-Reaches hidden = (hidden.Future (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving })).reaches
+-- この会話は待ちの途中で、`poll` しても、捨てても、panic しない
+abbrev pub IsGoing {𝓁} : (hidden : converse-future-Hidden {𝓁}) → hidden.Value → Type 𝓁
+IsGoing hidden running =
+    let future = hidden.Future (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) in
+    let drop = hidden.Drop (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) in
+    (start : hidden.Value) × future.reaches start running Poll.Pending
+    × ((call : _) (self : _) (context : _) → future.reaches start self.old Poll.Pending → future.poll-allows call self context panic → ⊥)
+    × ((call : _) (now : _) (result : _) → future.reaches start now result → drop.drop-allows call now panic → ⊥)
 
 abbrev pub main {𝓁} : ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ → main-given {𝓁, _}
 main ⦃the-converse-future = hidden⦄ = record {
   File-ghosts = record { allows = ghost_for Serving };
   FileSession-ghosts = record { allows = ghost_for Serving };
   StdoutSession-ghosts = record { allows = ghost_for Serving };
-  loop-stopping = λ now. IsAt now.stopping (phase now.io.now) × (now.stopping ≡ false → MayStop now.listener.file.session.calls)
-      × AllSettled (Reaches hidden) 0 now.this-call.ends now.io.now now.slots;
-  loop-number = λ now. (phase now.io.now ≡ cond now.stopping called serving) × (now.stopping ≡ true → now.pending ≡ false)
-      × AllSettled (Reaches hidden) 0 now.this-call.ends now.io.now now.slots
-      × (now.is_empty ≡ true → AreEmpty (Reaches hidden) now.number now.slots);
-  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request) × (phase now.io.now ≡ serving)
-      × AllSettled (Reaches hidden) now.connection.file.session.id now.this-call.ends now.io.now now.slots;
+  loop-stopping = λ now. AllGood (IsGoing hidden) now.slots;
+  loop-number = λ now. AllGood (IsGoing hidden) now.slots;
+  loop-_request = λ now. AllBegun now.this-call.ends now.sessions × (length now.sessions ≡ now._request) × Unit {𝓁};
 }

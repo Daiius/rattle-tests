@@ -1,153 +1,32 @@
--- どの slot がどの接続を持っているか。**受け付けた接続は、閉じ終えたか、どれかの slot の会話が持っている。**
--- `F` は会話の値で、`Reaches` は、`poll` で `start` から `now` まで進めること。
-mod Table {𝓁} {F : Type 0} (Reaches : F → F → Poll ⊤ → Type 𝓁) where
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
-from Rattle.web_file.specs.Rules use AllClosed, Kept, Serving, is_accept, over, own_calls, stage_in
-from Rattle.web_file.specs.Steps use IsClosed
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
-from Rattle.std.specs.Lemmas.Files {0} use is_whole, no_files
-from Rattle.std.specs.System.Files use WithFiles
-from RattleDenotation.Platform use Exchange
-from RattleDescriptions.Io.Known use HasMade, MayEndAs, Run
-from RattleDescriptions.Io.Sessions use Log, Throughout, history, no_calls, then_call
+-- **slot に入っている会話は、どれもまだ終わっていない。** だから、`poll` しても、途中で捨てても、panic しない。
+-- `F` は会話の値で、`Good` は、その会話が進められることをいう。
+mod Table {𝓁} {F : Type 0} (Good : F → Type 𝓁) where
+from Prim.Native.Nat use suc, zero, ℕ
 from RattleGenerated.Prelude use Poll, ⊤
-from native.List use get_elem?, get_elem?-eq-none, length, length-append, set
-from RattleOwnership.References use MutValue
-from std.Bool use Bool, false, true
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌⊎◌, inl, inr
+from native.List use get_elem?, replicate, set
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, ◌≡◌
 
--- この会話は待ちの途中で、終わったときには session を閉じ終えている
-abbrev pub Holds : Run → (session : ℕ) → (running : F) → Type 𝓁
-Holds run session running =
-    (start : F) × Reaches start running Poll.Pending
-    × ((last : F) (output : ⊤) → Reaches start last (Poll.Ready output) → IsClosed run session)
+abbrev pub AllGood : (slots : List (Option F)) → Type 𝓁
+AllGood slots = (number : ℕ) (running : F) → get_elem? slots number ≡ some (some running) → Good running
 
-abbrev pub Settled : Run → (slots : List (Option F)) (session : ℕ) → Type 𝓁
-Settled run slots session =
-    IsClosed run session ⊎ ((number : ℕ) × (running : F) × (get_elem? slots number ≡ some (some running)) × Holds run session running)
+pub none_yet : (size : ℕ) → AllGood (replicate size none)
+unfolding replicate
+none_yet zero _ _ is = absurd (cc only is)
+none_yet (suc _) zero _ is = absurd (cc only is)
+none_yet (suc size) (suc number) running is = none_yet size number running is
 
--- `except` は、いま `main` が手元に持っている接続の session。なければ 0
-abbrev pub AllSettled : (except : ℕ) → Run → (own : List Exchange) (slots : List (Option F)) → Type 𝓁
-AllSettled except run own slots =
-    (n : ℕ) (call : Exchange) → get_elem? own n ≡ some call → is_accept call ≡ true
-    → HasMade (record { run = run; id = suc n; calls = [ call ] }) × ((suc n ≡ except) ⊎ Settled run slots (suc n))
-
-abbrev pub AreEmpty : (upto : ℕ) (slots : List (Option F)) → Type 0
-AreEmpty upto slots = (number : ℕ) → number < upto → get_elem? slots number ≡ some none
-
-at_end : {A : Type 0} (own : List A) (last it : A) (n : ℕ) → get_elem? (own ++ [ last ]) n ≡ some it
-    → (get_elem? own n ≡ some it) ⊎ ((n ≡ length own) × (last ≡ it))
-at_end [] last it zero is = inr (refl, cc only is)
-at_end [] last it (suc n) is = absurd (cc only is)
-at_end (first ∷ rest) last it zero is = inl is
-at_end (first ∷ rest) last it (suc n) is = elim (at_end rest last it n is) [
-  | inl there ↦ inl there
-  | inr (at, same) ↦ inr (ap suc at, same)
-]
-
--- `accept` でない呼び出しが増えても、変わらない
-pub past : {except : ℕ} {run : Run} {own new : List Exchange} {slots : List (Option F)} (call : Exchange) → own ++ [ call ] ≡ new
-    → is_accept call ≡ false → AllSettled except run own slots → AllSettled except run new slots
-past {own} call appended isn't all n it there isaccept = elim (at_end own call it n (ap (λ own. get_elem? own n) appended ∙ there)) [
-  | inl there ↦ all n it there isaccept
-  | inr (_, same) ↦ absurd (cc only (isn't, ap is_accept same, isaccept))
-]
-
--- 受け付けた。その session は、まだ `main` の手元にある
-pub took : {run : Run} {own new : List Exchange} {slots : List (Option F)} (call : Exchange) → own ++ [ call ] ≡ new
-    → HasMade (record { run = run; id = suc (length own); calls = [ call ] })
-    → AllSettled 0 run own slots → AllSettled (suc (length own)) run new slots
-took {run} {own} call appended made all n it there isaccept = elim (at_end own call it n (ap (λ own. get_elem? own n) appended ∙ there)) [
-  | inl there ↦
-      let (made, rest) = all n it there isaccept in
-      (made, elim rest [ inl never ↦ absurd (cc only never) | inr is ↦ inr is ])
-  | inr (at, same) ↦
-      (subst (λ n. HasMade (record { run = run; id = suc n; calls = [ it ] })) (sym at)
-        (subst (λ it. HasMade (record { run = run; id = suc (length own); calls = [ it ] })) same made), inl (ap suc at))
-]
-
--- 手元の接続を、閉じ終えたか、slot に入れた
-pub put : {except : ℕ} {run : Run} {own : List Exchange} {slots : List (Option F)} → Settled run slots except
-    → AllSettled except run own slots → AllSettled 0 run own slots
-put {run} {slots} newest all n it there isaccept =
-    let (made, rest) = all n it there isaccept in
-    (made, inr (elim rest [ inl same ↦ subst (Settled run slots) (sym same) newest | inr is ↦ is ]))
-
-pub change : {except : ℕ} {run : Run} {own : List Exchange} (slots : List (Option F)) (number : ℕ) (old new : Option F)
-    → number < length slots → get_elem? slots number ≡ some old
-    → ((session : ℕ) (running : F) → old ≡ some running → Holds run session running
-        → IsClosed run session ⊎ ((next : F) × (new ≡ some next) × Holds run session next))
-    → AllSettled except run own slots → AllSettled except run own (set slots number new)
-change {except} {run} slots number old new inside is_old step all n it there isaccept =
-    let (made, rest) = all n it there isaccept in
-    (made, elim rest [ inl same ↦ inl same | inr is ↦ inr (moved (suc n) is) ])
-  where
-    moved : (session : ℕ) → Settled run slots session → Settled run (set slots number new) session
-    moved session (inl closed) = inl closed
-    moved session (inr (at, running, is_at, holds)) = elim (same_or_not at number) [
-      | inl same ↦
-          let is : old ≡ some running = cc only (is_old, is_at, ap (get_elem? slots) same) in
-          elim (step session running is holds) [
-            | inl closed ↦ inl closed
-            | inr (next, is_next, holds) ↦ inr (number, next, at_set_same slots number new inside ∙ ap some is_next, holds)
-          ]
-      | inr differs ↦ inr (at, running, at_set_other slots number at new differs ∙ is_at, holds)
-    ]
-
-pub still_empty : (number : ℕ) (new : Option F) (slots : List (Option F)) → AreEmpty number slots → AreEmpty number (set slots number new)
-still_empty number new slots empty at below = at_set_other slots number at new (λ e. omega only (e, below)) ∙ empty at below
-
-pub one_more : (number : ℕ) (slots : List (Option F)) → AreEmpty number slots → get_elem? slots number ≡ some none → AreEmpty (suc number) slots
-one_more number slots empty is at below = elim (same_or_not at number) [
-  | inl same ↦ ap (get_elem? slots) same ∙ is
-  | inr differs ↦ empty at (omega only (below, differs))
-]
-
-holds_now : (log : Log) → Throughout (Kept Serving) log → WithFiles Serving log
-holds_now no_calls _ = (no_files, tt)
-holds_now (then_call earlier _ _) (before, last) = last.keeps (holds_now earlier before)
-
--- どの slot も空なら、受け付けた接続は全部閉じ終えている
-pub ends_closed : {run : Run} {own : List Exchange} (slots : List (Option F)) (log : Log) → MayEndAs (Kept Serving) run own log
-    → AreEmpty (length slots) slots → AllSettled 0 run own slots → AllClosed log
-ends_closed {run} slots log last empty all n call there isaccept =
-    let (made, rest) = all n call (ap (λ own. get_elem? own n) (sym last.has_own) ∙ there) isaccept in
-    let (later, joined) = made log last.may_be in
-    let is_closed : IsClosed run (suc n) = elim rest [
-      | inl never ↦ absurd (cc only never)
-      | inr (inl closed) ↦ closed
-      | inr (inr (at, running, is_at, _)) ↦
-          let side : (at < length slots) ⊎ (length slots ≤ at) = omega in elim side [
-            | inl inside ↦ absurd (cc only (empty at inside, is_at))
-            | inr outside ↦ absurd (cc only (get_elem?-eq-none slots outside, is_at))
-          ]
-    ] in
-    let (calls, (kept, is_over)) = is_closed in
-    let whole = is_whole (record { run = run; id = suc n; calls = calls }) log kept is_over last.may_be (holds_now log last.is_kept).0 in
-    ((later, sym joined), ap (stage_in (suc n)) whole ∙ is_over)
-
-pub none_is : (it : Option F) → elim it [ some _ ↦ false | none ↦ true ] ≡ true → it ≡ none
-none_is none _ = refl
-none_is (some _) is = absurd (cc only is)
+-- 1 つの slot だけを替えた
+pub put : (slots : List (Option F)) (number : ℕ) (new : Option F) → ((running : F) → new ≡ some running → Good running)
+    → AllGood slots → AllGood (set slots number new)
+put [] _ _ _ _ _ _ is = absurd (cc only is)
+put (_ ∷ _) zero _ good _ zero running is = good running (cc only is)
+put (_ ∷ _) zero _ _ all (suc at) running is = all (suc at) running is
+put (_ ∷ _) (suc _) _ _ all zero running is = all zero running is
+put (_ ∷ rest) (suc number) new good all (suc at) running is = put rest number new good (λ at. all (suc at)) at running is
 
 pub pending_is : (it : Poll ⊤) → elim it [ Poll.Pending ↦ true | Poll.Ready _ ↦ false ] ≡ true → it ≡ Poll.Pending
 pending_is Poll.Pending _ = refl
 pending_is (Poll.Ready _) is = absurd (cc only is)
-
-pub ready_is : (it : Poll ⊤) → elim it [ Poll.Pending ↦ true | Poll.Ready _ ↦ false ] ≡ false → (output : ⊤) × (it ≡ Poll.Ready output)
-ready_is (Poll.Ready output) _ = (output, refl)
-ready_is Poll.Pending is = absurd (cc only is)
-pub polled : {lent : MutValue F} {old new : F} {answer : Poll ⊤} → lent ≡ record { old = old; new = new }
-    → ((start : F) → Reaches start lent.old Poll.Pending → Reaches start lent.new answer)
-    → (start : F) → Reaches start old Poll.Pending → Reaches start new answer
-polled {answer} is step start reached =
-    subst (λ (it : MutValue F). Reaches start it.new answer) is
-      (step start (subst (λ (it : MutValue F). Reaches start it.old Poll.Pending) (sym is) reached))
-
-pub set_twice : (slots : List (Option F)) (number : ℕ) (one other : Option F) → set (set slots number one) number other ≡ set slots number other
-set_twice [] _ _ _ = refl
-set_twice (_ ∷ _) zero _ _ = refl
-set_twice (first ∷ rest) (suc number) one other = ap (λ rest. first ∷ rest) (set_twice rest number one other)

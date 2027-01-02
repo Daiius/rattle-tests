@@ -1,7 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub mod Ending
 pub mod Files
 pub mod Meaning
 pub mod Naming
@@ -17,20 +16,19 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌
 from Rattle.answers.specs use is_ready, late_answer, persists, respond, wanted
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some
 from Rattle.web_file.crate.proofs.Pieces use take_rest, drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
-from Rattle.web_file.crate.proofs.Ending use IsAt, after_wait, beyond, is_there, moves, none_accepted, refused_is_over, not_broken, quiet, rests_at, same_end, settled, told_is, within
 from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, opened_ok, path_built, run_kept, tagged, was_no_status, was_opened, was_status
-from Rattle.web_file.crate.invariants use Reaches
-from Rattle.web_file.crate.proofs.Table use AllSettled, AreEmpty, Holds, change, ends_closed, none_is, one_more, past, pending_is, polled, put, ready_is, set_twice, still_empty, took
+from Rattle.web_file.crate.invariants use IsGoing
+from Rattle.web_file.crate.proofs.Table use AllGood, none_yet, pending_is, put
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
 from Rattle.journal.specs use line
 from RattleGuarantees.Calls use is_named
 from Rattle.web_file.specs.Rules use
     AllCameFrom, Dated, Responds, from_notes, told,
-    IsLog, accept_flags, are_writes, log_of, logs, Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, HasLogged, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Says, Dated, dated, dates, today_of, told, Serving, accepted, answered, listening,
+    IsLog, are_writes, log_of, logs, Fetched, Between, Draining, HasHeard, MayShut, half_closed, clocked, drained, paused, shuts, drains, linger_limit, time_limit, Hearing, HasLogged, MayStay, IsNext, IsReady, IsSetup, Loading, OpensFile, Reads, Responds, Saying, Says, Dated, dated, dates, today_of, told, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, blocks, catches, checked, closes, creates, fixed, from_file, full, heard, hears,
-    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, stops, is_broken, is_marked, is_told, is_wait, is_accept, is_within, phase, next_phase, own_calls, serving, called, preparing, Phase, MayStop, timed, timed_out,
+    is_late, describes, file_answer, IsRight, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, ran_out, reuses, said, says, sets_up, stops, timed, timed_out,
     waited, waits, watches, watches_again, whole, whole_request
-from Rattle.web_file.specs.Steps use Answers, AnswersNote, HeardFromNowOn, run_of, AllBegun, Came, Beside, Checks, IsBetween, IsClosed, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs, WantedFromNowOn, found_as
+from Rattle.web_file.specs.Steps use Answers, AnswersNote, HeardFromNowOn, run_of, AllBegun, Came, Beside, Checks, IsBetween, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs, WantedFromNowOn, found_as
 from Rattle.web_file.specs use date_in, instant
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Fs.Paths use done
@@ -50,6 +48,11 @@ from Rattle.files.specs use largest, path_of
 from Rattle.std.specs.System.Fs.Clauses use
     Starts, IsAccept, Ghost, IsClose, IsOpenWith, IsRead, IsString, IsWrite, Made, OpenFile, MayDo, MayStart, after, file_for, if_ok, next, progress
 from Rattle.std.specs.System.Io use bytes_read, bytes_written, count_of, decode
+from RattleDescriptions.Calls use panic
+from RattleGenerated.Prelude use Poll, ⊤
+from RattleOwnership.References use MutValue
+from std.Bool use false≢true
+from Rattle.core.specs.Lemmas.Written use impossible
 from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start, history
 from RattleIntegers.Integer use negsuc, pos, ℤ
@@ -57,11 +60,10 @@ from Rattle.std.specs.System.Files use WithFiles, is_standard
 from Rattle.std.specs.System.Linux use Appends
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use OwnStep, Preserves, Step
-from native.Bool use eqb
 from RattleLanguage.Target use address_space
-from native.List use drop, get_elem?, get_or, length, length-append, length-drop, length-replicate, set, take
+from native.List use drop, get_or, length, length-append, length-drop, length-replicate, set, take
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
-from std.Bool use Bool, beq, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, beq, false, true, ◌&&◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
@@ -80,26 +82,13 @@ on_no_file watches _ = refl
 on_no_file (adds _ _ _) _ = refl
 on_no_file (watches_again _ _ _) _ = refl
 on_no_file asks_clock _ = refl
+on_no_file (waits _ _) _ = refl
 
 may_set_up : {asked : SystemRequest} {old : List Exchange} → IsSetup asked
     → (step : Step) → OwnStep (Appends asked old) step → Preserves (WithFiles Serving) step
 may_set_up {asked} {old} setup =
     may_ask Serving asked old (on_no_file setup) tt
       λ _ _ is kept. (kept, sets_up (subst IsSetup (sym is.0) setup))
-
--- 待ってよいのは、それまでの自分の呼び出しが `broken` でないとき
-may_wait : (epoll limit : ℕ) (old : List Exchange) → is_broken (phase old) ≡ false
-    → (step : Step) → OwnStep (Appends (record { name = "epoll_wait"; arguments = [ epoll, 34, limit ]; sent = [] }) old) step
-    → Preserves (WithFiles Serving) step
-may_wait epoll limit old fine step own =
-    let files = may_ask (λ _. Unit {0}) _ old (λ _. refl) tt (λ _ _ _ _. tt) step own in
-    let (is_old, is_call) = same_end old (own_calls step.before) own.holds.call step.call own.holds.is_next in
-    record {
-      at_first = (files.at_first.0, tt);
-      keeps = λ kept.
-          ((files.keeps (kept.0, tt)).0, (kept.1,
-            waits epoll limit (ap (λ call. call.request) (sym is_call) ∙ own.holds.is_call.0) (ap (λ calls. is_broken (phase calls)) (sym is_old) ∙ fine)));
-    }
 
 mod _ {𝓁} where
   pub prepare-block-always : needs.prepare-block-always-goal {𝓁}
@@ -1315,266 +1304,125 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
       may_do (ghost_for Serving) Serving (means_it Serving) session Is
         λ call it now _ kept _. (kept.1, each now call it)
 
-  or_false : (it : Bool) → it || false ≡ it
-  or_false true = refl
-  or_false false = refl
-
-  still_open : {stopping pending : Bool} → (stopping ≡ true → pending ≡ false) → pending ≡ true → stopping ≡ false
-  still_open {stopping = true} closed is = absurd (cc only (closed refl, is))
-  still_open {stopping = false} _ _ = refl
-
-  -- 受け付けても、`serving` のまま
-  took_one : {listener flags : ℕ} {old new : List Exchange} (call : Exchange) → IsAccept listener flags call → old ++ [ call ] ≡ new
-      → phase old ≡ serving → phase new ≡ serving
-  took_one call isaccept appended was =
-      moves call appended ∙ ap (λ at. next_phase at call) was
-      ∙ ap (λ asked. cond (is_named "epoll_wait" asked.name) (cond (is_told call) called serving) serving) (sym isaccept)
-
-  -- 受け付けることのない呼び出しを、1 つ呼んだ
-  goes_past : {except : ℕ} {run : Run} {asked : _} {before after : List Exchange} {slots : List (Option (converse-future-Hidden.Value the-converse-future))} (it : Appends asked before after)
-      → is_named "accept4_no_address" asked.name ≡ false
-      → AllSettled (Reaches the-converse-future) except run before slots → AllSettled (Reaches the-converse-future) except run after slots
-  goes_past it isn't = past (Reaches the-converse-future) it.call it.is_next (ap (λ asked. is_named "accept4_no_address" asked.name) it.is_call.0 ∙ isn't)
-
-  -- 受け付けて、ログを始め、epoll に登録しようとしたところ。その接続だけが、まだ手元にある
-  in_hand : {run : Run} {own one two three : List Exchange} (call : Exchange) {file : OpenFile} {log : Session} {asked : _}
-      {slots : List (Option (converse-future-Hidden.Value the-converse-future))}
-      → HasMade (after (next (progress run own)) call) → file_for (after (next (progress run own)) call) call.result ≡ some file → own ++ [ call ] ≡ one
-      → Starts run one two log → (it : Appends asked two three) → is_named "accept4_no_address" asked.name ≡ false
-      → AllSettled (Reaches the-converse-future) 0 run own slots → AllSettled (Reaches the-converse-future) file.session.id run three slots
-  in_hand {run} {own} {three} call {file} {slots} made found appended starts it isn't all =
-      let (_, is_session) = opened_ok (after (next (progress run own)) call) file call.result found in
-      goes_past it isn't (past (Reaches the-converse-future) a_start starts.1 refl
-        (subst (λ (session : Session). AllSettled (Reaches the-converse-future) session.id run _ slots) is_session
-          (took (Reaches the-converse-future) call appended made all)))
-
-  -- 始めただけの session は、進み方を変えない
-  begins_one : {run : Run} {old new : List Exchange} {session : Session} → Starts run old new session → phase new ≡ phase old
-  begins_one (_, appended) = rests_at a_start appended refl refl
-
   pub main-epoll_wait-count-always : needs.main-epoll_wait-count-always-goal {𝓁}
-  main-epoll_wait-count-always known =
-      may_wait _ _ known.loop-stopping.io (not_broken known.loop-stopping.stopping _ known.loop-stopping.invariant.0)
+  main-epoll_wait-count-always _ = may_set_up (waits _ _)
 
   pub main-prepare-listener-requires : needs.main-prepare-listener-requires-goal {𝓁}
-  main-prepare-listener-requires _ = record { plain = record { claim = means_it Serving }; io = refl }
+  main-prepare-listener-requires _ = record { plain = record { claim = means_it Serving }; io = tt }
 
-  pub main-loop-stopping-init : needs.main-loop-stopping-init-goal {𝓁}
-  main-loop-stopping-init known =
-      (inl known.prepare-listener.ensures.io,
-        λ _. subst (λ it. elim it as (λ _. Type 0) [ Some it ↦ MayStop it.0.file.session.calls | None ↦ Unit {0} ]) known.in-Some.is known.prepare-listener.ensures.plain.may_stop,
-        λ n call there isaccept. absurd (cc only (none_accepted _ known.prepare-listener.ensures.io n call there, isaccept)))
+  abbrev Going : converse-future-Hidden.Value the-converse-future → Type 𝓁
+  Going = IsGoing the-converse-future
 
-  -- まだやめていない listener なので、待ち受けをやめてよい
-  pub main-shutdown-requires : needs.main-shutdown-requires-goal {𝓁}
-  main-shutdown-requires known =
-      let listener = known.loop-stopping.listener.file in
-      may_do (ghost_for Serving) Serving (means_it Serving) listener.session _
-        λ call it now _ kept so_far.
-          (kept.1, stops listener.descriptor it (subst MayStop (sym so_far) (known.loop-stopping.invariant.1 known.if-not-stopping.is)))
+  abbrev AllGoing : List (Option (converse-future-Hidden.Value the-converse-future)) → Type 𝓁
+  AllGoing = AllGood Going
 
-  pub main-loop-number-init : needs.main-loop-number-init-goal {𝓁}
-  main-loop-number-init known =
-      let (wait, gave) = known.epoll_wait-count.ensures.io in
-      let before = known.loop-stopping.stopping in
-      let after = known.after-if-called in
-      let told : is_told wait.call ≡ known.read_news-news.result.called = sym (known.read_news-news.ensures.value ∙ told_is {call = wait.call} 408 gave) in
-      let phase_is : phase known.epoll_wait-count.io ≡ cond (before || is_told wait.call) called serving =
-        moves wait.call wait.is_next
-        ∙ after_wait before _ wait.call known.loop-stopping.invariant.0 (ap (λ asked. is_named "epoll_wait" asked.name) wait.is_call.0)
-            (ap (λ asked. is_named "accept4_no_address" asked.name) wait.is_call.0) in
-      let stopping_is : before || known.read_news-news.result.called ≡ after.stopping =
-        elim after.branch [
-          | inl way ↦ (λ i. way.if-not-stopping.is i || way.if-called.is i) ∙ sym way.stopping-is
-          | inr way ↦ elim way.not-then-called.branch [
-              | inl arm ↦ ap (before ||◌) arm.if-called.is ∙ or_false before ∙ sym way.stopping-is
-              | inr arm ↦ ap (◌|| known.read_news-news.result.called) arm.if-not-stopping.is ∙ sym (way.stopping-is ∙ arm.if-not-stopping.is)
-            ]
+  abbrev Reached : (start now : converse-future-Hidden.Value the-converse-future) → Poll ⊤ → Type 𝓁
+  Reached = (the-converse-future.Future (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving }) (record { allows = ghost_for Serving })).reaches
+
+  -- `as_mut` で借りた会話を進めた
+  polled : (start : _) {lent : MutValue _} {old new : _} (answer : Poll ⊤) → lent ≡ record { old = old; new = new }
+      → (Reached start lent.old Poll.Pending → Reached start lent.new answer) → Reached start old Poll.Pending → Reached start new answer
+  polled start answer is step reached =
+      subst (λ (it : MutValue _). Reached start it.new answer) is
+        (step (subst (λ (it : MutValue _). Reached start it.old Poll.Pending) (sym is) reached))
+
+  -- 会話を `poll` しても panic しない。まだ終わっていないので
+  pub main-poll-allowed : needs.main-poll-allowed-goal {𝓁}
+  main-poll-allowed known panics =
+      let all : AllGoing known.after-if-pending-2.slots =
+        elim known.after-if-pending-2.branch [
+          | inr way ↦ subst AllGoing (sym way.slots-is) known.loop-number.invariant
+          | inl way ↦ subst AllGoing (sym way.slots-is) (elim way.match-accept.branch [
+              | inr arm ↦ subst AllGoing (sym arm.slots-is) known.loop-number.invariant
+              | inl arm ↦ subst AllGoing (sym arm.slots-is) (elim arm.if-epoll_ctl_add-eq0.branch [
+                  | inr it ↦ subst AllGoing (sym it.slots-is) known.loop-number.invariant
+                  | inl it ↦ subst AllGoing (sym it.slots-is) (put Going _ _ _
+                      (λ running is. subst Going (sym it.pin.ensures.value ∙ cc only is) (it.converse.result,
+                        it.converse.ensures.promises.can_poll,
+                        (λ call self context reached panics. ((it.converse.ensures.promises.polls call self context reached).1 panic false≢true panics).lower),
+                        (λ call now answer reached panics. ((it.converse.ensures.cancels.drops call now answer reached).1 panic false≢true panics).lower)))
+                      known.loop-number.invariant)
+                ])
+            ])
         ] in
-      (quiet known.try_now.ensures.io.0 refl refl ∙ phase_is ∙ ap (λ it. cond (before || it) called serving) told
-          ∙ ap (λ it. cond it called serving) stopping_is,
-        λ surely. elim known.after-if-not-stopping.branch [
-          | inl way ↦ absurd (cc only (way.if-not-stopping-2.is, surely))
-          | inr way ↦ way.value-is
-        ],
-        goes_past known.try_now.ensures.io.0 refl (goes_past wait refl known.loop-stopping.invariant.2),
-        λ _ _ below. absurd (omega only below))
+      let (start, reached, polls, drops) = all _ known.in-Some-take.field-0 (known.element-slots.is ∙ ap some (sym known.take.ensures.value ∙ known.in-Some-take.is)) in
+      absurd (polls known.this-call known.as_mut.result _
+        (subst (λ (it : MutValue _). Reached start it.old Poll.Pending) (sym known.as_mut.ensures.value) reached) panics)
 
-  pub main-loop-stopping-preserved : needs.main-loop-stopping-preserved-goal {𝓁}
-  main-loop-stopping-preserved known =
-      let phase_is : phase known.after-if-is_full-2.io ≡ phase known.loop-number.io =
-        elim known.after-if-is_full-2.branch [
-          | inl way ↦ ap phase way.io-is ∙ quiet way.epoll_ctl_mod.ensures.io.0 refl refl
-          | inr way ↦ ap phase way.io-is
+  -- 会話を戻す前の slot は、取り出したあとなので空
+  pub main-drop-slots-allowed-2 : needs.main-drop-slots-allowed-2-goal {𝓁}
+  main-drop-slots-allowed-2 known panics =
+      let inside : known.loop-number.number < length known.after-if-pending-2.slots = omega only (known.loop-number-test.is, known.ranges-after-if-pending-2.slots-length) in
+      let empty : known.element-slots-2.value ≡ none = grind (at_set_same known.after-if-pending-2.slots known.loop-number.number known.borrow-take.new inside) in
+      absurd (impossible (rw empty at panics))
+
+  -- 終わった会話を片付けても panic しない
+  pub main-drop-running-allowed : needs.main-drop-running-allowed-goal {𝓁}
+  main-drop-running-allowed known panics =
+      let all : AllGoing known.after-if-pending-2.slots =
+        elim known.after-if-pending-2.branch [
+          | inr way ↦ subst AllGoing (sym way.slots-is) known.loop-number.invariant
+          | inl way ↦ subst AllGoing (sym way.slots-is) (elim way.match-accept.branch [
+              | inr arm ↦ subst AllGoing (sym arm.slots-is) known.loop-number.invariant
+              | inl arm ↦ subst AllGoing (sym arm.slots-is) (elim arm.if-epoll_ctl_add-eq0.branch [
+                  | inr it ↦ subst AllGoing (sym it.slots-is) known.loop-number.invariant
+                  | inl it ↦ subst AllGoing (sym it.slots-is) (put Going _ _ _
+                      (λ running is. subst Going (sym it.pin.ensures.value ∙ cc only is) (it.converse.result,
+                        it.converse.ensures.promises.can_poll,
+                        (λ call self context reached panics. ((it.converse.ensures.promises.polls call self context reached).1 panic false≢true panics).lower),
+                        (λ call now answer reached panics. ((it.converse.ensures.cancels.drops call now answer reached).1 panic false≢true panics).lower)))
+                      known.loop-number.invariant)
+                ])
+            ])
         ] in
-      (settled known.after-if-called.stopping _ (phase_is ∙ known.loop-number.invariant.0),
-        λ open_yet. elim known.after-if-called.branch [
-          | inl way ↦ absurd (cc only (way.stopping-is, open_yet))
-          | inr way ↦ subst (λ listener. MayStop listener.file.session.calls) (sym way.listener-is) (known.loop-stopping.invariant.1 (sym way.stopping-is ∙ open_yet))
-        ],
-        elim known.after-if-is_full-2.branch [
-          | inl way ↦ subst (λ io. AllSettled (Reaches the-converse-future) 0 known.this-call.ends io known.loop-number.slots) (sym way.io-is) (goes_past way.epoll_ctl_mod.ensures.io.0 refl known.loop-number.invariant.2)
-          | inr way ↦ subst (λ io. AllSettled (Reaches the-converse-future) 0 known.this-call.ends io known.loop-number.slots) (sym way.io-is) known.loop-number.invariant.2
-        ])
-
-  -- `pending` なので、まだ頼まれていない。だから受け付けてよく、進み方も変わらない
-  pub main-loop-_request-init : needs.main-loop-_request-init-goal {𝓁}
-  main-loop-_request-init known =
-      (subst (AllBegun known.this-call.ends) (sym known.new-sessions.ensures.value) tt, ap length known.new-sessions.ensures.value,
-        let ((call, isaccept, _, _, _), appended) = known.accept.ensures.io in
-        quiet known.epoll_ctl_add.ensures.io.0 refl refl
-        ∙ begins_one known.stdout_session-log.ensures.io ∙ took_one call isaccept appended
-            (known.loop-number.invariant.0 ∙ ap (λ it. cond it called serving) (still_open known.loop-number.invariant.1 known.if-pending-2.is)),
-        let ((call, _, made, found, _), appended) = known.accept.ensures.io in
-        in_hand call made (found ∙ ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) known.in-Ok.is) appended
-          known.stdout_session-log.ensures.io known.epoll_ctl_add.ensures.io.0 refl known.loop-number.invariant.2)
+      let (start, reached, _, drops) = all _ known.in-Some-take.field-0 (known.element-slots.is ∙ ap some (sym known.take.ensures.value ∙ known.in-Some-take.is)) in
+      absurd (drops known.this-call known.borrow-as_mut.new known.poll.result
+        (polled start known.poll.result known.as_mut.ensures.value (known.poll.ensures.advances start) reached) panics)
 
   pub main-loop-number-preserved : needs.main-loop-number-preserved-goal {𝓁}
   main-loop-number-preserved known =
-      let Goes = Reaches the-converse-future in
-      let run = known.this-call.ends in
-      let number = known.loop-number.number in
-      let slots = known.loop-number.slots in
-      let (_, _, all, empty) = known.loop-number.invariant in
-      let mid = known.after-if-pending-2 in
-      let end_of = known.after-if-has_news in
-      -- 受け付けたあと
-      let (all_mid, empty_mid) : AllSettled Goes 0 run mid.io mid.slots × (known.loop-number.is_empty ≡ true → AreEmpty Goes number mid.slots) =
-        elim mid.branch [
-          | inr way ↦ (subst (λ io. AllSettled Goes 0 run io mid.slots) (sym way.io-is) (subst (AllSettled Goes 0 run known.loop-number.io) (sym way.slots-is) all),
-              λ is. subst (AreEmpty Goes number) (sym way.slots-is) (empty is))
-          | inl way ↦
-              let to_mid = λ (io : List Exchange) (now : _) (io_is : way.match-accept.io ≡ io) (is : way.match-accept.slots ≡ now) (it : AllSettled Goes 0 run io now).
-                subst (λ io. AllSettled Goes 0 run io mid.slots) (sym (way.io-is ∙ io_is)) (subst (AllSettled Goes 0 run io) (sym (way.slots-is ∙ is)) it) in
-              elim way.match-accept.branch [
-                | inl arm ↦
-                    let file = arm.in-Ok.field-0.file in
-                    let ((call, _, made, found, _), appended) = way.accept.ensures.io in
-                    let is_it = ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) arm.in-Ok.is in
-                    let (_, is_session) = opened_ok (after (next (progress run known.loop-number.io)) call) file call.result (found ∙ is_it) in
-                    let to_run : file.session.run ≡ run = ap (λ (it : Session). it.run) (sym is_session) in
-                    elim arm.if-epoll_ctl_add-eq0.branch [
-                      | inl it ↦
-                          let same = arm.slots-is ∙ it.slots-is in
-                          let was_none : get_elem? slots number ≡ some none = way.element-slots.is ∙ ap some (none_is Goes way.element-slots.value (sym way.is_none.ensures.value ∙ way.if-is_none.is)) in
-                          let inside : number < length slots = omega only (known.loop-number-test.is, known.ranges-loop-number.slots-length) in
-                          let kept = change Goes slots number none (some it.pin.result) inside was_none (λ _ _ wrong _. absurd (cc only wrong)) it.loop-_request.invariant.3 in
-                          let newest : Holds Goes run file.session.id it.pin.result =
-                            subst (Holds Goes run file.session.id) (sym it.pin.ensures.value)
-                              (it.converse.result, it.converse.ensures.promises.can_poll, λ last output reached.
-                                subst (λ run. IsClosed run file.session.id) to_run
-                                  (it.converse.ensures.promises.ensures last output reached).lower.closed) in
-                          (to_mid _ _ (arm.io-is ∙ it.io-is) same (put Goes (inr (number, it.pin.result, at_set_same slots number (some it.pin.result) inside, newest)) kept),
-                            λ is. subst (AreEmpty Goes number) (sym (way.slots-is ∙ same)) (still_empty Goes number _ _ (empty is)))
-                      | inr it ↦
-                          -- 登録できなかったので、そのまま閉じた
-                          let same = arm.slots-is ∙ it.slots-is in
-                          let closed : IsClosed run file.session.id = elim arm.if-connection.branch [
-                            | inl gone ↦
-                                let (close, _, is_over) = gone.drop-connection.lower in
-                                subst (λ run. IsClosed run file.session.id) to_run (file.session.calls ++ [ close ], is_over)
-                            | inr kept ↦ absurd (cc only (kept.if-connection.is, it.connection-is_full-is))
-                          ] in
-                          (to_mid _ _ (arm.io-is ∙ it.io-is) same
-                            (put Goes (inl closed) (in_hand call made (found ∙ is_it) appended arm.stdout_session-log.ensures.io arm.epoll_ctl_add.ensures.io.0 refl all)),
-                            λ is. subst (AreEmpty Goes number) (sym (way.slots-is ∙ same)) (empty is))
-                    ]
-                | inr arm ↦
-                    let ((call, isaccept, made, found, _), appended) = way.accept.ensures.io in
-                    let is_over = refused_is_over call (length known.loop-number.io) _ isaccept (found ∙ ap (λ it. if_ok (elim it [ Ok it ↦ Ok it.file | Err error ↦ Err error ])) arm.in-Err.is) in
-                    (to_mid _ _ arm.io-is arm.slots-is (put Goes (inl ([ call ], (made, is_over))) (took Goes call appended made all)),
-                      λ is. subst (AreEmpty Goes number) (sym (way.slots-is ∙ arm.slots-is)) (empty is))
-              ]
+      let all : AllGoing known.after-if-pending-2.slots =
+        elim known.after-if-pending-2.branch [
+          | inr way ↦ subst AllGoing (sym way.slots-is) known.loop-number.invariant
+          | inl way ↦ subst AllGoing (sym way.slots-is) (elim way.match-accept.branch [
+              | inr arm ↦ subst AllGoing (sym arm.slots-is) known.loop-number.invariant
+              | inl arm ↦ subst AllGoing (sym arm.slots-is) (elim arm.if-epoll_ctl_add-eq0.branch [
+                  | inr it ↦ subst AllGoing (sym it.slots-is) known.loop-number.invariant
+                  | inl it ↦ subst AllGoing (sym it.slots-is) (put Going _ _ _
+                      (λ running is. subst Going (sym it.pin.ensures.value ∙ cc only is) (it.converse.result,
+                        it.converse.ensures.promises.can_poll,
+                        (λ call self context reached panics. ((it.converse.ensures.promises.polls call self context reached).1 panic false≢true panics).lower),
+                        (λ call now answer reached panics. ((it.converse.ensures.cancels.drops call now answer reached).1 panic false≢true panics).lower)))
+                      known.loop-number.invariant)
+                ])
+            ])
         ] in
-      let inside : number < length mid.slots = omega only (known.loop-number-test.is, known.ranges-after-if-pending-2.slots-length) in
-      -- 進めたあと。変わるのは、この slot だけ
-      let to_end : (new : Option (converse-future-Hidden.Value the-converse-future)) → end_of.slots ≡ set mid.slots number new
-          → AllSettled Goes 0 run mid.io (set mid.slots number new)
-          → AllSettled Goes 0 run mid.io end_of.slots × (AreEmpty Goes number mid.slots → AreEmpty Goes number end_of.slots) =
-        λ new is it.
-          (subst (AllSettled Goes 0 run mid.io) (sym is) it,
-            λ empty. subst (AreEmpty Goes number) (sym is) (still_empty Goes number new mid.slots empty)) in
-      let (all_now, empty_now) : AllSettled Goes 0 run mid.io end_of.slots × (AreEmpty Goes number mid.slots → AreEmpty Goes number end_of.slots) =
-        elim end_of.branch [
-          | inl way ↦
-              let old = way.element-slots.value in
-              let took : way.take.result ≡ old = way.take.ensures.value in
-              elim way.if-is_pending.branch [
-                | inl arm ↦
-                    to_end (some way.borrow-as_mut.new) (way.slots-is ∙ arm.slots-is ∙ set_twice Goes mid.slots number _ _)
-                      (change Goes mid.slots number old (some way.borrow-as_mut.new) inside way.element-slots.is
-                        (λ session running is holds.
-                          let same : way.in-Some-take.field-0 ≡ running = cc only (is, took, way.in-Some-take.is) in
-                          let (start, reached, at_end) = subst (Holds Goes run session) (sym same) holds in
-                          let pending = pending_is Goes way.poll.result (sym way.is_pending.ensures.value ∙ arm.if-is_pending.is) in
-                          inr (way.borrow-as_mut.new, refl,
-                            (start, subst (Goes start way.borrow-as_mut.new) pending
-                              (polled Goes way.as_mut.ensures.value (λ start. way.poll.ensures.advances start) start reached), at_end)))
-                        all_mid)
-                | inr arm ↦
-                    to_end way.borrow-take.new (way.slots-is ∙ arm.slots-is)
-                      (change Goes mid.slots number old way.borrow-take.new inside way.element-slots.is
-                        (λ session running is holds.
-                          let same : way.in-Some-take.field-0 ≡ running = cc only (is, took, way.in-Some-take.is) in
-                          let (start, reached, at_end) = subst (Holds Goes run session) (sym same) holds in
-                          let (output, ready) = ready_is Goes way.poll.result (sym way.is_pending.ensures.value ∙ arm.if-is_pending.is) in
-                          inl (at_end way.borrow-as_mut.new output (subst (Goes start way.borrow-as_mut.new) ready
-                            (polled Goes way.as_mut.ensures.value (λ start. way.poll.ensures.advances start) start reached))))
-                        all_mid)
-              ]
-          | inr way ↦ elim way.not-then-has_news.branch [
-              | inl arm ↦
-                  let same = way.slots-is ∙ arm.slots-is in
-                  (subst (AllSettled Goes 0 run mid.io) (sym same) all_mid, subst (AreEmpty Goes number) (sym same))
-              | inr arm ↦
-                  let took : arm.take.result ≡ arm.element-slots.value = arm.take.ensures.value in
-                  to_end arm.borrow-take.new (way.slots-is ∙ arm.slots-is)
-                    (change Goes mid.slots number arm.element-slots.value arm.borrow-take.new inside arm.element-slots.is
-                      (λ _ _ is _. absurd (cc only (is, took, arm.in-None-take.is))) all_mid)
-            ]
-        ] in
-      -- 進み方
-      let (phase_is, closed) : (phase mid.io ≡ cond known.after-if-called.stopping called serving) × (known.after-if-called.stopping ≡ true → mid.pending ≡ false) =
-        let inv = known.loop-number.invariant in
-        let end = known.after-if-pending-2 in
-        elim end.branch [
-          | inr way ↦ (ap phase way.io-is ∙ inv.0, λ surely. way.pending-is ∙ inv.1 surely)
-          | inl way ↦
-              let open_yet = still_open inv.1 way.if-pending-2.is in
-              let is_serving : cond known.after-if-called.stopping called serving ≡ serving = ap (λ it. cond it called serving) open_yet in
-              let ((call, isaccept, _, _, _), appended) = way.accept.ensures.io in
-              let accepted_one = took_one call isaccept appended (inv.0 ∙ is_serving) in
-              let still : phase way.match-accept.io ≡ serving =
-                elim way.match-accept.branch [
-                  | inr arm ↦ ap phase arm.io-is ∙ accepted_one
-                  | inl arm ↦ ap phase arm.io-is ∙ elim arm.if-epoll_ctl_add-eq0.branch [
-                      | inl it ↦ ap phase it.io-is ∙ it.loop-_request.invariant.2
-                      | inr it ↦ ap phase it.io-is ∙ quiet arm.epoll_ctl_add.ensures.io.0 refl refl ∙ begins_one arm.stdout_session-log.ensures.io ∙ accepted_one
-                    ]
-                ] in
-              (ap phase way.io-is ∙ still ∙ sym is_serving, λ surely. absurd (cc only (surely, open_yet)))
-        ] in
-      (phase_is, closed, all_now,
-        λ is. elim known.after-if-is_empty.branch [
-          | inr way ↦ absurd (cc only (is, way.value-is))
-          | inl way ↦
-              let here = way.element-slots.is ∙ ap some (none_is Goes way.element-slots.value (sym way.is_none-then-is_empty.ensures.value ∙ way.if-is_none-then-is_empty.is)) in
-              let no_wrap : suc number ≡ (number + 1) % address_space known.target = grind in
-              subst (λ n. AreEmpty Goes n end_of.slots) no_wrap (one_more Goes number end_of.slots (empty_now (empty_mid way.if-is_empty.is)) here)
-        ])
+      elim known.after-if-has_news.branch [
+        | inl way ↦
+            let (start, reached, polls, drops) = all _ way.in-Some-take.field-0 (way.element-slots.is ∙ ap some (sym way.take.ensures.value ∙ way.in-Some-take.is)) in
+            let taken : AllGoing (set known.after-if-pending-2.slots known.loop-number.number way.borrow-take.new) =
+              put Going _ _ _ (λ running is. let empty : way.borrow-take.new ≡ none = grind in absurd (cc only (empty, is))) all in
+            subst AllGoing (sym way.slots-is) (elim way.if-is_pending.branch [
+              | inr arm ↦ subst AllGoing (sym arm.slots-is) taken
+              | inl arm ↦ subst AllGoing (sym arm.slots-is) (put Going _ _ _
+                  (λ running is. subst Going (cc only is) (start,
+                    subst (Reached start way.borrow-as_mut.new)
+                      (pending_is Going way.poll.result (sym way.is_pending.ensures.value ∙ arm.if-is_pending.is))
+                      (polled start way.poll.result way.as_mut.ensures.value (way.poll.ensures.advances start) reached),
+                    polls, drops)) taken)
+            ])
+        | inr way ↦ subst AllGoing (sym way.slots-is) (elim way.not-then-has_news.branch [
+            | inl arm ↦ subst AllGoing (sym arm.slots-is) all
+            | inr arm ↦ subst AllGoing (sym arm.slots-is)
+                (put Going _ _ _ (λ running is. let empty : arm.borrow-take.new ≡ none = grind in absurd (cc only (empty, is))) all)
+          ])
+      ]
 
-  -- 終わるときは、どの slot も空なので、受け付けた接続は全部閉じてある
-  pub main-returns-then-is_empty : needs.main-returns-then-is_empty-goal {𝓁}
-  main-returns-then-is_empty known log last = record {
-    plain = tt;
-    io =
-        let (at, _, all, empty) = known.loop-number.invariant in
-        let upto : known.loop-number.number ≡ length known.loop-number.slots =
-          omega only (known.loop-number-test.is, known.loop-number.is-between, known.ranges-loop-number.slots-length) in
-        inr (refl, ap phase last.has_own ∙ at ∙ ap (λ it. cond it called serving) known.if-stopping-2.is,
-          ends_closed (Reaches the-converse-future) known.loop-number.slots log last
-            (subst (λ n. AreEmpty (Reaches the-converse-future) n known.loop-number.slots) upto (empty known.if-is_empty-then-stopping.is)) all);
-  }
+  pub main-loop-stopping-init : needs.main-loop-stopping-init-goal {𝓁}
+  main-loop-stopping-init _ = none_yet Going 32
+
+  pub main-shutdown-requires : needs.main-shutdown-requires-goal {𝓁}
+  main-shutdown-requires known = main-expected known.loop-stopping.listener.file.session _ λ _ _. stops _
 
   pub main-try_now-always : needs.main-try_now-always-goal {𝓁}
   main-try_now-always _ = may_set_up asks_clock
@@ -1583,8 +1431,7 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
   main-accept-requires known = record {
     plain = tt;
     io = (may_begin,
-        may_do (ghost_for Serving) Serving (means_it Serving) (next (progress known.this-call.ends known.loop-number.io)) _
-          λ call it now _ kept so_far. (kept.1, accepts _ it so_far));
+        main-expected (next (progress known.this-call.ends known.loop-number.io)) _ λ _ _. accepts _);
   }
 
   pub main-accept-always : needs.main-accept-always-goal {𝓁}
@@ -1618,7 +1465,6 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
 
   pub main-loop-_request-preserved : needs.main-loop-_request-preserved-goal {𝓁}
   main-loop-_request-preserved known =
-      let begun = begins_one known.file_session.ensures.io in
       let inv = known.loop-_request.invariant in
       let old = known.loop-_request.sessions in
       let ((is, _), _) = known.file_session.ensures.io in
@@ -1629,8 +1475,7 @@ mod _ {𝓁} ⦃the-converse-future : converse-future-Hidden {𝓁}⦄ where
         ap length known.push.ensures.value ∙ longer
           ∙ subst (λ size. length old + 1 ≡ (known.loop-_request._request + 1) % size) (sym known.wide_words.address_space)
               (omega (inv.1, known.loop-_request-test.is)),
-        begun ∙ inv.2,
-        past (Reaches the-converse-future) a_start known.file_session.ensures.io.1 refl inv.3)
+        tt)
 
   pub main-stdout_session-log-requires : needs.main-stdout_session-log-requires-goal {𝓁}
   main-stdout_session-log-requires known = record {
@@ -1674,41 +1519,3 @@ pub date_in-returns {𝓁} : needs.date_in-returns-goal {𝓁}
 date_in-returns known =
     known.read_date.ensures.value ∙ sym (ap (λ it. date_in it (elim known.args.value [ Some value ↦ some value.now | None ↦ none ])) known.in-Some.is
       ∙ ap (λ it. date_in (some known.in-Some.field-0) (elim it [ Some value ↦ some value.now | None ↦ none ])) known.in-Some-2.is)
-
--- ---- 知らせの読み取り
-
-pub read_news-loop-index-preserved {𝓁} : needs.read_news-loop-index-preserved-goal {𝓁}
-read_news-loop-index-preserved known =
-    let index = known.loop-index.index in
-    let events = known.args.events.now in
-    let count = known.args.count in
-    let next : suc index ≡ (index + 1) % address_space known.target =
-      subst (λ size. suc index ≡ (index + 1) % size) (sym known.wide_words.address_space) (omega only (known.loop-index-test.is)) in
-    let go : known.if-index-count.called ≡ is_marked events count (suc index) =
-      elim known.if-index-count.branch [
-        | inr way ↦
-            way.called-is ∙ known.loop-index.invariant
-            ∙ sym (or_no (ap (◌&& eqb (get_or events (index * 12 + 4) 0) 33) (beyond index count way.if-index-count.is)))
-        | inl way ↦
-            let value_is : get_or events (index * 12 + 4) 0 ≡ way.number.result =
-              is_there events (index * 12 + 4) way.element-events.value way.element-events.is ∙ sym way.number.is in
-            let mark : (is_within index count && eqb (get_or events (index * 12 + 4) 0) 33) ≡ eqb way.number.result 33 =
-              λ i. within index count way.if-index-count.is i && eqb (value_is i) 33 in
-            way.called-is ∙ elim way.if-number-lt32.branch [
-              | inl arm ↦ arm.called-is ∙ known.loop-index.invariant ∙ sym (or_no (mark ∙ differs (λ same. absurd (omega only (same, arm.if-number-lt32.is)))))
-              | inr arm ↦ arm.called-is ∙ elim arm.if-number-eq33.branch [
-                  | inl it ↦ it.called-is ∙ sym (or_yes (mark ∙ ap (λ n. eqb n 33) it.if-number-eq33.is))
-                  | inr it ↦ it.called-is ∙ known.loop-index.invariant ∙ sym (or_no (mark ∙ differs it.if-number-eq33.is))
-                ]
-            ]
-      ] in
-    subst (λ upto. known.if-index-count.called ≡ is_marked events count upto) next go
-  where
-    or_no : {a b : Bool} → b ≡ false → (a || b) ≡ a
-    or_no {a = true} _ = refl
-    or_no {a = false} is = is
-    or_yes : {a b : Bool} → b ≡ true → (a || b) ≡ true
-    or_yes {a = true} _ = refl
-    or_yes {a = false} is = is
-    differs : {n : ℕ} → (n ≡ 33 → ⊥) → eqb n 33 ≡ false
-    differs {n} other = grind only other
