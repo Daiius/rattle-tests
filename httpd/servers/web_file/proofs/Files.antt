@@ -2,8 +2,8 @@
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.files.specs use largest, path_of, tag_of, text
-from Rattle.web_file.specs.Rules use CanSend, Fetched, Found, Loading, OpensFile, described, tag_for
-from Rattle.web_file.specs.Steps use FetchedFromNowOn, HasBegun
+from Rattle.web_file.specs.Rules use CanSend, Drawn, Fetched, Found, IsDrawing, Loading, OpensFile, described, tag_for
+from Rattle.web_file.specs.Steps use DrawnFromNowOn, FetchedFromNowOn, HasBegun
 from RattleDenotation.Platform use Exchange
 from Rattle.std.specs.System.Fs.Clauses use IsClose, IsOpenWith, Made, OpenFile, after, file_for
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, answer, is_file, status_in
@@ -120,3 +120,10 @@ mod _ {session : Session} {name : List ℕ} {call status : Exchange} {file new :
         ap tag_for inside ∙ (λ i. tag_of (sym size_is i) (sym seconds_is i) (sym nanoseconds_is i)) ∙ sym tag_is in
       transport (λ i. Loading name (sym calls_now i) (same_file i) (same_tag i) [])
         (described call status file.descriptor code start.opens start.answers asks succeeded sendable)
+
+-- 読んだあとのどの時点でも、この session の履歴は、乱数を開いて読んだところから始まる
+pub drawn_from_now_on : (run : Run) (session : Session) (bytes : List ℕ)
+    → session.run ≡ run → HasMade session → IsDrawing session.calls bytes → DrawnFromNowOn run bytes
+drawn_from_now_on run session bytes same made drawing now is_now =
+    let (later, joined) = made now (subst (λ it. MayBe it now) (sym same) is_now) in
+    (session.id, session.calls, later, joined, drawing)

@@ -1,0 +1,78 @@
+-- 名乗り方について言えること。どんな request でも成り立つ。
+
+from Rattle.asks.specs use reads
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.logins.specs use is_from_here, only_reads, session_field, session_of, text, token_of
+from Rattle.request.specs use bearer, bearer_among, field, lone_in, parse, parse_headers, parse_line, word
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, eqb, false, true, ℕ, ◌||◌, ◌≡◌
+from native.Bool use eqb-eq-true_iff
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- どんな request でも、token と session の両方で名乗ったことにはならない
+pub never_both : (input one other : List ℕ) → token_of input ≡ Some one → session_of input ≡ Some other → ⊥
+never_both input one other by_one by_other =
+    go (field (text "Authorization") input) refl by_other
+  where
+    -- token を読めたなら、`Authorization` がある
+    there : field (text "Authorization") input ≡ Some None → bearer input ≡ Some one → ⊥
+    there none_there found = of_line (parse_line input) none_there found
+      where
+        of_line : (line : Option (List ℕ × List ℕ × List ℕ))
+            → elim line [ Some (_, _, rest) ↦ lone_in (text "Authorization") (parse_headers rest) | None ↦ None ] ≡ Some None
+            → elim line [ Some (_, _, rest) ↦ bearer_among (parse_headers rest) | None ↦ None ] ≡ Some one → ⊥
+        of_line None never _ = absurd (grind only never)
+        of_line (Some (_, _, rest)) is found = absurd (grind only (is, found))
+
+    has_token : bearer input ≡ Some one
+    has_token = of_field (session_field input) by_one
+      where
+        of_field : (it : Option (Option (List ℕ))) → elim it [ Some None ↦ bearer input | _ ↦ None ] ≡ Some one → bearer input ≡ Some one
+        of_field (Some None) is = is
+        of_field (Some (Some _)) is = absurd (grind only is)
+        of_field None is = absurd (grind only is)
+
+    go : (it : Option (Option (List ℕ))) → field (text "Authorization") input ≡ it
+        → elim it [ Some None ↦ cond (only_reads input || is_from_here input) (elim (session_field input) [ Some sent ↦ sent | None ↦ None ]) None | _ ↦ None ] ≡ Some other → ⊥
+    go (Some None) is _ = there is has_token
+    go (Some (Some _)) _ never = absurd (grind only never)
+    go None _ never = absurd (grind only never)
+
+-- **読むだけでない request を session で名乗れたなら、`Sec-Fetch-Site: same-origin` がちょうど 1 つ付いている**
+pub only_from_here : (input value : List ℕ) → session_of input ≡ Some value → only_reads input ≡ false
+    → (it : List ℕ) × (field (text "Sec-Fetch-Site") input ≡ Some (Some it)) × (word it ≡ text "same-origin")
+only_from_here input value named changes =
+    of_site (field (text "Sec-Fetch-Site") input) refl (from_here (only_reads input || is_from_here input) refl (of_field (field (text "Authorization") input) named))
+  where
+    of_field : (it : Option (Option (List ℕ)))
+        → elim it [ Some None ↦ cond (only_reads input || is_from_here input) (elim (session_field input) [ Some sent ↦ sent | None ↦ None ]) None | _ ↦ None ] ≡ Some value
+        → cond (only_reads input || is_from_here input) (elim (session_field input) [ Some sent ↦ sent | None ↦ None ]) None ≡ Some value
+    of_field (Some None) is = is
+    of_field (Some (Some _)) is = absurd (grind only is)
+    of_field None is = absurd (grind only is)
+
+    from_here : (it : Bool) → only_reads input || is_from_here input ≡ it
+        → cond it (elim (session_field input) [ Some sent ↦ sent | None ↦ None ]) None ≡ Some value → is_from_here input ≡ true
+    from_here true is _ = grind only (is, changes)
+    from_here false _ never = absurd (grind only never)
+
+    of_site : (it : Option (Option (List ℕ))) → field (text "Sec-Fetch-Site") input ≡ it
+        → is_from_here input ≡ true → (found : List ℕ) × (field (text "Sec-Fetch-Site") input ≡ Some (Some found)) × (word found ≡ text "same-origin")
+    of_site (Some (Some found)) is yes_it = (found, is, same_if_list_eq eqb (word found) (text "same-origin")
+        (sym (ap (λ it. elim it [ Some (Some value) ↦ list_eq eqb (word value) (text "same-origin") | _ ↦ false ]) is) ∙ yes_it) (λ x y. (eqb-eq-true_iff x y).0))
+    of_site (Some None) is yes_it = absurd (grind only (is, yes_it))
+    of_site None is yes_it = absurd (grind only (is, yes_it))
+
+-- `GET` と `HEAD` のほかは、何かを変える頼みとして扱う
+pub others_change : (input method target : List ℕ) (size : ℕ) → parse input ≡ Some (method, target, size) → (method ≡ text "GET" → ⊥) → (method ≡ text "HEAD" → ⊥)
+    → only_reads input ≡ false
+others_change input method target size parsed not_get not_head =
+    ap (λ it. elim it [ Some (method, _, _) ↦ reads method | None ↦ false ]) parsed ∙ other_method (list_eq eqb method (text "GET")) (list_eq eqb method (text "HEAD")) refl refl
+  where
+    same : (word : List ℕ) → list_eq eqb method word ≡ true → method ≡ word
+    same word is = same_if_list_eq eqb method word is (λ x y. (eqb-eq-true_iff x y).0)
+
+    other_method : (one two : Bool) → list_eq eqb method (text "GET") ≡ one → list_eq eqb method (text "HEAD") ≡ two → (one || two) ≡ false
+    other_method true _ is _ = absurd (not_get (same _ is))
+    other_method false true _ is = absurd (not_head (same _ is))
+    other_method false false _ _ = refl

@@ -10,6 +10,9 @@ from Rattle.dates.specs use noted, stamped
 from Rattle.journal.specs use line as log_line
 from Rattle.files.specs use largest, located, outside, partial_page, path_of, tagged_page
 from Rattle.keys.specs use AreSound, IsAmong
+from Rattle.logins.specs use hex, login_page, page_of
+from Rattle.logins.types use Ended, Login, Logout, Misused, NotAllowed, Page, Refused, Unready
+use Rattle.logins.types as logins
 from Rattle.notes.specs use holder
 from Rattle.notes.types use Key
 from Rattle.request.specs use Asked, asks_range, line, text
@@ -18,12 +21,12 @@ from Rattle.std.specs.System.Fs.Control use IsClock, IsDate, IsShutdown
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Io use bytes_read, bytes_written
 from Rattle.std.specs.System.Sockets use address_bytes
-from Rattle.web_file.specs.Notes use asked
+from Rattle.web_file.specs.Notes use asked, asked_session, caller_of, session_of, shows_body
 from Rattle.web_file.specs.Rules use
-    Between, CanSend, Fetched, FetchedIn, Found, Hearing, IsNext, IsOver, IsReady, Loading, MayDescribe, MayHear, MayLoad, MayLog, MaySay, OpensFile,
+    Between, CanSend, Drawn, IsSessionPage, logged_out, misused, no_random, unknown, unnamed, Fetched, FetchedIn, Found, Hearing, IsNext, IsOver, IsReady, Loading, MayDescribe, MayHear, MayLoad, MayLog, MaySay, OpensFile,
     Responds, Saying, Says, Serving, Wants, accept_flags, accepted, heard, checked, accepts, address, adds, answered, answering, asks_clock, begins, binds, blocks,
-    catches, closes, creates, dates, described, describes, drains, failed, file_answer, fixed, from_file, from_notes, full, hears, listening, listens,
-    AreKeys, LoadingKeys, OpensKeys, keys_loaded, keys_opened, loaded, loads, loads_keys, opens_keys, logs, missing, no_file, no_status, not_file, opens, oversized, read, refused, reuses, said, says, sent, sets_up, shuts, skipped,
+    catches, closes, creates, dates, described, describes, drains, failed, file_answer, about_session, fixed, from_file, from_notes, full, logged_in, hears, listening, listens,
+    AreKeys, LoadingKeys, MayDraw, OpensKeys, draws, opens_random, keys_loaded, keys_opened, loaded, loads, loads_keys, opens_keys, logs, missing, no_file, no_status, not_file, opens, oversized, read, refused, reuses, said, says, sent, sets_up, shuts, skipped,
     stale, stop_signals, stops, tag_for, timed, timed_out, too_large, too_large_answer, unread, waits, watches, watches_again, whole
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, a_start, history, then_call
@@ -78,16 +81,20 @@ unready_gets_408 : (log : Log) (input : List ℕ) (stays : Bool) (response : Lis
     → (stays ≡ false) × (response ≡ late_answer input)
 unready_gets_408 _ _ _ _ _ _ timed_out = (refl, refl)
 unready_gets_408 _ input _ _ unready short (from_notes _ _ ready _) = absurd (never_ready input unready short ready)
-unready_gets_408 _ input _ _ unready short (fixed _ ready _ _) = absurd (never_ready input unready short ready)
-unready_gets_408 _ input _ _ unready short (from_file _ _ _ _ _ ready _ _ _) = absurd (never_ready input unready short ready)
+unready_gets_408 _ input _ _ unready short (logged_in _ _ _ _ ready _ _ _ _ _) = absurd (never_ready input unready short ready)
+unready_gets_408 _ input _ _ unready short (about_session _ _ _ ready _ _ _) = absurd (never_ready input unready short ready)
+unready_gets_408 _ input _ _ unready short (fixed _ ready _ _ _) = absurd (never_ready input unready short ready)
+unready_gets_408 _ input _ _ unready short (from_file _ _ _ _ _ ready _ _ _ _) = absurd (never_ready input unready short ready)
 
--- そろったリクエストへの、file でも note でもない応答は、決まったページ（`respond`）だけ。書いてある「続ける/閉じる」が、実際にそうするかと同じだとは言わない
-fixed_page_or_408 : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → asked input ≡ none → wanted input ≡ none
+-- そろったリクエストへの、file でも note でも `/session` でもない応答は、決まったページ（`respond`）だけ。書いてある「続ける/閉じる」が、実際にそうするかと同じだとは言わない
+fixed_page_or_408 : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → asked input ≡ none → asked_session input ≡ none → wanted input ≡ none
     → Responds log input stays response → (response ≡ respond stays input) ⊎ (response ≡ late_answer input)
-fixed_page_or_408 _ _ _ _ _ _ timed_out = inr refl
-fixed_page_or_408 _ _ _ _ no_note _ (from_notes _ _ _ (_, _, _, is, _, _, _)) = absurd (cc only (no_note, is))
-fixed_page_or_408 _ _ _ _ _ _ (fixed _ _ _ _) = inl refl
-fixed_page_or_408 _ _ _ _ _ nothing (from_file _ _ _ _ _ _ _ is _) = absurd (cc only (nothing, is))
+fixed_page_or_408 _ _ _ _ _ _ _ timed_out = inr refl
+fixed_page_or_408 _ _ _ _ no_note _ _ (from_notes _ _ _ (_, _, _, _, is, _, _, _, _)) = absurd (cc only (no_note, is))
+fixed_page_or_408 _ _ _ _ _ no_session _ (logged_in _ _ _ _ _ _ is _ _ _) = absurd (cc only (no_session, is))
+fixed_page_or_408 _ _ _ _ _ no_session _ (about_session _ _ _ _ _ is _) = absurd (cc only (no_session, is))
+fixed_page_or_408 _ _ _ _ _ _ _ (fixed _ _ _ _ _) = inl refl
+fixed_page_or_408 _ _ _ _ _ _ nothing (from_file _ _ _ _ _ _ _ _ is _) = absurd (cc only (nothing, is))
 
 -- ---- 応答のあと（stays_after_close、stays_after_cut、shuts_after_cut）
 
@@ -123,22 +130,24 @@ said_from_here _ _ _ _ _ (said _ _ calls _ sent bytes call before writes) = inr 
 
 -- ---- 応答と file のつながり（opens_unasked、always_unmodified など）
 
--- note の場所ではない、頼まれた file への応答は、**この process がその名前で開いて得た結果**から作られる
+-- note の場所でも `/session` でもない、頼まれた file への応答は、**この process がその名前で開いて得た結果**から作られる
 answers_the_file : (log : Log) (input : List ℕ) (stays : Bool) (response name : List ℕ) (with_body : Bool)
-    → asked input ≡ none → wanted input ≡ some (name, with_body) → Responds log input stays response
+    → asked input ≡ none → asked_session input ≡ none → wanted input ≡ some (name, with_body) → Responds log input stays response
     → (response ≡ late_answer input) ⊎ ((asked : List ℕ) × (body : Bool) × (file : ℕ) × (found : Found) × (wanted input ≡ some (asked, body))
       × FetchedIn log file asked found × (response ≡ file_answer stays input asked body found))
-answers_the_file _ _ _ _ _ _ _ _ timed_out = inl refl
-answers_the_file _ _ _ _ _ _ no_note _ (from_notes _ _ _ (_, _, _, is, _, _, _)) = absurd (cc only (no_note, is))
-answers_the_file _ _ _ _ _ _ _ is (fixed _ _ _ nothing) = absurd (cc only (is, nothing))
-answers_the_file _ _ _ _ _ _ _ _ (from_file _ name body file found _ _ wants fetched) =
+answers_the_file _ _ _ _ _ _ _ _ _ timed_out = inl refl
+answers_the_file _ _ _ _ _ _ no_note _ _ (from_notes _ _ _ (_, _, _, _, is, _, _, _, _)) = absurd (cc only (no_note, is))
+answers_the_file _ _ _ _ _ _ _ no_session _ (logged_in _ _ _ _ _ _ is _ _ _) = absurd (cc only (no_session, is))
+answers_the_file _ _ _ _ _ _ _ no_session _ (about_session _ _ _ _ _ is _) = absurd (cc only (no_session, is))
+answers_the_file _ _ _ _ _ _ _ _ is (fixed _ _ _ _ nothing) = absurd (cc only (is, nothing))
+answers_the_file _ _ _ _ _ _ _ _ _ (from_file _ name body file found _ _ _ wants fetched) =
     inr (name, body, file, found, wants, fetched, refl)
 
 -- ---- どの system call にも、許される理由がある（opens_unasked、shuts_after_cut、sends_when_late）
 
 -- file を開けるのは、頼まれた名前と、始めの 1 回の `keys` だけ。ほかのどの規則も、`openat` を許さない
 opens_only_wanted : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "openat" → IsNext earlier call session
-    → ((name : List ℕ) × OpensFile name call × Wants earlier name) ⊎ (OpensKeys call × (session ≡ 1))
+    → ((name : List ℕ) × OpensFile name call × Wants earlier name) ⊎ ((OpensKeys call × (session ≡ 1)) ⊎ IsOpenWith 0xa0900 0 (text "/dev/random" ++ [ 0 ]) call)
 opens_only_wanted _ _ _ is (sets_up blocks) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up catches) = absurd (cc only is)
 opens_only_wanted _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
@@ -154,8 +163,10 @@ opens_only_wanted _ _ _ is (stops _ it) = absurd (cc only (is, it.0))
 opens_only_wanted _ _ _ is (begins it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ _ (opens name it wants) = inl (name, it, wants)
-opens_only_wanted _ _ _ _ (opens_keys it first) = inr (it, first)
+opens_only_wanted _ _ _ _ (opens_keys it first) = inr (inl (it, first))
 opens_only_wanted _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+opens_only_wanted _ _ _ _ (opens_random it) = inr (inr it)
+opens_only_wanted _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 opens_only_wanted _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 opens_only_wanted _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -187,6 +198,8 @@ writes_only_answers _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+writes_only_answers _ _ _ is (opens_random it) = absurd (cc only (is, it))
+writes_only_answers _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 writes_only_answers _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 writes_only_answers _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 writes_only_answers _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -218,6 +231,8 @@ shuts_only_after_all _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+shuts_only_after_all _ _ _ is (opens_random it) = absurd (cc only (is, it))
+shuts_only_after_all _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 shuts_only_after_all _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 shuts_only_after_all _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -281,6 +296,8 @@ describes_only_opened _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
 describes_only_opened _ _ _ is (loads_keys _ _ _ it _) = absurd (cc only (is, it.request))
+describes_only_opened _ _ _ is (opens_random it) = absurd (cc only (is, it))
+describes_only_opened _ _ _ is (draws _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ is (hears _ _ it _) = absurd (cc only (is, it.request))
 describes_only_opened _ _ _ _ (describes descriptor it may) = (descriptor, it, may)
 describes_only_opened _ _ _ is (loads _ _ it _) = absurd (cc only (is, it.request))
@@ -295,7 +312,7 @@ describes_only_opened _ _ _ is (closes _ it) = absurd (cc only (is, it))
 reads_for_a_reason : (earlier : Log) (call : Exchange) (session : ℕ) → call.request.name ≡ "read" → IsNext earlier call session
     → (descriptor size : ℕ) × IsRead descriptor size call
       × (MayHear earlier session descriptor ⊎ (MayLoad (history session earlier) descriptor size
-        ⊎ (IsOver (history session earlier) descriptor ⊎ ((contents : List ℕ) × LoadingKeys (history session earlier) descriptor contents))))
+        ⊎ (IsOver (history session earlier) descriptor ⊎ (((contents : List ℕ) × LoadingKeys (history session earlier) descriptor contents) ⊎ ((size ≡ 32) × MayDraw (history session earlier) descriptor)))))
 reads_for_a_reason _ _ _ is (sets_up blocks) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up catches) = absurd (cc only is)
 reads_for_a_reason _ _ _ is (sets_up (reuses _)) = absurd (cc only is)
@@ -312,7 +329,9 @@ reads_for_a_reason _ _ _ is (begins it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (accepts _ it) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (opens _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ is (opens_keys it _) = absurd (cc only (is, it))
-reads_for_a_reason _ _ _ _ (loads_keys descriptor size contents it loading) = (descriptor, size, it, inr (inr (inr (contents, loading))))
+reads_for_a_reason _ _ _ _ (loads_keys descriptor size contents it loading) = (descriptor, size, it, inr (inr (inr (inl (contents, loading)))))
+reads_for_a_reason _ _ _ is (opens_random it) = absurd (cc only (is, it))
+reads_for_a_reason _ _ _ _ (draws descriptor it may) = (descriptor, 32, it, inr (inr (inr (inr (refl, may)))))
 reads_for_a_reason _ _ _ _ (hears descriptor size it may) = (descriptor, size, it, inl may)
 reads_for_a_reason _ _ _ is (describes _ it _) = absurd (cc only (is, it))
 reads_for_a_reason _ _ _ _ (loads descriptor size it may) = (descriptor, size, it, inr (inl may))
@@ -572,3 +591,49 @@ conditions_only_when_sendable name _ _ (inr (refused calls d tag close before _)
 -- 止める signal は、SIGTERM と SIGINT
 stops_on_these : stop_signals ≡ as_bytes (bits [ Signal.Terminate, Signal.Interrupt ])
 stops_on_these = refl
+
+-- ---- login と session
+
+-- **渡す値のもとは、乱数の file を開いてから 1 回の read で読んだ、ちょうど 32 byte。** 間にほかの呼び出しはない
+drawn_from_random : (log : Log) (bytes : List ℕ) → Drawn log bytes
+    → (file descriptor : ℕ) × (opening drawing : Exchange) × (later : List Exchange)
+      × (history file log ≡ a_start ∷ opening ∷ drawing ∷ later)
+      × IsOpenWith 657664 0 (text "/dev/random" ++ [ 0 ]) opening × (opening.result ≡ pos descriptor)
+      × IsRead descriptor 32 drawing × (drawing.result ≡ pos 32) × (bytes ≡ bytes_read drawing)
+drawn_from_random _ _ (file, _, later, joined, (descriptor, opening, drawing, calls_are, opens_it, opened, reads_it, all_there, bytes_are)) =
+    (file, descriptor, opening, drawing, later, sym joined ∙ ap (λ it. it ++ later) calls_are, opens_it, opened, reads_it, all_there, bytes_are)
+
+-- 乱数を読んでよいのは、乱数の file を開いた直後だけ
+when_to_draw : (calls : List Exchange) (descriptor : ℕ) → MayDraw calls descriptor
+    → (opening : Exchange) × (calls ≡ a_start ∷ opening ∷ []) × IsOpenWith 657664 0 (text "/dev/random" ++ [ 0 ]) opening × (opening.result ≡ pos descriptor)
+when_to_draw _ _ it = it
+
+-- **決まったページを、いつ返すか。** login を 401 で断るのは、表にない token のときだけ。logout したと答えるのは、cookie で名乗っているときだけ
+when_to_page : (log : Log) (input : List ℕ) (ask : logins.Ask) (page : Page) → IsSessionPage log input ask page
+    → ((ask ≡ Login) × (page ≡ Refused) × (keys : List Key) × AreKeys log keys × (caller_of keys input ≡ none))
+      ⊎ (((ask ≡ Login) × (page ≡ Unready) × (keys : List Key) × (user : ℕ) × AreKeys log keys × (caller_of keys input ≡ some user))
+      ⊎ (((ask ≡ Logout) × (page ≡ Refused) × (session_of input ≡ none))
+      ⊎ (((ask ≡ Logout) × (page ≡ Ended) × (value : List ℕ) × (session_of input ≡ some value))
+      ⊎ ((ask ≡ Misused) × (page ≡ NotAllowed)))))
+when_to_page _ _ _ _ (unknown keys known nobody) = inl (refl, refl, keys, known, nobody)
+when_to_page _ _ _ _ (no_random keys user known somebody) = inr (inl (refl, refl, keys, user, known, somebody))
+when_to_page _ _ _ _ (unnamed nothing) = inr (inr (inl (refl, refl, nothing)))
+when_to_page _ _ _ _ (logged_out value named) = inr (inr (inr (inl (refl, refl, value, named))))
+when_to_page _ _ _ _ misused = inr (inr (inr (inr (refl, refl))))
+
+-- **`/session` への応答は、値を渡す login の応答か、決まったページか、時間切れの 408 だけ。** `public/session` という file があっても返さない
+only_session_answers : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (ask : logins.Ask)
+    → asked input ≡ none → asked_session input ≡ some ask → Responds log input stays response
+    → ((ask ≡ Login) × (bytes : List ℕ) × (response ≡ login_page stays (hex bytes)))
+      ⊎ (((page : Page) × IsSessionPage log input ask page × (response ≡ page_of stays (shows_body input) page))
+      ⊎ (response ≡ late_answer input))
+only_session_answers _ _ _ _ _ _ _ timed_out = inr (inr refl)
+only_session_answers _ _ _ _ _ no_note _ (from_notes _ _ is_note (_, _, _, _, asks, _, _, _, _)) = absurd (cc only (no_note, asks))
+only_session_answers _ _ _ _ _ _ is (logged_in _ _ _ bytes _ _ asks _ _ _) = inl (injected (sym is ∙ asks), bytes, refl)
+  where
+    injected : {one other : logins.Ask} → some one ≡ some other → one ≡ other
+    injected same = cc only same
+only_session_answers log input stays _ _ _ is (about_session _ other page _ _ asks it) =
+    inr (inl (page, subst (λ ask. IsSessionPage log input ask page) (cc only (is, asks)) it, refl))
+only_session_answers _ _ _ _ _ _ is (fixed _ _ _ nothing _) = absurd (cc only (is, nothing))
+only_session_answers _ _ _ _ _ _ is (from_file _ _ _ _ _ _ _ nothing _ _) = absurd (cc only (is, nothing))

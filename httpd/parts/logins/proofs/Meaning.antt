@@ -1,0 +1,87 @@
+-- 仕様が意図どおりの意味になっているかの確認。コードには触れない。応答の全文は、手で書いたもの。
+
+from Rattle.logins.specs use asked, hex, login_page, page_of, session_in, session_of, text, token_of
+from Rattle.logins.types use Ended, Login, Logout, Misused, NotAllowed, Refused, Unready
+from RattleGenerated.Prelude use List, None, Some, [], false, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from std.Path use refl
+
+-- ---- cookie
+
+sent : (first more : List ℕ) → List ℕ
+sent first more = first ++ (text " HTTP/1.1\r\nHost: a\r\n" ++ (more ++ text "\r\n"))
+
+-- ほかの cookie と並んでいても、1 つなら読む。前後の順は問わない
+one_session : (session_in (text "__Host-session=ab") ≡ Some (Some (text "ab"))) × (session_in (text "a=1; __Host-session=ab; b=2") ≡ Some (Some (text "ab")))
+    × (session_in (text "__Host-session=ab;__Host-other=1") ≡ Some (Some (text "ab")))
+one_session = (refl, refl, refl)
+
+-- 2 つあれば、同じ値でも決めない
+two_sessions : (session_in (text "__Host-session=a; __Host-session=b") ≡ None) × (session_in (text "__Host-session=a; x=1; __Host-session=a") ≡ None)
+two_sessions = (refl, refl)
+
+-- 名前は、大文字と小文字を区別する（RFC 6265 5.4 節）。似た名前や、値の中に出てくるものは、違うもの
+no_session : (session_in (text "__host-session=a") ≡ Some None) × (session_in (text "session=a") ≡ Some None)
+    × (session_in (text "x__Host-session=a") ≡ Some None) × (session_in (text "x=__Host-session=a") ≡ Some None) × (session_in (text "__Host-session") ≡ Some None)
+    × (session_in [] ≡ Some None)
+no_session = (refl, refl, refl, refl, refl, refl)
+
+-- ---- 名乗り
+
+by_token : (token_of (sent (text "GET /notes") (text "Authorization: Bearer t\r\n")) ≡ Some (text "t"))
+    × (token_of (sent (text "GET /notes") (text "Cookie: a=1\r\nAuthorization: Bearer t\r\n")) ≡ Some (text "t"))
+unfolding sent
+by_token = (refl, refl)
+
+by_session : session_of (sent (text "GET /notes") (text "Cookie: __Host-session=v\r\n")) ≡ Some (text "v")
+unfolding sent
+by_session = refl
+
+-- 両方で名乗っていたら、どちらの人ともみなさない。`Cookie` が 2 つあるときも同じ
+both : (token_of (sent (text "GET /notes") (text "Cookie: __Host-session=v\r\nAuthorization: Bearer t\r\n")) ≡ None)
+    × (session_of (sent (text "GET /notes") (text "Cookie: __Host-session=v\r\nAuthorization: Bearer t\r\n")) ≡ None)
+    × (session_of (sent (text "GET /notes") (text "Cookie: __Host-session=v\r\ncookie: __Host-session=v\r\n")) ≡ None)
+unfolding sent
+both = (refl, refl, refl)
+
+-- 追加は、自分の site のページからでなければ、cookie が付いていても名乗ったことにならない
+adding : (session_of (sent (text "POST /notes") (text "Cookie: __Host-session=v\r\nSec-Fetch-Site: same-origin\r\n")) ≡ Some (text "v"))
+    × (session_of (sent (text "POST /notes") (text "Cookie: __Host-session=v\r\n")) ≡ None)
+    × (session_of (sent (text "POST /notes") (text "Cookie: __Host-session=v\r\nSec-Fetch-Site: cross-site\r\n")) ≡ None)
+    × (session_of (sent (text "POST /notes") (text "Cookie: __Host-session=v\r\nSec-Fetch-Site: same-site\r\n")) ≡ None)
+    × (session_of (sent (text "POST /notes") (text "Cookie: __Host-session=v\r\nSec-Fetch-Site: none\r\n")) ≡ None)
+    × (session_of (sent (text "POST /notes") (text "Cookie: __Host-session=v\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Site: same-origin\r\n")) ≡ None)
+unfolding sent
+adding = (refl, refl, refl, refl, refl, refl)
+
+-- ---- 頼み
+
+asking : (asked (sent (text "POST /session") []) ≡ Some Login) × (asked (sent (text "DELETE /session") []) ≡ Some Logout)
+    × (asked (sent (text "GET /session") []) ≡ Some Misused) × (asked (sent (text "post /session") []) ≡ None) × (asked (sent (text "POST /sessions") []) ≡ None)
+    × (asked (sent (text "POST /notes") []) ≡ None) × (asked (text "nonsense") ≡ None)
+unfolding sent
+asking = (refl, refl, refl, refl, refl, refl, refl)
+
+-- ---- 応答
+
+-- 本文の文
+says_no : page_of true true NotAllowed ≡ page_of true false NotAllowed ++ text "method not allowed\r\n"
+says_no = refl
+
+in_hex : hex (0 ∷ 9 ∷ 10 ∷ 16 ∷ 159 ∷ 255 ∷ []) ≡ text "00090a109fff"
+in_hex = refl
+
+logged_in : login_page true (text "ab12") ≡ text "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nSet-Cookie: __Host-session=ab12; Path=/; Secure; HttpOnly; SameSite=Strict\r\nContent-Length: 11\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nlogged in\r\n"
+logged_in = refl
+
+-- 値を空にし、`Max-Age=0` で browser にも捨てさせる
+logged_out : page_of false true Ended ≡ text "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nSet-Cookie: __Host-session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0\r\nContent-Length: 12\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nlogged out\r\n"
+logged_out = refl
+
+refused : page_of true true Refused ≡ text "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain; charset=utf-8\r\nWWW-Authenticate: Bearer\r\nContent-Length: 14\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\nunauthorized\r\n"
+refused = refl
+
+not_allowed : page_of true false NotAllowed ≡ text "HTTP/1.1 405 Method Not Allowed\r\nContent-Type: text/plain; charset=utf-8\r\nAllow: POST, DELETE\r\nContent-Length: 20\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\n"
+not_allowed = refl
+
+unready : page_of true true Unready ≡ text "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 17\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'\r\n\r\ntry again later\r\n"
+unready = refl

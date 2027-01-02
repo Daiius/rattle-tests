@@ -7,6 +7,9 @@ from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.dates.specs use noted, stamped
 from Rattle.journal.specs use line
 from Rattle.notes.specs use answer
+from Rattle.logins.specs use hex, login_page, page_of
+from Rattle.logins.types use Ended, Login, Logout, Misused, NotAllowed, Page, Refused, Unready
+use Rattle.logins.types as logins
 from Rattle.keys.specs use AreSound, HasOneOwner, IsTable
 from Rattle.notes.types use Add, Ask, Key, Note
 from Rattle.replies.specs use written
@@ -20,7 +23,7 @@ from Rattle.std.specs.System.Fs.Control use IsClock, IsDate, IsShutdown, clock
 from Rattle.std.specs.System.Fs.Clauses use IsSocket
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file, status_in
 from Rattle.std.specs.System.Io use bytes_read, bytes_written
-from Rattle.web_file.specs.Notes use asked, caller_of, shows_body
+from Rattle.web_file.specs.Notes use asked, asked_session, caller_of, session_of, shows_body
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos
@@ -211,7 +214,22 @@ AreKeys log keys =
     × IsRead descriptor size last × (last.result ≡ pos 0)
     × IsTable contents keys × AreSound keys × HasOneOwner keys
 
--- ---- note
+-- ---- 乱数
+
+-- kernel が作る乱数の file。`open_flags` の O_NONBLOCK により、乱数の準備ができていなければ、待たずに失敗する
+abbrev pub OpensRandom : Exchange → Type 0
+OpensRandom = IsOpenWith open_flags 0 (text "/dev/random" ++ [ 0 ])
+
+-- **`bytes` は、乱数の file から 1 回で読んだ、ちょうど 32 byte。** 足りなければ使わない。推測できないことは、kernel を信じる
+abbrev pub IsDrawing : (calls : List Exchange) (bytes : List ℕ) → Type 0
+IsDrawing calls bytes =
+    (descriptor : ℕ) × (opening drawing : Exchange) × (calls ≡ [ a_start, opening, drawing ]) × OpensRandom opening
+    × (opening.result ≡ pos descriptor) × IsRead descriptor 32 drawing × (drawing.result ≡ pos 32) × (bytes ≡ bytes_read drawing)
+
+abbrev pub Drawn : (log : Log) (bytes : List ℕ) → Type 0
+Drawn log bytes = (file : ℕ) × (calls later : List Exchange) × (calls ++ later ≡ history file log) × IsDrawing calls bytes
+
+-- ---- 届いたリクエストと、その送り主
 
 -- `input` は、ある接続に実際に届いた、そろったリクエストである
 abbrev pub Heard : (log : Log) (input : List ℕ) → Type 0
@@ -219,30 +237,64 @@ Heard log input =
     (connection descriptor : ℕ) × (calls later : List Exchange)
     × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
 
--- **その note には出どころがある。** 持ち主の token を持つリクエストが、この中身の追加を頼んだ
+-- **`value` は、`user` が login して受け取った session の値。** `user` の token を持つ login が届き、同じ接続へ、乱数から作った `value` を最後まで送り終えた。
+-- logout したか、いまも使えるかは言わない（表の側の証明は `httpd/parts/sessions`、つないだ動きは `httpd/try_session.sh`）
+abbrev pub WasGiven : (log : Log) (value : List ℕ) (user : ℕ) → Type 0
+WasGiven log value user =
+    (connection descriptor : ℕ) × (calls later : List Exchange) × (input response : List ℕ)
+    × (keys : List Key) × (bytes : List ℕ) × (stays : Bool) × (changed date : Option ℕ)
+    × (calls ++ later ≡ history connection log) × Saying input response calls descriptor response × IsReady input
+    × (asked_session input ≡ some Login) × AreKeys log keys × (caller_of keys input ≡ some user)
+    × Drawn log bytes × (value ≡ hex bytes) × (response ≡ stamped date (noted changed (login_page stays value)))
+
+-- **リクエストの送り主。** token の持ち主か、名乗った session の値を login で受け取った人。
+-- `none` は「token では誰か分からない」ことだけを言う。正しい session を断らないことは、ここでは言わない
+abbrev pub IsCaller : (log : Log) (keys : List Key) (input : List ℕ) → Option ℕ → Type 0
+IsCaller log keys input (some user) =
+    (caller_of keys input ≡ some user) ⊎ ((value : List ℕ) × (session_of input ≡ some value) × WasGiven log value user)
+IsCaller _ keys input none = caller_of keys input ≡ none
+
+-- ---- note
+
+-- **その note には出どころがある。** 持ち主が名乗って、この中身の追加を頼んだ
 abbrev pub CameFrom : (log : Log) → Note → Type 0
 CameFrom log note =
-    (input : List ℕ) × (keys : List Key) × Heard log input × AreKeys log keys × (caller_of keys input ≡ some note.owner) × (asked input ≡ some (Add note.words))
+    (input : List ℕ) × (keys : List Key) × Heard log input × AreKeys log keys × IsCaller log keys input (some note.owner) × (asked input ≡ some (Add note.words))
 
 abbrev pub AllCameFrom : (log : Log) → List Note → Type 0
 AllCameFrom _ [] = Unit {0}
 AllCameFrom log (note ∷ rest) = CameFrom log note × AllCameFrom log rest
 
 -- note への頼みの、正しい応答。**出どころのある note だけからなる、ある表での答え**である。
--- そこから「本人には、本人が自分の token で追加した note しか見せない」が出る（`proofs/Privacy.antt`）。その表が、いまの表だとは言っていない
+-- そこから「本人には、本人が追加した note しか見せない」が出る（`proofs/Privacy.antt`）。その表が、いまの表だとは言っていない
 abbrev pub IsNoteAnswer : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → Type 0
 IsNoteAnswer log input stays response =
-    (ask : Ask) × (notes : List Note) × (keys : List Key) × (asked input ≡ some ask) × AllCameFrom log notes × AreKeys log keys
-    × (response ≡ written stays (shows_body input) (answer (caller_of keys input) notes ask))
+    (ask : Ask) × (notes : List Note) × (keys : List Key) × (caller : Option ℕ) × (asked input ≡ some ask) × AllCameFrom log notes × AreKeys log keys
+    × IsCaller log keys input caller × (response ≡ written stays (shows_body input) (answer caller notes ask))
+
+-- ---- `/session`
+
+-- `/session` への頼みの、session の値を含まない応答。logout は、値が表になくても同じ答えなので、値が生きていたかどうかは分からない
+pub data IsSessionPage (log : Log) (input : List ℕ) : logins.Ask → Page → Type 0 where
+  unknown : (keys : List Key) → AreKeys log keys → caller_of keys input ≡ none → IsSessionPage log input Login Refused
+  no_random : (keys : List Key) (user : ℕ) → AreKeys log keys → caller_of keys input ≡ some user → IsSessionPage log input Login Unready
+  unnamed : session_of input ≡ none → IsSessionPage log input Logout Refused
+  logged_out : (value : List ℕ) → session_of input ≡ some value → IsSessionPage log input Logout Ended
+  misused : IsSessionPage log input Misused NotAllowed
 
 -- `input` への正しい応答。408（時間切れ）のほかは、そろったリクエストにだけ返す。file を返すのは `wanted` が名前を言っているときだけで、中身は、この process が実際に読んだもの。
 -- **note の場所への頼みには、`IsNoteAnswer` だけ。** `public/notes` という file があっても、それは返さない
 pub data Responds (log : Log) (input : List ℕ) : (stays : Bool) (response : List ℕ) → Type 0 where
   timed_out : Responds log input false (late_answer input)
   from_notes : (stays : Bool) (response : List ℕ) → IsReady input → IsNoteAnswer log input stays response → Responds log input stays response
-  fixed : (stays : Bool) → IsReady input → asked input ≡ none → wanted input ≡ none → Responds log input stays (respond stays input)
+  -- **session の値を渡すのは、token で名乗った login の応答だけ。** 値は、乱数から読んだ 32 byte を 16 進数で書いたもの
+  logged_in : (stays : Bool) (keys : List Key) (user : ℕ) (bytes : List ℕ) → IsReady input → asked input ≡ none → asked_session input ≡ some Login
+      → AreKeys log keys → caller_of keys input ≡ some user → Drawn log bytes → Responds log input stays (login_page stays (hex bytes))
+  about_session : (stays : Bool) (ask : logins.Ask) (page : Page) → IsReady input → asked input ≡ none → asked_session input ≡ some ask
+      → IsSessionPage log input ask page → Responds log input stays (page_of stays (shows_body input) page)
+  fixed : (stays : Bool) → IsReady input → asked input ≡ none → asked_session input ≡ none → wanted input ≡ none → Responds log input stays (respond stays input)
   from_file : (stays : Bool) (name : List ℕ) (with_body : Bool) (file : ℕ) (found : Found) → IsReady input
-      → asked input ≡ none → wanted input ≡ some (name, with_body) → FetchedIn log file name found
+      → asked input ≡ none → asked_session input ≡ none → wanted input ≡ some (name, with_body) → FetchedIn log file name found
       → Responds log input stays (file_answer stays input name with_body found)
 
 -- 実際に送る応答。正しい応答に、`Date` と `Last-Modified` の行を入れたもの。**どんな日付を書くか、付けるかどうかは言わない**（`httpd/try_web_file.sh` で確かめる）
@@ -280,6 +332,10 @@ MayLog log session bytes =
 abbrev pub MayHear : (log : Log) (connection descriptor : ℕ) → Type 0
 MayHear log connection descriptor =
     (input : List ℕ) × Hearing (history connection log) descriptor input × (is_ready input ≡ false) × (length input < most)
+
+-- 乱数を読んでよいのは、乱数の file を開いた直後に 1 回だけ
+abbrev pub MayDraw : (calls : List Exchange) (descriptor : ℕ) → Type 0
+MayDraw calls descriptor = (opening : Exchange) × (calls ≡ [ a_start, opening ]) × OpensRandom opening × (opening.result ≡ pos descriptor)
 
 -- 大きさと更新時刻を調べてよいのは、開いた直後だけ
 abbrev pub MayDescribe : (calls : List Exchange) (descriptor : ℕ) → Type 0
@@ -336,6 +392,8 @@ pub data IsNext (earlier : Log) (call : Exchange) (session : ℕ) : Type 0 where
   opens_keys : OpensKeys call → session ≡ 1 → IsNext earlier call session
   loads_keys : (descriptor size : ℕ) (contents : List ℕ) → IsRead descriptor size call
       → LoadingKeys (history session earlier) descriptor contents → IsNext earlier call session
+  opens_random : OpensRandom call → IsNext earlier call session
+  draws : (descriptor : ℕ) → IsRead descriptor 32 call → MayDraw (history session earlier) descriptor → IsNext earlier call session
   hears : (descriptor size : ℕ) → IsRead descriptor size call → MayHear earlier session descriptor
       → IsNext earlier call session
   describes : (descriptor : ℕ) → IsStatus descriptor call → MayDescribe (history session earlier) descriptor

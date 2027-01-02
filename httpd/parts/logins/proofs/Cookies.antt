@@ -1,0 +1,53 @@
+-- Cookie の値を、前から `;` ごとに切っていくときの補題
+
+from Rattle.logins.specs use items, onto, sessions_in
+from Rattle.request.specs use after, before
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, length, true, ℕ, ◌++◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap, refl, ◌∙◌
+
+-- 最初の `;` より後ろの項目。`;` がなければ、ない
+pub others : List ℕ → List (List ℕ)
+others [] = []
+others (x ∷ rest) = cond (eqb x 59) (items rest) (others rest)
+
+pub cut : (l : List ℕ) → items l ≡ before 59 l ∷ others l
+unfolding others
+cut [] = refl
+cut (x ∷ rest) = go (eqb x 59) (cut rest)
+  where
+    go : (b : Bool) → items rest ≡ before 59 rest ∷ others rest
+        → cond b ([] ∷ items rest) (onto x (items rest)) ≡ cond b [] (x ∷ before 59 rest) ∷ cond b (items rest) (others rest)
+    go true _ = refl
+    go false later = ap (onto x) later
+
+pub no_more : (l : List ℕ) → length (before 59 l) ≡ length l → others l ≡ []
+unfolding others
+no_more [] _ = refl
+no_more (x ∷ rest) same = go (eqb x 59) same (no_more rest)
+  where
+    go : (b : Bool) → length (cond b [] (x ∷ before 59 rest)) ≡ length (x ∷ rest) → (length (before 59 rest) ≡ length rest → others rest ≡ [])
+        → cond b (items rest) (others rest) ≡ []
+    go true never _ = absurd (omega only never)
+    go false same later = later (omega only same)
+
+pub more : (l : List ℕ) → (length (before 59 l) ≡ length l → ⊥) → others l ≡ items (after 59 l)
+unfolding others
+more [] never = absurd (never refl)
+more (x ∷ rest) differs = go (eqb x 59) differs (more rest)
+  where
+    go : (b : Bool) → (length (cond b [] (x ∷ before 59 rest)) ≡ length (x ∷ rest) → ⊥) → ((length (before 59 rest) ≡ length rest → ⊥) → others rest ≡ items (after 59 rest))
+        → cond b (items rest) (others rest) ≡ items (cond b rest (after 59 rest))
+    go true _ _ = refl
+    go false differs later = later (λ same. differs (omega only same))
+
+pub shorter : (l : List ℕ) → (length (before 59 l) ≡ length l → ⊥) → length (after 59 l) < length l
+shorter [] never = absurd (never refl)
+shorter (x ∷ rest) differs = go (eqb x 59) differs (shorter rest)
+  where
+    go : (b : Bool) → (length (cond b [] (x ∷ before 59 rest)) ≡ length (x ∷ rest) → ⊥) → ((length (before 59 rest) ≡ length rest → ⊥) → length (after 59 rest) < length rest)
+        → length (cond b rest (after 59 rest)) < length (x ∷ rest)
+    go true _ _ = omega
+    go false differs later = omega only (later (λ same. differs (omega only same)))
+
+pub apart : (item : List ℕ) (rest : List (List ℕ)) → sessions_in (item ∷ rest) ≡ sessions_in (item ∷ []) ++ sessions_in rest
+apart item rest = grind

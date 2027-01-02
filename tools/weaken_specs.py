@@ -31,9 +31,11 @@ CRATES = {
     "epoll": ("httpd/servers/epoll", ["Server"], "is_queued"),
     "files": ("httpd/parts/files", ["Pages", "Ranges", "Tags"], "is_file_byte"),
     "keys": ("httpd/parts/keys", ["Lib"], "cut"),
+    "logins": ("httpd/parts/logins", ["Lib"], "is_from_here"),
     "notes": ("httpd/parts/notes", ["Lib"], "copied"),
     "replies": ("httpd/parts/replies", ["Lib"], "add"),
     "request": ("httpd/parts/request", ["Grammar", "Chunked", "Headers", "Fields", "Text", "Parse", "Walk", "Tags", "Ranges", "Dates", "Bearer", "Body"], "is_blank"),
+    "sessions": ("httpd/parts/sessions", ["Lib"], "impl-Sessions-new"),
     "web": ("runtime/servers/web", ["Talking"], "may_stay"),
     "web_file": ("httpd/servers/web_file", ["Rules", "Notes"], "is_nothing_yet"),
 }

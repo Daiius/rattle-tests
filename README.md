@@ -28,7 +28,7 @@
 - [HTTP server として一般に求められる性質と、確かめた範囲](docs/http-properties.md): 証明・前提つき・試験だけ・未対応に分けた表
 - [RFC の要件と、それを守っている補題](docs/rfc-requirements.md): RFC 9110・9112 の MUST を 1 つずつ突き合わせ、満たしていないものを挙げた表
 
-- [`web_file` で証明すること](docs/web-file-guarantees.md): 5 つの law と、証明から試験へ移したもの
+- [`web_file` で証明すること](docs/web-file-guarantees.md): 7 つの law と、証明から試験へ移したもの
 
 ## 開発で苦労したこと
 

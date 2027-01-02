@@ -9,29 +9,58 @@ from Rattle.keys.specs use IsTable
 from Rattle.keys.specs.Lemmas.Only use same_table
 from Rattle.notes.specs use answer, holder, view
 from Rattle.notes.specs.Lemmas.Alone use same_answer
-from Rattle.notes.types use Add, Ask, Key, Note, Stranger
+from Rattle.notes.types use Add, Ask, Key, Misused, Note, One, Stranger, Whole
 from Rattle.replies.specs use written
-from Rattle.request.specs use bearer
+from Rattle.logins.specs use hex, login_page, only_reads, page_of, session_field, token_of
+from Rattle.logins.specs.Lemmas.Naming use never_both, only_from_here
+from Rattle.logins.types use Login, Page
+from Rattle.answers.specs use respond
+from Rattle.dates.specs use noted, stamped
+from Rattle.journal.specs use line
+from Rattle.request.specs use bearer, body_in, field, parse, word
+from Rattle.answers.specs.Paths use path_in
+from Rattle.asks.specs use adding, ask_of, reads, spot_of
+from Rattle.asks.types use All, At, Nowhere, Spot
+from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.request.specs.Text use text
-from Rattle.web_file.specs.Notes use asked, caller_of, shows_body
-from Rattle.web_file.specs.Rules use AllCameFrom, AreKeys, CameFrom, Hearing, IsNoteAnswer, IsReady, LoadingKeys, Responds, fixed, from_file, from_notes, keys_loaded, keys_opened, timed_out
+from Rattle.web_file.specs.Notes use asked, asked_session, caller_of, session_of, shows_body
+from Rattle.web_file.specs.Rules use AllCameFrom, AreKeys, CameFrom, Drawn, FetchedIn, Found, Hearing, IsCaller, IsNoteAnswer, IsReady, LoadingKeys, Responds, Saying, WasGiven, about_session, file_answer, fixed, logged_in, from_file, from_notes, keys_loaded, keys_opened, timed_out
 from Rattle.std.specs.System.Io use bytes_read
 from RattleDenotation.Platform use Exchange
 from RattleDescriptions.Io.Sessions use Log, history
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, true, ◌++◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, true, ◌++◌, ◌∷◌, ◌≡◌
 from RattleIntegers.Integer use negsuc, pos
 from std.List use append-nil, append_assoc
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
--- その note は `user` のもので、**`user` の token を持つリクエストが、ある接続に最後まで届いて、この中身の追加を頼んでいる**。
--- `CameFrom` を使わずに書き下す。同じ定義を使うと、定義の間違いに一緒に引っかかる
+-- **`user` の token で login した接続へ、`value` を最後まで送り終えている。** `value` は、乱数から読んだ 32 byte を書いたもの。
+-- ここから下は、`WasGiven`・`IsCaller`・`CameFrom` を使わずに書き下す。同じ定義を使うと、定義の間違いに一緒に引っかかる
+abbrev pub LoggedInWith : (log : Log) (keys : List Key) (user : ℕ) (value : List ℕ) → Type 0
+LoggedInWith log keys user value =
+    (connection descriptor : ℕ) × (calls later : List Exchange) × (input response token bytes : List ℕ) × (stays : Bool) × (changed date : Option ℕ)
+    × (calls ++ later ≡ history connection log) × Saying input response calls descriptor response × IsReady input
+    × (bearer input ≡ Some token) × (holder keys token ≡ Some user) × (asked_session input ≡ Some Login)
+    × Drawn log bytes × (value ≡ hex bytes) × (response ≡ stamped date (noted changed (login_page stays value)))
+
+-- **`input` は `user` のもの。** `user` の token を名乗っているか、`user` が login して受け取った値を cookie で名乗っている
+abbrev pub IsFrom : (log : Log) (keys : List Key) (user : ℕ) (input : List ℕ) → Type 0
+IsFrom log keys user input =
+    ((token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user))
+    ⊎ ((value : List ℕ) × (session_of input ≡ Some value) × LoggedInWith log keys user value)
+
+-- cookie で名乗っているなら、自分の site のページが送らせたものである
+abbrev pub IsOwnPage : (input : List ℕ) → Type 0
+IsOwnPage input =
+    (value : List ℕ) → session_of input ≡ Some value → (it : List ℕ) × (field (text "Sec-Fetch-Site") input ≡ Some (Some it)) × (word it ≡ text "same-origin")
+
+-- その note は `user` のもので、**`user` からのリクエストが、ある接続に最後まで届いて、この中身の追加を頼んでいる**。別の site が cookie を付けて送らせたものではない
 abbrev pub AddedBy : (log : Log) (keys : List Key) (user : ℕ) → Note → Type 0
 AddedBy log keys user note =
     (note.owner ≡ user)
-    × (connection descriptor : ℕ) × (calls later : List Exchange) × (input token : List ℕ)
+    × (connection descriptor : ℕ) × (calls later : List Exchange) × (input : List ℕ)
     × (calls ++ later ≡ history connection log) × Hearing calls descriptor input × IsReady input
-    × (bearer input ≡ Some token) × (holder keys token ≡ Some user) × (asked input ≡ Some (Add note.words))
+    × IsFrom log keys user input × IsOwnPage input × (asked input ≡ Some (Add note.words))
 
 abbrev pub AllMine : (log : Log) (keys : List Key) (user : ℕ) → List Note → Type 0
 AllMine _ _ _ [] = Unit {0}
@@ -76,17 +105,81 @@ one_table log one other (calls, later, descriptor, _, contents, last, joined, lo
         ∙ ap (λ it. contents ++ it) (stop_here last later ended) ∙ append-nil contents
 
 by_token : (keys : List Key) (input : List ℕ) (user : ℕ) → caller_of keys input ≡ Some user → (token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
-by_token keys input user is = go (bearer input) refl is
+by_token keys input user is = go (token_of input) refl is
   where
-    go : (sent : Option (List ℕ)) → bearer input ≡ sent → elim sent [ Some token ↦ holder keys token | None ↦ None ] ≡ Some user
+    read : (token : List ℕ) → token_of input ≡ Some token → bearer input ≡ Some token
+    read token is = of_field (session_field input) is
+      where
+        of_field : (it : Option (Option (List ℕ))) → elim it [ Some None ↦ bearer input | _ ↦ None ] ≡ Some token → bearer input ≡ Some token
+        of_field (Some None) is = is
+        of_field (Some (Some _)) never = absurd (cc only never)
+        of_field None never = absurd (cc only never)
+
+    go : (sent : Option (List ℕ)) → token_of input ≡ sent → elim sent [ Some token ↦ holder keys token | None ↦ None ] ≡ Some user
         → (token : List ℕ) × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
-    go (Some token) sent known = (token, sent, known)
+    go (Some token) sent known = (token, read token sent, known)
     go None _ never = absurd (cc only never)
+
+given_to : (log : Log) (keys : List Key) (user : ℕ) (value : List ℕ) → AreKeys log keys → WasGiven log value user → LoggedInWith log keys user value
+given_to log keys user value now
+    (connection, descriptor, calls, later, input, response, then, bytes, stays, changed, date, joined, saying, ready, asks, known_then, caller, drawn, value_is, response_is) =
+    let (token, sent, known) = by_token keys input user (ap (λ it. caller_of it input) (one_table log keys then now known_then) ∙ caller) in
+    (connection, descriptor, calls, later, input, response, token, bytes, stays, changed, date, joined, saying, ready, sent, known, asks, drawn, value_is, response_is)
+
+-- **送り主とみなすのは、token の持ち主か、その人として login した人だけ。**
+pub is_from : (log : Log) (keys then : List Key) (input : List ℕ) (user : ℕ) → AreKeys log keys → AreKeys log then → IsCaller log then input (Some user)
+    → IsFrom log keys user input
+is_from log keys then input user now known_then (inl caller) =
+    inl (by_token keys input user (ap (λ it. caller_of it input) (one_table log keys then now known_then) ∙ caller))
+is_from log keys _ _ user now _ (inr (value, named, given)) = inr (value, named, given_to log keys user value now given)
+
+-- 表にある token を名乗れば、必ずその持ち主になる。cookie で別の人になることはない
+pub token_decides : (log : Log) (keys : List Key) (input : List ℕ) (user : ℕ) (caller : Option ℕ)
+    → caller_of keys input ≡ Some user → IsCaller log keys input caller → caller ≡ Some user
+token_decides _ _ _ _ None is none_there = absurd (cc only (is, none_there))
+token_decides _ _ _ _ (Some _) is (inl other) = sym other ∙ is
+token_decides _ keys input user (Some other) is (inr (value, named, _)) = go (token_of input) refl is
+  where
+    go : (sent : Option (List ℕ)) → token_of input ≡ sent → elim sent [ Some token ↦ holder keys token | None ↦ None ] ≡ Some user → Some other ≡ Some user
+    go (Some token) sent _ = absurd (never_both input token value sent named)
+    go None _ never = absurd (cc only never)
+
+-- 追加の頼みは、読むだけの頼みではない
+adding_changes : (input words : List ℕ) → asked input ≡ Some (Add words) → only_reads input ≡ false
+adding_changes input words adds = of_request (parse input) refl adds
+  where
+    of_request : (it : Option (List ℕ × List ℕ × ℕ)) → parse input ≡ it
+        → elim it [
+            | Some (method, target, size) ↦ cond (leb size (length input)) (ask_of (spot_of (path_in target)) method (body_in input size)) None
+            | None ↦ None
+          ] ≡ Some (Add words) → only_reads input ≡ false
+    of_request None _ never = absurd (cc only never)
+    of_request (Some (method, target, size)) parsed is =
+        ap (λ it. elim it [ Some (method, _, _) ↦ reads method | None ↦ false ]) parsed ∙ on_size (leb size (length input)) is
+      where
+        at_all : (b : Bool) → Some (cond b Whole (cond (list_eq eqb method (text "POST")) (adding (body_in input size)) (Misused true))) ≡ Some (Add words) → b ≡ false
+        at_all true never = absurd (grind only never)
+        at_all false _ = refl
+
+        at_one : (place : ℕ) (b : Bool) → Some (cond b (One place) (Misused false)) ≡ Some (Add words) → b ≡ false
+        at_one _ true never = absurd (grind only never)
+        at_one _ false _ = refl
+
+        on_spot : (spot : Option Spot) → ask_of spot method (body_in input size) ≡ Some (Add words) → reads method ≡ false
+        on_spot None never = absurd (grind only never)
+        on_spot (Some All) is = at_all (reads method) is
+        on_spot (Some (At place)) is = at_one place (reads method) is
+        on_spot (Some Nowhere) never = absurd (grind only never)
+
+        on_size : (b : Bool) → cond b (ask_of (spot_of (path_in target)) method (body_in input size)) None ≡ Some (Add words) → reads method ≡ false
+        on_size true is = on_spot (spot_of (path_in target)) is
+        on_size false never = absurd (grind only never)
 
 added_by : (log : Log) (keys : List Key) (user : ℕ) (note : Note) → AreKeys log keys → note.owner ≡ user → CameFrom log note → AddedBy log keys user note
 added_by log keys user note now owned (input, then, (connection, descriptor, calls, later, joined, hearing, ready), known_then, caller, asks) =
-    let (token, sent, known) = by_token keys input user (ap (λ it. caller_of it input) (one_table log keys then now known_then) ∙ caller ∙ ap Some owned) in
-    (owned, connection, descriptor, calls, later, input, token, joined, hearing, ready, sent, known, asks)
+    (owned, connection, descriptor, calls, later, input, joined, hearing, ready,
+      is_from log keys then input user now known_then (subst (λ it. IsCaller log then input (Some it)) owned caller),
+      (λ value named. only_from_here input value named (adding_changes input note.words asks)), asks)
 
 mine : (user : ℕ) → List Note → List Note
 mine _ [] = []
@@ -117,24 +210,55 @@ only_note_answers : (log : Log) (input : List ℕ) (stays : Bool) (response : Li
     → IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input)
 only_note_answers _ _ _ _ _ _ timed_out = inr refl
 only_note_answers _ _ _ _ _ _ (from_notes _ _ _ it) = inl it
-only_note_answers _ _ _ _ _ is (fixed _ _ nothing _) = absurd (cc only (is, nothing))
-only_note_answers _ _ _ _ _ is (from_file _ _ _ _ _ _ nothing _ _) = absurd (cc only (is, nothing))
+only_note_answers _ _ _ _ _ is (logged_in _ _ _ _ _ nothing _ _ _ _) = absurd (cc only (is, nothing))
+only_note_answers _ _ _ _ _ is (about_session _ _ _ _ nothing _ _) = absurd (cc only (is, nothing))
+only_note_answers _ _ _ _ _ is (fixed _ _ nothing _ _) = absurd (cc only (is, nothing))
+only_note_answers _ _ _ _ _ is (from_file _ _ _ _ _ _ nothing _ _ _) = absurd (cc only (is, nothing))
 
--- **本人への応答は、本人が自分の token で追加した note だけから決まる。** ほかの人の note は、応答の byte 列に何の影響も与えない
-pub only_mine : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (keys : List Key) (user : ℕ)
-    → AreKeys log keys → caller_of keys input ≡ Some user → IsNoteAnswer log input stays response
-    → (ask : Ask) × (own : List Note) × (asked input ≡ Some ask) × AllMine log keys user own
-      × (response ≡ written stays (shows_body input) (answer (Some user) own ask))
-only_mine log input stays response keys user known is (ask, notes, then, asks, all, known_then, answers) =
-    (ask, mine user notes, asks, are_mine log keys user notes known all,
-      answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) (ap (λ it. caller_of it input) (one_table log then keys known_then known) ∙ is)
-      ∙ ap (written stays (shows_body input)) (same_answer user ask notes (mine user notes) (sym (same_view user notes))))
+-- **note の場所への応答は、送り主本人が追加した note だけから決まるか、いつも同じ 401。** ほかの人の note は、応答の byte 列に何の影響も与えない
+pub only_mine : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (keys : List Key)
+    → AreKeys log keys → IsNoteAnswer log input stays response
+    → ((ask : Ask) × (user : ℕ) × (own : List Note) × (asked input ≡ Some ask) × IsFrom log keys user input × AllMine log keys user own
+        × (response ≡ written stays (shows_body input) (answer (Some user) own ask)))
+      ⊎ ((caller_of keys input ≡ None) × (response ≡ written stays (shows_body input) Stranger))
+only_mine log input stays response keys known (_, _, then, None, _, _, known_then, calls, answers) =
+    inr (ap (λ it. caller_of it input) (one_table log keys then known known_then) ∙ calls, answers)
+only_mine log input stays response keys known (ask, notes, then, Some user, asks, all, known_then, calls, answers) =
+    inl (ask, user, mine user notes, asks, is_from log keys then input user known known_then calls, are_mine log keys user notes known all,
+      answers ∙ ap (written stays (shows_body input)) (same_answer user ask notes (mine user notes) (sym (same_view user notes))))
 
--- **token のない人、知らない token の人への応答は、note によらず同じ 401**
+-- **表にある token でも、誰かが login で受け取った値でも名乗っていなければ、note によらず同じ 401**
 pub nothing_to_strangers : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) (keys : List Key)
-    → AreKeys log keys → caller_of keys input ≡ None → IsNoteAnswer log input stays response → response ≡ written stays (shows_body input) Stranger
-nothing_to_strangers log input stays _ keys known is (ask, notes, then, _, _, known_then, answers) =
-    answers ∙ ap (λ caller. written stays (shows_body input) (answer caller notes ask)) (ap (λ it. caller_of it input) (one_table log then keys known_then known) ∙ is)
+    → AreKeys log keys → ((user : ℕ) → IsFrom log keys user input → ⊥) → IsNoteAnswer log input stays response → response ≡ written stays (shows_body input) Stranger
+nothing_to_strangers _ _ _ _ _ _ _ (_, _, _, None, _, _, _, _, answers) = answers
+nothing_to_strangers log input _ _ keys known stranger (_, _, then, Some user, _, _, known_then, calls, _) =
+    absurd (stranger user (is_from log keys then input user known known_then calls))
+
+-- ---- session の値がどこへ出るか
+
+-- **session の値を含む応答は、token で名乗った login の応答だけ。** ほかの応答は、note か、決まったページか、file で、どれも乱数と関係なく決まる
+pub only_login_gives : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ) → Responds log input stays response
+    → ((keys : List Key) × (user : ℕ) × (token bytes : List ℕ) × AreKeys log keys × (bearer input ≡ Some token) × (holder keys token ≡ Some user)
+        × (asked_session input ≡ Some Login) × Drawn log bytes × (response ≡ login_page stays (hex bytes)))
+      ⊎ (IsNoteAnswer log input stays response
+      ⊎ (((page : Page) × (response ≡ page_of stays (shows_body input) page))
+      ⊎ ((response ≡ late_answer input) ⊎ ((response ≡ respond stays input)
+      ⊎ ((name : List ℕ) × (with_body : Bool) × (file : ℕ) × (found : Found) × FetchedIn log file name found × (response ≡ file_answer stays input name with_body found))))))
+only_login_gives _ input _ _ (logged_in _ keys user bytes _ _ asks known caller drawn) =
+    let (token, sent, holds) = by_token keys input user caller in inl (keys, user, token, bytes, known, sent, holds, asks, drawn, refl)
+only_login_gives _ _ _ _ (from_notes _ _ _ it) = inr (inl it)
+only_login_gives _ _ _ _ (about_session _ _ page _ _ _ _) = inr (inr (inl (page, refl)))
+only_login_gives _ _ _ _ timed_out = inr (inr (inr (inl refl)))
+only_login_gives _ _ _ _ (fixed _ _ _ _ _) = inr (inr (inr (inr (inl refl))))
+only_login_gives _ _ _ _ (from_file _ name body file found _ _ _ _ fetched) = inr (inr (inr (inr (inr (name, body, file, found, fetched, refl)))))
+
+-- **ログの行は、渡した値によらない。** どんな値を渡しても、同じ行になる
+pub log_hides : (input one other : List ℕ) (stays : Bool) (changed date : Option ℕ)
+    → line input (stamped date (noted changed (login_page stays one))) ≡ line input (stamped date (noted changed (login_page stays other)))
+log_hides _ _ _ _ None None = refl
+log_hides _ _ _ _ None (Some _) = refl
+log_hides _ _ _ _ (Some _) None = refl
+log_hides _ _ _ _ (Some _) (Some _) = refl
 
 -- HEAD への応答にだけ、本文がない
 head_only : (shows_body (text "HEAD /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ false) × (shows_body (text "GET /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ true)
@@ -150,11 +274,3 @@ who : (caller_of example (text "GET /notes HTTP/1.1\r\nHost: a\r\nAuthorization:
     × (caller_of example (text "GET /notes HTTP/1.1\r\nHost: a\r\n\r\n") ≡ None)
 unfolding example
 who = (refl, refl, refl)
-
--- 決まったページと file は、note の場所でないときにだけ返す
-fixed_elsewhere : (log : Log) (input : List ℕ) (stays : Bool) (response : List ℕ)
-    → Responds log input stays response → (asked input ≡ None) ⊎ (IsNoteAnswer log input stays response ⊎ (response ≡ late_answer input))
-fixed_elsewhere _ _ _ _ timed_out = inr (inr refl)
-fixed_elsewhere _ _ _ _ (from_notes _ _ _ it) = inr (inl it)
-fixed_elsewhere _ _ _ _ (fixed _ _ nothing _) = inl nothing
-fixed_elsewhere _ _ _ _ (from_file _ _ _ _ _ _ nothing _ _) = inl nothing

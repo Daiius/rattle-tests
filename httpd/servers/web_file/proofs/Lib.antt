@@ -9,6 +9,8 @@ pub mod Pieces
 pub mod Privacy
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.web_file.crate.needs as needs
+use Rattle.web_file.types as types
+use Rattle.logins.types as logins
 use Rattle.listening.specs as listening
 from Rattle.listening.specs use Permits
 from Rattle.core.contracts use cell-keyed_cell-KeyedCell-read-Hidden
@@ -17,20 +19,20 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌
 from Rattle.answers.specs use is_ready, late_answer, respond, wanted
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ⊤
 from Rattle.web_file.crate.proofs.Pieces use take_rest, drop_front_is, drop_on, length_take_is, placed, take_after, take_front_is, take_more
-from Rattle.web_file.crate.proofs.Files use closed_early, fetched_from_now_on, not_opened, path_built, run_kept, tagged, was_no_status, was_opened, was_status
+from Rattle.web_file.crate.proofs.Files use closed_early, drawn_from_now_on, fetched_from_now_on, just_opened, not_opened, path_built, run_kept, tagged, was_no_status, was_opened, was_status
 from Rattle.journal.specs use line
 from Rattle.keys.specs use AreSound, HasOneOwner, IsTable
 from Rattle.notes.types use Key
 from Rattle.request.specs.Text use text
 from Rattle.web_file.specs.Rules use
-    LoadingKeys, keys_loaded, keys_opened, loads_keys, opens_keys,
-    AllCameFrom, Responds, address, from_notes,
+    LoadingKeys, OpensRandom, draws, keys_loaded, keys_opened, loads_keys, opens_keys, opens_random,
+    AllCameFrom, IsSessionPage, Responds, WasGiven, about_session, logged_in, logged_out, misused, no_random, unknown, unnamed, address, from_notes,
     logs, Fetched, Between, IsApart, IsOver, shuts, drains, Hearing, IsNext, IsReady, IsSetup, Loading, OpensFile, Saying, Says, dates, Serving, accepted, answered, listening,
     accepts, adds, answering, asks_clock, begins, binds, blocks, catches, checked, closes, creates, fixed, from_file, full, heard, hears,
     describes, file_answer, missing, unread, read, no_status, refused, skipped, stale, not_file, oversized, listens, loaded, loads, most, no_file, opens, reuses, said, says, sets_up, stops, timed, timed_out,
     waits, watches, watches_again, whole
 from Rattle.web_file.specs.Steps use
-    Answers, AnswersNote, HeardFromNowOn, KeysFromNowOn, run_of, AllBegun, Came, Beside, IsDone, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs,
+    Answers, AnswersNote, AnswersOurs, Begins, DrawnFromNowOn, HeardFromNowOn, KeysFromNowOn, run_of, AllBegun, Came, Beside, IsDone, SaidAll, FetchedFromNowOn, FromNowOn, HasBegun, IsSame, Logs,
     WantedFromNowOn, found_as
 from Rattle.std.specs.System.Fs.Control use IsClock, IsDate
 from Rattle.std.specs.System.Fs.Status use IsStatus, Status, is_file
@@ -39,7 +41,8 @@ from Rattle.std.specs.Lemmas.Fs use Means, agrees, ghost_for, may_do, may_start,
 from Rattle.web_file.crate.proofs.Notes use stays_honest
 from Rattle.notes.specs use after as after_ask, answer as answer_to
 from Rattle.replies.specs use written
-from Rattle.web_file.specs.Notes use asked, caller_of, shows_body
+from Rattle.logins.specs use hex, login_page, page_of
+from Rattle.web_file.specs.Notes use asked, asked_session, caller_of, session_of, shows_body
 from Rattle.web_file.crate.proofs.Naming use a_string, is_a_path
 from Rattle.core.specs.Numbers.Int use unsigned
 from Rattle.dates.specs use noted, stamped
@@ -53,9 +56,9 @@ from RattleDescriptions.Io.Known use HasMade, MayBe, Run, Session
 from RattleDescriptions.Io.Sessions use Log, a_start, history, no_calls, then_call
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleDenotation.Platform use Exchange, SystemRequest
-from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take
+from native.List use drop, get_or, length, length-append, length-drop, length-replicate, take, take_of_length-le
 from Rattle.core.specs.Traits.Iterator use YieldsFirst
-from std.Bool use false, true
+from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
@@ -910,6 +913,56 @@ mod _ {𝓁} where
         (subst (λ contents. elim known.read_keys.result [ Some keys ↦ IsTable contents keys × AreSound keys × HasOneOwner keys | None ↦ ⊤ ]) text_is
           known.read_keys.ensures.value) }
 
+-- ---- 乱数
+
+random_path : IsString (text "/dev/random" ++ [ 0 ])
+random_path = a_string _ refl
+
+mod _ {𝓁} where
+  pub draw-open_with-file-requires-clause-fits : needs.draw-open_with-file-requires-clause-fits-goal {𝓁}
+  draw-open_with-file-requires-clause-fits _ _ = (random_path, refl)
+
+  pub draw-open_with-file-requires-clause-agree : needs.draw-open_with-file-requires-clause-agree-goal {𝓁}
+  draw-open_with-file-requires-clause-agree generics _ = agrees generics.FileSession-ghosts.allows
+
+  pub draw-open_with-file-requires-clause-allowed : needs.draw-open_with-file-requires-clause-allowed-goal {𝓁}
+  draw-open_with-file-requires-clause-allowed generics known =
+      may_do generics.FileSession-ghosts.allows Serving known.requires.claim known.args.session OpensRandom
+        λ call it _ _ kept _. (kept.1, opens_random it)
+
+  pub draw-read-count-requires : needs.draw-read-count-requires-goal {𝓁}
+  draw-read-count-requires generics known =
+      let (call, opening, _, found, _) = known.open_with-file.ensures.value in
+      let file = known.in-Ok.field-0 in
+      let (calls_are, answers, _) = just_opened known.args.session call file known.requires.begun (found ∙ ap if_ok known.in-Ok.is) in
+      record {
+        not_empty = omega only (length-replicate {A = ℕ} 32 0);
+        allowed = subst (λ size. MayDo generics.FileSession-ghosts.allows file.session (IsRead file.descriptor size)) (sym (length-replicate {A = ℕ} 32 0))
+          (may_do generics.FileSession-ghosts.allows Serving known.requires.claim file.session (IsRead file.descriptor 32)
+            λ _ it _ _ kept so_far. (kept.1, draws file.descriptor it (call, so_far ∙ calls_are, opening, answers)));
+      }
+
+  pub draw-returns : needs.draw-returns-goal {𝓁}
+  draw-returns generics known =
+      let (call, opening, _, found, _) = known.open_with-file.ensures.value in
+      let file = known.in-Ok.field-0 in
+      let (calls_are, answers, same_run) = just_opened known.args.session call file known.requires.begun (found ∙ ap if_ok known.in-Ok.is) in
+      let (drawing, isread, made, starts, answer) = known.read-count.ensures.reads in
+      elim known.after-match-count.branch [
+        | inl way ↦
+            let succeeded : drawing.result ≡ pos 32 = was_ok (λ it. it) drawing.result answer way.in-Ok-count.is ∙ ap pos way.if-count-eq32.is in
+            let counted : count_of drawing ≡ 32 = λ i. count_of (record drawing { result = succeeded i }) in
+            let bytes = known.borrow-read.new in
+            let whole : bytes ≡ bytes_read drawing =
+              sym (take_of_length-le bytes {i = 32} (omega only (known.read-count.ensures.same_length, length-replicate {A = ℕ} 32 0))) ∙ ap (λ n. take n bytes) (sym counted) ∙ starts in
+            subst (λ it. elim it [ Some bytes ↦ DrawnFromNowOn known.args.session.run bytes | None ↦ ⊤ ]) (sym way.value-is)
+              (drawn_from_now_on known.args.session.run known.borrow-read-2.new.session bytes (ap (λ (it : OpenFile). it.session.run) (sym made.is) ∙ same_run)
+                (subst (λ (it : OpenFile). HasMade it.session) made.is made.is_logged) (file.descriptor, call, drawing,
+                  ap (λ (it : OpenFile). it.session.calls) (sym made.is) ∙ ap (◌++ [ drawing ]) calls_are, opening, answers,
+                  subst (λ size. IsRead file.descriptor size drawing) (length-replicate {A = ℕ} 32 0) isread, succeeded, whole))
+        | inr way ↦ subst (λ it. elim it [ Some bytes ↦ DrawnFromNowOn known.args.session.run bytes | None ↦ ⊤ ]) (sym way.value-is) tt
+      ]
+
 -- ---- note
 
 -- いまのリクエストに応じたあとも、どの note にも出どころがある
@@ -919,10 +972,9 @@ answer_note-invariant_of generics known =
     let old_run = known.replace-notes.ensures.value ∙ known.ranges.book-invariant.same in
     record { honest = λ now is_now.
       let here = subst (λ run. MayBe run now) run_is is_now in
-      subst (AllCameFrom now)
-        (ap (λ caller. after_ask caller known.replace-notes.result.notes known.in-Some.field-0) (sym known.caller_of-caller.ensures.value) ∙ sym known.respond-reply.ensures.keeps)
-        (stays_honest now known.args.request.now known.args.book.now.keys known.replace-notes.result.notes known.in-Some.field-0
-          (known.requires now here) (known.ranges.book-invariant.known now here) (sym known.asked-ask.ensures.value ∙ known.in-Some.is)
+      subst (AllCameFrom now) (sym known.respond-reply.ensures.keeps)
+        (stays_honest now known.args.request.now known.args.book.now.keys known.caller_of-caller.result known.replace-notes.result.notes known.args.ask
+          (known.requires.heard now here) (known.ranges.book-invariant.known now here) (known.caller_of-caller.ensures.value now here) known.requires.asked
           (known.replace-notes.range-invariant.honest now (subst (λ run. MayBe run now) (sym old_run) here))) }
 
 -- 組み立てた応答は、仕様どおりのもの
@@ -932,17 +984,118 @@ answer_note-returns generics known =
     let room : length place ≡ 37 = known.start_page-page.ensures.value in
     let input = known.args.request.now in
     let notes = known.replace-notes.result.notes in
-    let ask = known.in-Some.field-0 in
+    let ask = known.args.ask in
+    let caller = known.caller_of-caller.result in
     let old_run = known.replace-notes.ensures.value ∙ known.ranges.book-invariant.same in
-    let page_is : known.borrow-write.new ≡ place ++ written known.args.stays (shows_body input) (answer_to (caller_of known.args.book.now.keys input) notes ask) =
+    let page_is : known.borrow-write.new ≡ place ++ written known.args.stays (shows_body input) (answer_to caller notes ask) =
       known.write.ensures.value ∙ ap (λ it. place ++ written known.args.stays it known.respond-reply.result) known.shows_body.ensures.value
-      ∙ ap (λ it. place ++ written known.args.stays (shows_body input) it)
-          (known.respond-reply.ensures.says ∙ ap (λ caller. answer_to caller notes ask) known.caller_of-caller.ensures.value) in
-    (omega only (ap length page_is, length-append place (written known.args.stays (shows_body input) (answer_to (caller_of known.args.book.now.keys input) notes ask)), room),
+      ∙ ap (λ it. place ++ written known.args.stays (shows_body input) it) known.respond-reply.ensures.says in
+    (omega only (ap length page_is, length-append place (written known.args.stays (shows_body input) (answer_to caller notes ask)), room),
       λ now is_now.
-        (ask, notes, known.args.book.now.keys, sym known.asked-ask.ensures.value ∙ known.in-Some.is,
+        (ask, notes, known.args.book.now.keys, caller, known.requires.asked,
           known.replace-notes.range-invariant.honest now (subst (λ run. MayBe run now) (sym old_run) is_now), known.ranges.book-invariant.known now is_now,
+          known.caller_of-caller.ensures.value now is_now,
           ap (drop 37) page_is ∙ drop_front_is place _ 37 room))
+
+-- ---- `/session`
+
+pub session_page-returns {𝓁} : needs.session_page-returns-goal {𝓁}
+session_page-returns known =
+    let place = known.start_page-page.result in
+    let rest = page_of known.args.stays (shows_body known.args.request.now) known.args.it in
+    let page_is : known.borrow-write_page.new ≡ place ++ rest =
+      known.write_page.ensures.value ∙ ap (λ it. place ++ page_of known.args.stays it known.args.it) known.shows_body.ensures.value in
+    (omega only (ap length page_is, length-append place rest, known.start_page-page.ensures.value),
+      ap (drop 37) page_is ∙ drop_front_is place rest 37 known.start_page-page.ensures.value)
+
+about_it : {run : Run} {input page : List ℕ} {stays : Bool} (ask : logins.Ask) (it : logins.Page) → HeardFromNowOn run input
+    → asked input ≡ none → asked_session input ≡ some ask → (FromNowOn run λ now. IsSessionPage now input ask it)
+    → (37 ≤ length page) × (drop 37 page ≡ page_of stays (shows_body input) it) → AnswersOurs run input stays (types.Page page none)
+about_it {input} {stays} ask it came no_note asks may (long, page_is) =
+    (long, (λ now is_now.
+      let (_, _, _, _, _, _, ready) = came now is_now in
+      transport (λ i. Responds now input stays (sym page_is i)) (about_session stays ask it ready no_note asks (may now is_now))), tt)
+
+mod _ {𝓁} ⦃the-read : cell-keyed_cell-KeyedCell-read-Hidden {𝓁}⦄ where
+  pub log_in-returns-else-token_holder : needs.log_in-returns-else-token_holder-goal {𝓁}
+  log_in-returns-else-token_holder generics known =
+      about_it logins.Login logins.Refused known.requires.heard known.requires.asked.0 known.requires.asked.1
+        (λ now is_now. unknown _ (known.ranges.book-invariant.known now is_now) (sym known.token_holder-user.ensures.value ∙ known.in-None.is))
+        known.session_page.ensures.value
+
+  pub log_in-returns-else-draw : needs.log_in-returns-else-draw-goal {𝓁}
+  log_in-returns-else-draw generics known =
+      about_it logins.Login logins.Unready known.requires.heard known.requires.asked.0 known.requires.asked.1
+        (λ now is_now. no_random _ _ (known.ranges.book-invariant.known now is_now) (sym known.token_holder-user.ensures.value ∙ known.in-Some.is))
+        known.session_page-else-draw.ensures.value
+
+  -- 送る値は、いま読んだ乱数を 16 進数で書いたもの。同じ値を、送り終えたあとの表にも入れる
+  pub log_in-returns : needs.log_in-returns-goal {𝓁}
+  log_in-returns generics known =
+      let input = known.args.request.now in
+      let stays = known.args.stays in
+      let bytes = known.in-Some-draw.field-0 in
+      let value = known.hex-value.result in
+      let place = known.start_page-page.result in
+      let room = known.start_page-page.ensures.value in
+      let page_is : known.borrow-write_login.new ≡ place ++ login_page stays value =
+        known.write_login.ensures.value ∙ ap (λ it. place ++ login_page stays it) known.deref.ensures.value in
+      let plain_is : drop 37 known.borrow-write_login.new ≡ login_page stays value = ap (drop 37) page_is ∙ drop_front_is place _ 37 room in
+      let value_is : value ≡ hex bytes = known.hex-value.ensures.value in
+      let keys = known.args.book.now.keys in
+      let caller : caller_of keys input ≡ some known.in-Some.field-0 = sym known.token_holder-user.ensures.value ∙ known.in-Some.is in
+      let drawn : DrawnFromNowOn (run_of known.args.book.now.of.1.file) bytes =
+        λ now is_now. (subst (λ it. elim it [ Some bytes ↦ DrawnFromNowOn known.args.session.run bytes | None ↦ ⊤ ]) known.in-Some-draw.is known.draw-bytes.ensures.value)
+          now (subst (λ run. MayBe run now) (sym known.requires.in_run) is_now) in
+      (omega only (ap length page_is, length-append place (login_page stays value), room),
+        (λ now is_now.
+          let (_, _, _, _, _, _, ready) = known.requires.heard now is_now in
+          transport (λ i. Responds now input stays (sym (plain_is ∙ ap (login_page stays) value_is) i))
+            (logged_in stays keys known.in-Some.field-0 bytes ready known.requires.asked.0 known.requires.asked.1
+              (known.ranges.book-invariant.known now is_now) caller (drawn now is_now))),
+        (keys, bytes, known.requires.asked.1, caller, value_is, plain_is,
+          λ now is_now. (known.ranges.book-invariant.known now is_now, drawn now is_now)))
+
+  pub log_out-returns-else-session_of : needs.log_out-returns-else-session_of-goal {𝓁}
+  log_out-returns-else-session_of generics known =
+      about_it logins.Logout logins.Refused known.requires.heard known.requires.asked.0 known.requires.asked.1
+        (λ _ _. unnamed (sym known.session_of-value.ensures.value ∙ ap (λ it. elim it [ Some sent ↦ some sent.now | None ↦ none ]) known.in-None.is))
+        known.session_page.ensures.value
+
+  pub log_out-returns : needs.log_out-returns-goal {𝓁}
+  log_out-returns generics known =
+      about_it logins.Logout logins.Ended known.requires.heard known.requires.asked.0 known.requires.asked.1
+        (λ _ _. logged_out _ (sym known.session_of-value.ensures.value ∙ ap (λ it. elim it [ Some sent ↦ some sent.now | None ↦ none ]) known.in-Some.is))
+        known.session_page-2.ensures.value
+
+  pub answer_ours-returns-in-Some : needs.answer_ours-returns-in-Some-goal {𝓁}
+  answer_ours-returns-in-Some generics known =
+      let (long, answers) = known.answer_note.ensures.value in
+      (long, (λ now is_now.
+        let (_, _, _, _, _, _, ready) = known.requires.heard now is_now in
+        from_notes _ _ ready (answers now is_now)), tt)
+
+  pub answer_ours-returns : needs.answer_ours-returns-goal {𝓁}
+  answer_ours-returns generics known =
+      let no_note : asked known.args.request.now ≡ none = sym known.asked.ensures.value ∙ known.in-None.is in
+      let Is = AnswersOurs (run_of known.args.book.now.of.1.file) known.args.request.now known.args.stays in
+      elim known.match-asked-2.branch [
+        | inl way ↦ subst Is (sym way.value-is) (no_note, sym known.asked-2.ensures.value ∙ way.in-None-asked.is, known.requires.begun, known.requires.in_run)
+        | inr way ↦ subst Is (sym way.value-is) (elim way.match-asked-in-Some.branch [
+            | inl it ↦ subst Is (sym it.value-is) it.log_in.ensures.value
+            | inr (inl it) ↦ subst Is (sym it.value-is) it.log_out.ensures.value
+            | inr (inr it) ↦ subst Is (sym it.value-is)
+                (about_it logins.Misused logins.NotAllowed known.requires.heard no_note
+                  (sym known.asked-2.ensures.value ∙ way.in-Some-asked.is ∙ ap some it.in-Misused.is) (λ _ _. misused) it.session_page.ensures.value)
+          ])
+      ]
+
+-- 先頭の 37 byte を空けて組み立てたページに、`Date` の行を入れたもの
+our_page_is : (today : Option ℕ) (page : List ℕ) {before response : List ℕ} {size len : ℕ} → size ≡ len - 37 → len ≡ length page → before ≡ page
+    → response ≡ stamped today (take size (drop 37 before)) → response ≡ stamped today (noted none (drop 37 page))
+our_page_is today page {size = size} size_is len_is before_is is =
+    is ∙ ap (λ it. stamped today (take size (drop 37 it))) before_is
+    ∙ ap (λ n. stamped today (take n (drop 37 page))) (size_is ∙ ap (◌- 37) len_is) ∙ ap (stamped today) (take_rest 37 page)
 
 -- ---- 接続 1 本と、待ち受け
 
@@ -976,14 +1129,21 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
       let asked : wanted (take size place) ≡ some (name, with_body) =
         ap wanted (sym known.split_at-request.ensures.front) ∙ sym known.wanted.ensures.value
         ∙ ap (λ it. elim it [ Some it ↦ some (it.0.now, it.1) | None ↦ none ]) known.in-Some-wanted.is in
+      let run_is : known.in-Elsewhere.field-0.run ≡ connection.session.run =
+        elim known.if-late.branch [
+          | inl it ↦ absurd (cc only (it.if-late.is, known.if-late-in-Elsewhere.is))
+          | inr it ↦
+              (subst (AnswersOurs (run_of known.args.book.now.of.1.file) _ _) (sym it.ours-is ∙ known.in-Elsewhere.is) it.answer_ours-ours.ensures.value).3
+              ∙ known.requires.in_run ∙ sym known.loop-session.invariant.5.1 ∙ sym same_run
+        ] in
       λ now is_now.
-        let (later, joined) = made now (subst (λ run. MayBe run now) (begun.1 ∙ sym same_run) is_now) in
+        let (later, joined) = made now (subst (λ run. MayBe run now) run_is is_now) in
         (connection.session.id, connection.descriptor, connection.session.calls, later, take size place,
-          with_body, joined, hearing, ready known.if-late-else-note_page.is, asked)
+          with_body, joined, hearing, ready known.if-late-in-Elsewhere.is, asked)
 
   -- 届いたリクエストは、このあとのどの時点でも、この接続に届いたものである
-  pub converse-answer_note-note_page-requires : needs.converse-answer_note-note_page-requires-goal {𝓁}
-  converse-answer_note-note_page-requires generics known =
+  pub converse-answer_ours-ours-requires-clause-heard : needs.converse-answer_ours-ours-requires-clause-heard-goal {𝓁}
+  converse-answer_ours-ours-requires-clause-heard generics known =
       let (size, late) = known.in-Some-2.field-0 in
       let place = known.borrow-receive-2.new in
       let connection = known.borrow-receive.new.file in
@@ -1014,62 +1174,58 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
         dates_on {connection = connection} hearing asks dated_it in
       let run_is = ap (λ file. file.session.run) dated_it.is in
       let book = known.args.book.now.of.1.file in
-      -- note への頼みかどうか。時間切れなら、調べない
-      let note_is : late ≡ false → AnswersNote (run_of book) input known.may_stay-stays.result known.if-late.note_page =
+      -- note か `/session` への頼みかどうか。時間切れなら、調べない
+      let ours_is : late ≡ false → AnswersOurs (run_of book) input known.may_stay-stays.result known.if-late.ours =
         λ on_time. elim known.if-late.branch [
           | inl it ↦ absurd (cc only (on_time, it.if-late.is))
-          | inr it ↦ transport (λ i. AnswersNote (run_of book) (request i) known.may_stay-stays.result (sym it.note_page-is i)) it.answer_note-note_page.ensures.value
+          | inr it ↦ transport (λ i. AnswersOurs (run_of book) (request i) known.may_stay-stays.result (sym it.ours-is i)) it.answer_ours-ours.ensures.value
         ] in
-      let to_the_file : (now : Log) → MayBe after_date.session.run now → MayBe known.in-Some.field-0.run now =
-        λ now is_now. subst (λ run. MayBe run now) (sym run_is ∙ same_run ∙ sym begun.1) is_now in
       let stays = known.may_stay-stays.result in
-      elim known.after-match-note_page.branch [
+      let to_book : run_of after_date ≡ run_of book = sym run_is ∙ same_run ∙ known.loop-session.invariant.5.1 ∙ sym known.requires.in_run in
+      elim known.match-ours.branch [
         | inl outer ↦
-            let page = outer.in-Some-note_page.field-0 in
+            let page = outer.in-Page.field-0 in
             let on_time : late ≡ false = elim known.if-late.branch [
-                | inl it ↦ absurd (cc only (it.note_page-is, outer.in-Some-note_page.is))
+                | inl it ↦ absurd (cc only (it.ours-is, outer.in-Page.is))
                 | inr it ↦ it.if-late.is
               ] in
-            let (_, answers) = subst (AnswersNote (run_of book) input stays) outer.in-Some-note_page.is (note_is on_time) in
-            let to_book : run_of after_date ≡ run_of book = sym run_is ∙ same_run ∙ known.loop-session.invariant.5.1 ∙ sym known.requires.in_run in
-            let response_is : outer.stamp-response.result.now ≡ stamped today (noted none (drop 37 page)) =
-              outer.stamp-response.ensures.value
-              ∙ ap (λ it. stamped today (take outer.size.result (drop 37 it))) outer.deref_mut.ensures.before
-              ∙ ap (λ n. stamped today (take n (drop 37 page))) (outer.size.is ∙ ap (◌- 37) outer.len.ensures.value)
-              ∙ ap (stamped today) (take_rest 37 page) in
+            let (_, answers, _) = subst (AnswersOurs (run_of book) input stays) outer.in-Page.is (ours_is on_time) in
+            let response_is : outer.stamp-response.result.now ≡ stamped today (noted none (drop 37 page)) = our_page_is today page outer.size.is outer.len.ensures.value outer.deref_mut.ensures.before outer.stamp-response.ensures.value in
             subst (λ it. Answers after_date it.now) (sym outer.response-is)
               (input, begins_to_say _,
-                λ now is_now. (stays, drop 37 page, none, today, from_notes stays _ (ready on_time) (answers now (subst (λ run. MayBe run now) to_book is_now)), response_is))
+                λ now is_now. (stays, drop 37 page, none, today, answers now (subst (λ run. MayBe run now) to_book is_now), response_is))
         | inr outer ↦
-            let no_note : late ≡ false → asked input ≡ none =
-              λ on_time. subst (AnswersNote (run_of book) input stays) outer.in-None-note_page.is (note_is on_time) in
+            let ours : late ≡ false → AnswersOurs (run_of book) input stays (types.Elsewhere outer.in-Elsewhere.field-0) =
+              λ on_time. subst (AnswersOurs (run_of book) input stays) outer.in-Elsewhere.is (ours_is on_time) in
+            let no_note : late ≡ false → asked input ≡ none = λ on_time. (ours on_time).0 in
+            let no_session : late ≡ false → asked_session input ≡ none = λ on_time. (ours on_time).1 in
             -- 応答は、`Date` と `Last-Modified` の行のために空けた 83 bytes の後ろに組み立ててある
             let page = outer.split_at_mut-page.result.1.new in
-            let size = outer.if-late-else-note_page.size in
-            let place_is : outer.deref_mut-whole-else-note_page.result.old ≡ outer.split_at_mut-page.result.0.new ++ page =
-              outer.deref_mut-whole-else-note_page.ensures.value ∙ outer.deref_mut-whole.ensures.unnamed-2 ∙ outer.split_at_mut-page.ensures.writes_back in
+            let size = outer.if-late-in-Elsewhere.size in
+            let place_is : outer.deref_mut-whole-in-Elsewhere.result.old ≡ outer.split_at_mut-page.result.0.new ++ page =
+              outer.deref_mut-whole-in-Elsewhere.ensures.value ∙ outer.deref_mut-whole.ensures.unnamed-2 ∙ outer.split_at_mut-page.ensures.writes_back in
             let front_size : length outer.split_at_mut-page.result.0.new ≡ 83 =
               ap length (outer.end-value-field-0 ∙ outer.split_at_mut-page.ensures.front)
               ∙ length_take_is 83 outer.deref_mut-whole.result.old (omega only outer.deref_mut-whole.range-length) in
             let changed = outer.told.result in
             let halves = outer.split_at_mut in
             let first_size : length halves.result.0.new ≡ 37 =
-              ap length (outer.end-value-2.0 ∙ halves.ensures.front)
-              ∙ length_take_is 37 outer.deref_mut-whole-else-note_page.result.old (omega only outer.deref_mut-whole-else-note_page.range-length) in
-            let whole_is : outer.deref_mut-whole-else-note_page-2.result.old ≡ halves.result.0.new ++ outer.borrow-note.new =
-              outer.deref_mut-whole-else-note_page-2.ensures.value ∙ outer.deref_mut-whole-else-note_page.ensures.unnamed-2 ∙ halves.ensures.writes_back
-              ∙ ap (λ it. halves.result.0.new ++ it) outer.end-value-2.1.0 in
+              ap length (outer.end-value.0 ∙ halves.ensures.front)
+              ∙ length_take_is 37 outer.deref_mut-whole-in-Elsewhere.result.old (omega only outer.deref_mut-whole-in-Elsewhere.range-length) in
+            let whole_is : outer.deref_mut-whole-in-Elsewhere-2.result.old ≡ halves.result.0.new ++ outer.borrow-note.new =
+              outer.deref_mut-whole-in-Elsewhere-2.ensures.value ∙ outer.deref_mut-whole-in-Elsewhere.ensures.unnamed-2 ∙ halves.ensures.writes_back
+              ∙ ap (λ it. halves.result.0.new ++ it) outer.end-value.1.0 in
             let plain_there : drop 46 halves.result.1.old ≡ page =
-              ap (drop 46) halves.ensures.rest ∙ drop_on outer.deref_mut-whole-else-note_page.result.old 37 46
+              ap (drop 46) halves.ensures.rest ∙ drop_on outer.deref_mut-whole-in-Elsewhere.result.old 37 46
               ∙ ap (drop 83) place_is ∙ drop_front_is outer.split_at_mut-page.result.0.new page 83 front_size in
-            let response_is : outer.stamp-response-else-note_page.result.now ≡ stamped today (noted changed (take size page)) =
-              outer.stamp-response-else-note_page.ensures.value
+            let response_is : outer.stamp-response-in-Elsewhere.result.now ≡ stamped today (noted changed (take size page)) =
+              outer.stamp-response-in-Elsewhere.ensures.value
               ∙ ap (λ it. stamped today (take outer.note-size.result it))
                   (ap (drop 37) whole_is ∙ drop_front_is halves.result.0.new outer.borrow-note.new 37 first_size)
               ∙ ap (stamped today) (outer.note-size.ensures.value
                   ∙ ap (λ it. noted changed (take size it)) plain_there) in
             subst (λ it. Answers after_date it.now) (sym outer.response-is) (
-            elim outer.if-late-else-note_page.branch [
+            elim outer.if-late-in-Elsewhere.branch [
               | inl it ↦
                   let plain_is : take size page ≡ late_answer input =
                     ap (λ n. take n page) it.size-is ∙ ap (take it.append-size.result) it.end-page ∙ it.append-size.ensures.adds
@@ -1094,10 +1250,10 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
                             ∙ way.answer_file-size.ensures.value
                             ∙ ap (λ input. file_answer stays input name with_body found) request in
                           λ now is_now.
-                            let (file, fetched) = way.fetch-found.ensures.read now (to_the_file now is_now) in
+                            let (file, fetched) = way.fetch-found.ensures.read now (subst (λ run. MayBe run now) (to_book ∙ sym (ours it.if-late-in-Elsewhere.is).3) is_now) in
                             (stays, take size page, changed, today,
                               transport (λ i. Responds now input stays (sym plain_is i))
-                                (from_file stays name with_body file _ (ready it.if-late-else-note_page.is) (no_note it.if-late-else-note_page.is) asked fetched),
+                                (from_file stays name with_body file _ (ready it.if-late-in-Elsewhere.is) (no_note it.if-late-in-Elsewhere.is) (no_session it.if-late-in-Elsewhere.is) asked fetched),
                               response_is)
                       | inr way ↦
                           let none_wanted : wanted input ≡ none =
@@ -1108,13 +1264,58 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
                             ∙ way.append-size-in-None.ensures.adds ∙ way.respond.ensures.value ∙ ap (respond stays) request in
                           λ now _.
                             (stays, take size page, changed, today,
-                              transport (λ i. Responds now input stays (sym plain_is i)) (fixed stays (ready it.if-late-else-note_page.is) (no_note it.if-late-else-note_page.is) none_wanted), response_is)
+                              transport (λ i. Responds now input stays (sym plain_is i)) (fixed stays (ready it.if-late-in-Elsewhere.is) (no_note it.if-late-in-Elsewhere.is) (no_session it.if-late-in-Elsewhere.is) none_wanted), response_is)
                     ])
             ])
       ]
 
 mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send-future : send-future-Hidden {𝓁}⦄
     ⦃the-linger-future : linger-future-Hidden {𝓁}⦄ where
+  -- **送り終えた値だけが、表に入る。** その値は、いまの接続に届いた login の応答として、最後まで送り終えている
+  pub converse-begin-requires : needs.converse-begin-requires-goal {𝓁}
+  converse-begin-requires generics known =
+      let connection = known.borrow-receive.new.file in
+      let place = known.borrow-receive-2.new in
+      let inv = known.loop-session.invariant in
+      let new = known.borrow-send.new.file in
+      let (size, late) = known.in-Some-2.field-0 in
+      let input = take size place in
+      let request = known.split_at-request.ensures.front in
+      let received = known.await-size.ensures.lower.same in
+      let (_, hearing, ready) = subst (λ it. Came it connection place) known.in-Some-2.is known.await-size.ensures.lower.came in
+      let (_, asks, dated_it) = known.read_today-today.ensures.tells in
+      let today = known.read_today-today.result in
+      let response = known.match-ours.response.now in
+      let same = known.await-send.ensures.lower.same in
+      let saying = known.await-send.ensures.lower.said known.if-not.is input (dates_on {connection = connection} hearing asks dated_it response) in
+      -- 受け付けてから、ここまで同じ接続
+      let whole_way = same_trip {a = known.loop-session.connection.file} {b = known.borrow-read_today.new.file} {c = new}
+        (still_same {first = known.loop-session.connection.file} received dated_it) same in
+      let to_connection : run_of known.args.book.now.of.1.file ≡ run_of new = known.requires.in_run ∙ sym inv.5.1 ∙ sym whole_way.1 in
+      let (user, value) = known.in-Some-begins.field-0 in
+      elim known.match-ours.branch [
+        | inr outer ↦ absurd (cc only (outer.begins-is, known.in-Some-begins.is))
+        | inl outer ↦ elim known.if-late.branch [
+          | inl it ↦ absurd (cc only (it.ours-is, outer.in-Page.is))
+          | inr it ↦
+              let (_, _, starts) = subst (AnswersOurs (run_of known.args.book.now.of.1.file) known.split_at-request.result.0.now known.may_stay-stays.result)
+                (sym it.ours-is ∙ outer.in-Page.is) it.answer_ours-ours.ensures.value in
+              let (keys, bytes, asks_login, caller, value_is, plain_is, known_then) =
+                subst (Begins (run_of known.args.book.now.of.1.file) known.split_at-request.result.0.now known.may_stay-stays.result (drop 37 outer.in-Page.field-0))
+                  (sym outer.begins-is ∙ known.in-Some-begins.is) starts in
+              let response_is : response ≡ stamped today (noted none (login_page known.may_stay-stays.result value)) =
+                ap (λ it. it.now) outer.response-is
+                ∙ our_page_is today outer.in-Page.field-0 outer.size.is outer.len.ensures.value outer.deref_mut.ensures.before outer.stamp-response.ensures.value
+                ∙ ap (stamped today) plain_is in
+              λ now is_now.
+                let (later, joined) = same.3 now (subst (λ run. MayBe run now) to_connection is_now) in
+                let (are_keys, drawn) = known_then now is_now in
+                (new.session.id, new.descriptor, new.session.calls, later, input, response, keys, bytes, known.may_stay-stays.result, none, today,
+                  joined, saying, ready it.if-late.is, ap asked_session (sym request) ∙ asks_login, are_keys, ap (caller_of keys) (sym request) ∙ caller,
+                  drawn, value_is, response_is)
+          ]
+      ]
+
   pub converse-journal-requires : needs.converse-journal-requires-goal {𝓁}
   converse-journal-requires generics known =
       let connection = known.borrow-receive.new.file in
@@ -1126,14 +1327,14 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
       let received = known.await-size.ensures.lower.same in
       let (_, hearing, ready) = subst (λ it. Came it connection place) known.in-Some-2.is known.await-size.ensures.lower.came in
       let (_, asks, dated_it) = known.read_today-today.ensures.tells in
-      let response = known.after-match-note_page.response.now in
+      let response = known.match-ours.response.now in
       let same = known.await-send.ensures.lower.same in
       let said_all = known.await-send.ensures.lower.said known.if-not.is in
       let saying = said_all input (dates_on {connection = connection} hearing asks dated_it response) in
       -- 受け付けてから、ここまで同じ接続
       let whole_way = same_trip {a = known.loop-session.connection.file} {b = known.borrow-read_today.new.file} {c = new}
         (still_same {first = known.loop-session.connection.file} received dated_it) same in
-      subst (λ request. MayDo generics.StdoutSession-ghosts.allows known.loop-session.log (IsWrite 1 (line request known.after-match-note_page.response.now)))
+      subst (λ request. MayDo generics.StdoutSession-ghosts.allows known.loop-session.log (IsWrite 1 (line request known.match-ours.response.now)))
         (sym known.split_at-request.ensures.front)
         (may_log generics.StdoutSession-ghosts.allows known.requires.claim.2 known.loop-session.log new input
           response (beside_on {before = known.loop-session.connection.file} {log = known.loop-session.log} whole_way inv.4) same.3 saying)
@@ -1150,7 +1351,7 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
       let received = known.await-size.ensures.lower.same in
       let (_, hearing, ready) = subst (λ it. Came it connection place) known.in-Some-2.is known.await-size.ensures.lower.came in
       let (_, asks, dated_it) = known.read_today-today.ensures.tells in
-      let response = known.after-match-note_page.response.now in
+      let response = known.match-ours.response.now in
       let same = known.await-send.ensures.lower.same in
       let said_all = known.await-send.ensures.lower.said known.if-not.is in
       let saying = said_all input (dates_on {connection = connection} hearing asks dated_it response) in
@@ -1172,7 +1373,7 @@ mod _ {𝓁} ⦃the-receive-future : receive-future-Hidden {𝓁}⦄ ⦃the-send
       let received = known.await-size.ensures.lower.same in
       let (_, hearing, ready) = subst (λ it. Came it connection place) known.in-Some-2.is known.await-size.ensures.lower.came in
       let (_, asks, dated_it) = known.read_today-today.ensures.tells in
-      let response = known.after-match-note_page.response.now in
+      let response = known.match-ours.response.now in
       let same = known.await-send.ensures.lower.same in
       let said_all = known.await-send.ensures.lower.said known.if-not.is in
       let saying = said_all input (dates_on {connection = connection} hearing asks dated_it response) in

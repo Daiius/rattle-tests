@@ -54,6 +54,10 @@ abbrev pub lone_in : (name : List ℕ) → Option (List Header) → Option (Opti
 lone_in name (some headers) = lone (values name headers)
 lone_in _ none = none
 
+-- リクエストの中の、`name` というヘッダーの値。なければ some none、2 つ以上あるか、読めなければ none
+abbrev pub field : (name input : List ℕ) → Option (Option (List ℕ))
+field name input = elim (parse_line input) [ some (_, _, rest) ↦ lone_in name (parse_headers rest) | none ↦ none ]
+
 -- 途中まで見て `found` があったときの、残りも合わせた答え。上の `lone_in` を、前から順に計算するためのもの
 abbrev pub kept : Option (List ℕ) → List (List ℕ)
 kept (some value) = [ value ]

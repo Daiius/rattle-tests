@@ -17,7 +17,9 @@ use journal::{LONGEST, line};
 use notes::{Key, Note, holder, respond as reply_to};
 use replies::write;
 use listening::Listening;
-use request::{asks_range, bearer, lacks_tag, modified_since, names_tag, unmodified_since};
+use logins::{Ask, Page, asked as asked_session, hex, session_of, token_of, write_login, write_page};
+use request::{asks_range, lacks_tag, modified_since, names_tag, unmodified_since};
+use sessions::Sessions;
 use std::cell::{Cell, HasKey, KeyedCell, Seen};
 use std::fs::logged::{FileSession, Logged, file_session, open_with};
 use std::future::Future;
@@ -304,6 +306,24 @@ fn fetch(today: Option<u64>, session: FileSession, request: &[u8], name: &[u8], 
     Found::Read(contents, count)
 }
 
+/// 推測できない 32 byte を、kernel の乱数から読む。読めなければ `None`。
+fn draw(session: FileSession) -> Option<[u8; 32]>
+    requires claim { specs.IsClaim FileSession-ghosts.allows }
+    requires begun { specs.HasBegun session }
+    ensures { elim result [ Some bytes ↦ specs.DrawnFromNowOn session.run bytes | None ↦ ⊤ ] }
+{
+    let Ok(mut file) = session.open_with(b"/dev/random\0", OPEN_FLAGS, 0) else {
+        return None;
+    };
+    let mut bytes = [0; 32];
+    let count = file.read(&mut bytes);
+    let _ = file.close();
+    match count {
+        Ok(32) => Some(bytes),
+        _ => None,
+    }
+}
+
 /// file を探した結果から、応答を決める。`page` の先頭に組み立て、その長さを返す。
 fn answer_file(
     stays: bool,
@@ -437,14 +457,29 @@ impl HasKey for Table {
     ghost key = { λ it. specs.run_of it.of.1.file };
 }
 
-/// 全部の接続が共有するもの。token の表と、note の表
+/// 始まっていて、まだ終わっていない session。**どの session も、その人が login して受け取ったもの。**
+#[derive(Drop)]
+struct Logins {
+    table: Sessions,
+    of: Seen<Listener>,
+    ghost given: { specs.AreGiven (specs.run_of of.1.file) table },
+}
+
+impl HasKey for Logins {
+    ghost Key = { specs.Run };
+    ghost key = { λ it. specs.run_of it.of.1.file };
+}
+
+/// 全部の接続が共有するもの。token の表と、note の表と、session の表
 #[derive(Drop)]
 struct Book {
     keys: Vec<Key>,
     table: KeyedCell<Table>,
+    logins: KeyedCell<Logins>,
     of: Seen<Listener>,
     ghost known: { specs.KeysFromNowOn (specs.run_of of.1.file) keys },
     ghost same: { specs.run_of table.first.of.1.file ≡ specs.run_of of.1.file },
+    ghost same_logins: { specs.run_of logins.first.of.1.file ≡ specs.run_of of.1.file },
 }
 
 /// token の表を、`keys` という file から読む。読めないか、正しくなければ `None`。**最初の system call として呼ぶ。**
@@ -474,23 +509,60 @@ fn load_keys() -> Option<Vec<Key>>
     None
 }
 
-/// まだ note のない表
+/// まだ note も session もない表
 fn empty_book(listener: &Listener, keys: Vec<Key>) -> Book
     requires { specs.KeysFromNowOn (specs.run_of listener.now.file) keys }
     ensures { result.of.1 ≡ listener.now }
 {
     let of = Seen::of(listener);
-    Book { keys, table: KeyedCell::new(Table { notes: Vec::new(), of: of.clone() }), of }
+    Book { keys, table: KeyedCell::new(Table { notes: Vec::new(), of: of.clone() }), logins: KeyedCell::new(Logins { table: Sessions::new(), of: of.clone() }), of }
 }
 
-/// 名乗った token の持ち主
-fn caller_of(book: &Book, request: &[u8]) -> Option<u64>
+/// token で名乗っているなら、その持ち主
+fn token_holder(book: &Book, request: &[u8]) -> Option<u64>
     ensures { result ≡ specs.caller_of book.now.keys request.now }
 {
-    match bearer(request) {
+    match token_of(request) {
         Some(token) => holder(&book.keys, token),
         None => None,
     }
+}
+
+/// この値の session の持ち主
+fn session_owner(book: &Book, value: &[u8]) -> Option<u64>
+    ensures { elim result [ Some user ↦ specs.GivenFromNowOn (specs.run_of book.now.of.1.file) value.now user | None ↦ ⊤ ] }
+{
+    let Logins { table, of: _ } = book.logins.replace(Logins { table: Sessions::new(), of: book.of.clone() });
+    let owner = table.owner(value);
+    let _ = book.logins.replace(Logins { table, of: book.of.clone() });
+    owner
+}
+
+/// `user` の session を始める。**login の応答を、全部送り終えてから呼ぶ。**
+fn begin(book: &Book, user: u64, value: Vec<u8>)
+    requires { specs.GivenFromNowOn (specs.run_of book.now.of.1.file) value user }
+{
+    let Logins { mut table, of: _ } = book.logins.replace(Logins { table: Sessions::new(), of: book.of.clone() });
+    table.begin(user, value);
+    let _ = book.logins.replace(Logins { table, of: book.of.clone() });
+}
+
+/// この値の session を終える。なければ何もしない
+fn end(book: &Book, value: &[u8])
+{
+    let Logins { mut table, of: _ } = book.logins.replace(Logins { table: Sessions::new(), of: book.of.clone() });
+    table.end(value);
+    let _ = book.logins.replace(Logins { table, of: book.of.clone() });
+}
+
+/// リクエストの送り主。token か session で名乗る
+fn caller_of(book: &Book, request: &[u8]) -> Option<u64>
+    ensures { specs.CallsFromNowOn (specs.run_of book.now.of.1.file) book.now.keys request.now result }
+{
+    if let Some(value) = session_of(request) {
+        return session_owner(book, value);
+    }
+    token_holder(book, request)
 }
 
 /// HEAD には本文を付けない
@@ -509,22 +581,90 @@ fn start_page() -> Vec<u8>
     page
 }
 
-/// note への頼みなら、表を読み書きして応答を組み立てる。途中で待たないので、ほかの接続が割り込むことはない。
-/// 先頭の `LINE` byte は、`Date` の行のために空けておく。
-fn answer_note(book: &Book, request: &[u8], stays: bool) -> Option<Vec<u8>>
-    requires { specs.HeardFromNowOn (specs.run_of book.now.of.1.file) request.now }
+/// note と `/session` への応答
+#[derive(Drop)]
+enum Ours {
+    /// どちらの場所でもない。file を開くための session を、そのまま返す
+    Elsewhere(FileSession),
+    /// 応答と、それを全部送り終えたら始める session。先頭の `LINE` byte は、`Date` の行のために空けてある
+    Page(Vec<u8>, Option<(u64, Vec<u8>)>),
+}
+
+/// 表を読み書きして、note への頼みに答える。途中で待たないので、ほかの接続が割り込むことはない。
+fn answer_note(book: &Book, request: &[u8], stays: bool, ask: notes::Ask) -> Vec<u8>
+    requires heard { specs.HeardFromNowOn (specs.run_of book.now.of.1.file) request.now }
+    requires asked { specs.AsksNote request.now ask }
     ensures { specs.AnswersNote (specs.run_of book.now.of.1.file) request.now stays result }
 {
-    let Some(ask) = asked(request) else {
-        return None;
-    };
     let caller = caller_of(book, request);
     let Table { mut notes, of: _ } = book.table.replace(Table { notes: Vec::new(), of: book.of.clone() });
     let reply = reply_to(caller, &mut notes, ask);
     let _ = book.table.replace(Table { notes, of: book.of.clone() });
     let mut page = start_page();
     write(&mut page, stays, shows_body(request), &reply);
-    Some(page)
+    page
+}
+
+/// session の値を含まない応答
+fn session_page(request: &[u8], stays: bool, it: Page) -> Vec<u8>
+    ensures { (37 ≤ length result) × (drop 37 result ≡ specs.page_of stays (specs.shows_body request.now) it) }
+{
+    let mut page = start_page();
+    write_page(&mut page, stays, shows_body(request), it);
+    page
+}
+
+/// login に答える。session はまだ始めない。途中で切れた応答の値が、使えるようにならないため。
+fn log_in(book: &Book, request: &[u8], stays: bool, session: FileSession) -> Ours
+    requires claim { specs.IsClaim FileSession-ghosts.allows }
+    requires begun { specs.HasBegun session }
+    requires in_run { session.run ≡ specs.run_of book.now.of.1.file }
+    requires heard { specs.HeardFromNowOn (specs.run_of book.now.of.1.file) request.now }
+    requires asked { specs.AsksLogin request.now }
+    ensures { specs.AnswersOurs (specs.run_of book.now.of.1.file) request.now stays result }
+{
+    let Some(user) = token_holder(book, request) else {
+        return Ours::Page(session_page(request, stays, Page::Refused), None);
+    };
+    let Some(bytes) = draw(session) else {
+        return Ours::Page(session_page(request, stays, Page::Unready), None);
+    };
+    let value = hex(&bytes);
+    let mut page = start_page();
+    write_login(&mut page, stays, &value);
+    Ours::Page(page, Some((user, value)))
+}
+
+/// logout に答える。値が表になくても同じ答えなので、値が生きていたかどうかは分からない。
+fn log_out(book: &Book, request: &[u8], stays: bool) -> Ours
+    requires heard { specs.HeardFromNowOn (specs.run_of book.now.of.1.file) request.now }
+    requires asked { specs.AsksLogout request.now }
+    ensures { specs.AnswersOurs (specs.run_of book.now.of.1.file) request.now stays result }
+{
+    let Some(value) = session_of(request) else {
+        return Ours::Page(session_page(request, stays, Page::Refused), None);
+    };
+    end(book, value);
+    Ours::Page(session_page(request, stays, Page::Ended), None)
+}
+
+/// note か `/session` への頼みなら、応答を組み立てる。
+fn answer_ours(book: &Book, request: &[u8], stays: bool, session: FileSession) -> Ours
+    requires claim { specs.IsClaim FileSession-ghosts.allows }
+    requires begun { specs.HasBegun session }
+    requires in_run { session.run ≡ specs.run_of book.now.of.1.file }
+    requires heard { specs.HeardFromNowOn (specs.run_of book.now.of.1.file) request.now }
+    ensures { specs.AnswersOurs (specs.run_of book.now.of.1.file) request.now stays result }
+{
+    if let Some(ask) = asked(request) {
+        return Ours::Page(answer_note(book, request, stays, ask), None);
+    }
+    match asked_session(request) {
+        None => Ours::Elsewhere(session),
+        Some(Ask::Login) => log_in(book, request, stays, session),
+        Some(Ask::Logout) => log_out(book, request, stays),
+        Some(Ask::Misused) => Ours::Page(session_page(request, stays, Page::NotAllowed), None),
+    }
 }
 
 /// 接続 1 本に、続けて届くリクエストに応答する。`connection` の drop が、接続を閉じる。
@@ -548,33 +688,44 @@ async fn converse(mut connection: Connection, mut log: StdoutSession, sessions: 
         let request = input.split_at(size).0;
         let stays = may_stay(request, late, served, crowded.get());
         let today = read_today(&mut connection);
-        let mut note_page = if late { None } else { answer_note(book, request, stays) };
-        let response = if let Some(page) = &mut note_page {
-            let size = page.len() - LINE;
-            stamp(page, size, today)
-        } else {
-            let mut place = [0; 101];
-            let page = whole.split_at_mut(LINE + NOTE).1;
-            let mut changed = None;
-            let size = if late {
-                append(page, 0, late_answer(request))
-            } else {
-                match wanted(request, &mut place) {
-                    Some((name, with_body)) => {
-                        let mut tag = [0; TAG];
-                        let mut written = None;
-                        let found = fetch(today, session, request, name, &mut tag, &mut written);
-                        changed = changed_in(&found, written, &tag);
-                        answer_file(stays, page, request, name, &tag, found, with_body)
+        let ours = if late { Ours::Elsewhere(session) } else { answer_ours(book, request, stays, session) };
+        let mut our_page = Vec::new();
+        let mut begins = None;
+        let response = match ours {
+            Ours::Page(page, login) => {
+                our_page = page;
+                begins = login;
+                let size = our_page.len() - LINE;
+                stamp(&mut our_page, size, today)
+            }
+            Ours::Elsewhere(session) => {
+                let mut place = [0; 101];
+                let page = whole.split_at_mut(LINE + NOTE).1;
+                let mut changed = None;
+                let size = if late {
+                    append(page, 0, late_answer(request))
+                } else {
+                    match wanted(request, &mut place) {
+                        Some((name, with_body)) => {
+                            let mut tag = [0; TAG];
+                            let mut written = None;
+                            let found = fetch(today, session, request, name, &mut tag, &mut written);
+                            changed = changed_in(&found, written, &tag);
+                            answer_file(stays, page, request, name, &tag, found, with_body)
+                        }
+                        None => append(page, 0, respond(stays, request)),
                     }
-                    None => append(page, 0, respond(stays, request)),
-                }
-            };
-            let size = note(whole.split_at_mut(LINE).1, size, told(today, changed));
-            stamp(&mut *whole, size, today)
+                };
+                let size = note(whole.split_at_mut(LINE).1, size, told(today, changed));
+                stamp(&mut *whole, size, today)
+            }
         };
         if !send(&mut connection, response).await {
             return;
+        }
+        // 送り終えてから始める。ここまでに待たないので、client が次を送ってきたときには、もう表にある
+        if let Some((user, value)) = begins {
+            begin(book, user, value);
         }
         journal(&mut log, request, response);
         served += 1;

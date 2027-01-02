@@ -4,16 +4,17 @@ pub from Rattle.asks.specs use asked
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.notes.specs use holder
 from Rattle.notes.types use Key
-from Rattle.request.specs use bearer
+pub from Rattle.logins.specs use asked as asked_session, session_of, token_of
 from Rattle.request.specs.Text use text
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use List
 from std.Option use Option, none, some
 
--- **リクエストの送り主。** 名乗った token の、表 `keys` での持ち主。表は、起動時に読んだもの（`Rules` の `AreKeys`）
+-- **token で名乗ったリクエストの送り主。** その token の、表 `keys` での持ち主。表は、起動時に読んだもの（`Rules` の `AreKeys`）。
+-- session で名乗ったリクエストの送り主は、起きたことで決まるので、`Rules` の `IsCaller` が言う
 abbrev pub caller_of : (keys : List Key) (input : List ℕ) → Option ℕ
-caller_of keys input = elim (bearer input) [ some token ↦ holder keys token | none ↦ none ]
+caller_of keys input = elim (token_of input) [ some token ↦ holder keys token | none ↦ none ]
 
 -- HEAD には本文を付けない
 abbrev pub shows_body : (input : List ℕ) → Bool
