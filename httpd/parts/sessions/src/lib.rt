@@ -1,0 +1,86 @@
+//! 試し: session の表。終わった session は、同じ値で始め直さない限り、二度と通らない。
+//! 表は複製できず、中は外から触れない。だから、使う側が何をしても、古い表には戻らない。
+
+#![targets("x86_64-linux")]
+#![total]
+
+#[derive(Drop)]
+struct Session {
+    value: Vec<u8>,
+    user: u64,
+}
+
+#[derive(Drop)]
+pub struct Sessions {
+    all: Vec<Session>,
+}
+
+/// 1 人が同時に持てる session の数。次の login で、一番古いものが終わる。
+const MOST: usize = 8;
+
+impl Sessions {
+    pub fn new() -> Sessions
+        ensures { (value : List ℕ) (user : ℕ) → specs.Has result.all value user → ⊥ }
+    {
+        Sessions { all: Vec::new() }
+    }
+
+    /// この値の session の持ち主。
+    pub fn owner(&self, sent: &[u8]) -> Option<u64>
+        ensures { specs.Finds self.now sent.now result }
+    {
+        for session in &self.all {
+            if session.value.as_slice() == sent {
+                return Some(session.user);
+            }
+        }
+        None
+    }
+
+    /// login した人の session を始める。
+    pub fn begin(&mut self, user: u64, value: Vec<u8>)
+        ensures { specs.Begins self.old self.new value user }
+    {
+        if self.count(user) >= MOST {
+            self.drop_oldest(user);
+        }
+        self.all.push(Session { value, user });
+    }
+
+    /// この値の session を終える。
+    pub fn end(&mut self, sent: &[u8])
+        ensures { specs.Ends self.old self.new sent.now }
+    {
+        let mut at: usize = 0;
+        while at < self.all.len() {
+            if self.all[at].value.as_slice() == sent {
+                let _ = self.all.remove(at);
+            } else {
+                at += 1;
+            }
+        }
+    }
+
+    fn count(&self, user: u64) -> usize {
+        let mut n: usize = 0;
+        for session in &self.all {
+            if session.user == user {
+                n = n.saturating_add(1);
+            }
+        }
+        n
+    }
+
+    fn drop_oldest(&mut self, user: u64)
+        ensures { specs.Keeps self.old self.new }
+    {
+        let mut at: usize = 0;
+        while at < self.all.len() {
+            if self.all[at].user == user {
+                let _ = self.all.remove(at);
+                return;
+            }
+            at += 1;
+        }
+    }
+}

@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, length, take, ◌-◌, ◌≡◌, ◌≤◌, ℕ
+from Rattle.sessions.crate.given use impl-Sessions-drop_oldest-given, impl-Sessions-end-given, impl-Sessions-owner-given
+from Rattle.sessions.specs use Has
+
+abbrev pub impl-Sessions-owner {𝓁} : impl-Sessions-owner-given {𝓁, _}
+impl-Sessions-owner = record {
+  loop-session = λ now. (user : ℕ) → (Has now.self.now.all now.sent.now user → Has now.session-iterator now.sent.now user)
+    × (Has now.session-iterator now.sent.now user → Has now.self.now.all now.sent.now user);
+}
+
+abbrev pub impl-Sessions-drop_oldest {𝓁} : impl-Sessions-drop_oldest-given {𝓁, _}
+impl-Sessions-drop_oldest = record { loop-at = λ now. now.at ≤ length now.self.old.all; loop-at-measure = λ now. length now.self.all - now.at; }
+
+-- `at` より前に、終える値の session は残っていない
+abbrev pub impl-Sessions-end {𝓁} : impl-Sessions-end-given {𝓁, _}
+impl-Sessions-end = record {
+  loop-at = λ now. ((user : ℕ) → Has (take now.at now.self.old.all) now.sent.now user → ⊥)
+    × ((value : List ℕ) (user : ℕ) → Has now.self.old.all value user → Has now.args.self.old.all value user)
+    × (now.at ≤ length now.self.old.all);
+  loop-at-measure = λ now. length now.self.all - now.at;
+}

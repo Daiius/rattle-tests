@@ -1,0 +1,30 @@
+-- **session の表に何が起きてよいか。** 表の並びや、どれを先に終えるかは述べない。
+
+from Rattle.sessions.types use Session, Sessions
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌∷◌, ◌≡◌
+from std.Logic use ◌⊎◌
+
+pub mod Lemmas
+
+-- 表に、この人の、この値の session がある
+abbrev pub Has : List Session → (value : List ℕ) (user : ℕ) → Type 0
+Has [] _ _ = ⊥
+Has (session ∷ rest) value user = ((session.value ≡ value) × (session.user ≡ user)) ⊎ Has rest value user
+
+-- 見つかった人の session は、表にある。見つからなければ、誰のものもない
+abbrev pub Finds : Sessions → (value : List ℕ) → (found : Option ℕ) → Type 0
+Finds sessions value (Some user) = Has sessions.all value user
+Finds sessions value None = (user : ℕ) → Has sessions.all value user → ⊥
+
+-- 前になかったものは増えない
+abbrev pub Keeps : (old new : Sessions) → Type 0
+Keeps old new = (value : List ℕ) (user : ℕ) → Has new.all value user → Has old.all value user
+
+-- 増えるのは、いま始めた 1 つだけ
+abbrev pub Begins : (old new : Sessions) (begun : List ℕ) (who : ℕ) → Type 0
+Begins old new begun who =
+    (value : List ℕ) (user : ℕ) → Has new.all value user → Has old.all value user ⊎ ((value ≡ begun) × (user ≡ who))
+
+-- 終えた値は、誰のものとしても残らない
+abbrev pub Ends : (old new : Sessions) (sent : List ℕ) → Type 0
+Ends old new sent = ((user : ℕ) → Has new.all sent user → ⊥) × Keeps old new

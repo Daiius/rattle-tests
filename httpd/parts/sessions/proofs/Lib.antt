@@ -1,0 +1,87 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Table
+
+from Prim.Native.Nat use suc
+from Rattle.core.crate.impls.Scalars use cmp-scalars-impl-PartialEq-for-u8-eq
+from Rattle.core.specs.Lemmas.Auto use auto, with_lists
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.sessions.crate.needs use
+    impl-Sessions-begin-returns-goal, impl-Sessions-drop_oldest-returns-then-user-user-goal, impl-Sessions-end-loop-at-init-goal
+  , impl-Sessions-end-loop-at-preserved-goal, impl-Sessions-end-returns-goal
+from Rattle.sessions.crate.proofs.Table use front, parted, passed, removed
+from Rattle.sessions.specs use Has
+from Rattle.sessions.types use Session
+from RattleGenerated.Prelude use List, [], eqb, length, take, true, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use drop, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_lists, append-nil, append_assoc)
+
+byte_itself {𝓁} : (n : ℕ) → cmp-scalars-impl-PartialEq-for-u8-eq {𝓁} n n ≡ true
+byte_itself n = grind
+
+pub impl-Sessions-drop_oldest-returns-then-user-user {𝓁} : impl-Sessions-drop_oldest-returns-then-user-user-goal {𝓁}
+impl-Sessions-drop_oldest-returns-then-user-user known value user has =
+  removed known.loop-at.at known.args.self.old.all value user
+    (subst (λ all. Has all value user) (grind only (known.remove.ensures.rest, known.end-self)) has)
+
+pub impl-Sessions-begin-returns {𝓁} : impl-Sessions-begin-returns-goal {𝓁}
+impl-Sessions-begin-returns known value user has =
+  go (parted known.if-count-ge8.self-all [ record { value = known.args.value; user = known.args.user } ] value user
+    (subst (λ all. Has all value user) (grind only (known.push.ensures.value, known.end-self)) has))
+  where
+    before : Has known.if-count-ge8.self-all value user → Has known.args.self.old.all value user
+    before = elim known.if-count-ge8.branch [
+      | inl way ↦ λ has. way.drop_oldest.ensures.value value user (subst (λ all. Has all value user) way.self-all-is has)
+      | inr way ↦ subst (λ all. Has all value user) way.self-all-is
+    ]
+    go : Has known.if-count-ge8.self-all value user ⊎ Has [ record { value = known.args.value; user = known.args.user } ] value user
+        → Has known.args.self.old.all value user ⊎ ((value ≡ known.args.value) × (user ≡ known.args.user))
+    go (inl old) = inl (before old)
+    go (inr (inl (same, whose))) = inr (sym same, sym whose)
+    go (inr (inr never)) = absurd never
+
+pub impl-Sessions-end-loop-at-init {𝓁} : impl-Sessions-end-loop-at-init-goal {𝓁}
+impl-Sessions-end-loop-at-init known = ((λ _ none. none), (λ _ _ has. has), omega)
+
+pub impl-Sessions-end-loop-at-preserved {𝓁} : impl-Sessions-end-loop-at-preserved-goal {𝓁}
+impl-Sessions-end-loop-at-preserved known =
+  let (clear, kept, low) = known.loop-at.invariant in
+  let inside : known.loop-at.at ≤ length known.loop-at.self-all = grind only (low) in
+  elim known.if-eq.branch [
+    | inl way ↦
+        let without : List Session = take known.loop-at.at known.loop-at.self-all ++ drop (suc known.loop-at.at) known.loop-at.self-all in
+        let now_ : known.if-eq.self-all ≡ without = grind only (way.self-all-is, way.remove.ensures.rest) in
+        ((λ user has. clear user (front known.loop-at.at known.loop-at.self-all _ known.args.sent.now user inside
+            (subst (λ at. Has (take at without) known.args.sent.now user) way.at-is
+              (subst (λ all. Has (take known.if-eq.at all) known.args.sent.now user) now_ has)))),
+          (λ value user has. kept value user (removed known.loop-at.at known.loop-at.self-all value user (subst (λ all. Has all value user) now_ has))),
+          grind only (way.at-is, way.self-all-is, way.remove.ensures.len, known.loop-at-test.is, known.len.ensures.value))
+    | inr way ↦
+        let at_ : known.if-eq.at ≡ suc known.loop-at.at = grind only (way.at-is, way.at.is) in
+        let other : known.element-value.value.value ≡ known.args.sent.now → ⊥ =
+          λ same.
+            let said : known.eq.result ≡ list_eq (cmp-scalars-impl-PartialEq-for-u8-eq {𝓁}) known.as_slice.result.now known.args.sent.now = known.eq.ensures.value in
+            let equal : list_eq (cmp-scalars-impl-PartialEq-for-u8-eq {𝓁}) known.as_slice.result.now known.args.sent.now ≡ true =
+              ap (λ it. list_eq (cmp-scalars-impl-PartialEq-for-u8-eq {𝓁}) it known.args.sent.now) (known.as_slice.ensures.value ∙ same) ∙ list_eq_itself (cmp-scalars-impl-PartialEq-for-u8-eq {𝓁}) known.args.sent.now (byte_itself {𝓁}) in
+            absurd (cc only (said, equal, way.if-eq.is)) in
+        ((λ user has. clear user (passed known.loop-at.at known.loop-at.self-all known.element-value.value known.args.sent.now user
+            (grind only (known.element-value.is, known.deref.ensures.value)) other
+            (subst (λ at. Has (take at known.loop-at.self-all) known.args.sent.now user) at_
+              (subst (λ all. Has (take known.if-eq.at all) known.args.sent.now user) way.self-all-is has)))),
+          (λ value user has. kept value user (subst (λ all. Has all value user) way.self-all-is has)),
+          grind only (at_, way.self-all-is, known.loop-at-test.is, known.len.ensures.value))
+  ]
+
+pub impl-Sessions-end-returns {𝓁} : impl-Sessions-end-returns-goal {𝓁}
+impl-Sessions-end-returns known =
+  let (clear, kept, low) = known.loop-at.invariant in
+  let all : known.args.self.new.all ≡ known.loop-at.self-all = cc only known.end-self in
+  let whole : take known.loop-at.at known.loop-at.self-all ≡ known.loop-at.self-all = take_of_length-le known.loop-at.self-all (grind only (known.loop-at-test.is, known.len.ensures.value)) in
+  ((λ user has. clear user (subst (λ it. Has it known.args.sent.now user) (all ∙ sym whole) has)),
+    (λ value user has. kept value user (subst (λ it. Has it value user) all has)))

@@ -1,0 +1,29 @@
+-- **終わった session は、同じ値で始め直さない限り、二度と通らない。** 読むのは、一番下の `stays_ended` の文だけでよい。
+
+from Rattle.sessions.specs use Begins, Ends, Finds, Has
+from Rattle.sessions.types use Sessions
+from RattleGenerated.Prelude use List, None, Option, Some, ℕ, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl
+
+-- `value` で始め直すことのない、どんな長さの操作の列でもよい
+pub data Later (value : List ℕ) (from_ : Sessions) : Sessions → Type 0 where
+  same : Later value from_ from_
+  begins : (before after : Sessions) (begun : List ℕ) (who : ℕ)
+      → Later value from_ before → (value ≡ begun → ⊥) → Begins before after begun who → Later value from_ after
+  ends : (before after : Sessions) (sent : List ℕ) → Later value from_ before → Ends before after sent → Later value from_ after
+
+still : (value : List ℕ) (ended now : Sessions) → ((user : ℕ) → Has ended.all value user → ⊥) → Later value ended now
+    → (user : ℕ) → Has now.all value user → ⊥
+still _ _ _ out same user has = out user has
+still value ended now out (begins before _ begun who earlier other step) user has = go (step value user has) (still value ended before out earlier user)
+  where
+    go : Has before.all value user ⊎ ((value ≡ begun) × (user ≡ who)) → (Has before.all value user → ⊥) → ⊥
+    go (inl old) was = was old
+    go (inr (new, _)) _ = other new
+still value ended now out (ends before _ _ earlier step) user has = still value ended before out earlier user (step.1 value user has)
+
+pub stays_ended : (value : List ℕ) (before ended now : Sessions) (found : Option ℕ)
+    → Ends before ended value → Later value ended now → Finds now value found → found ≡ None
+stays_ended _ _ _ _ None _ _ _ = refl
+stays_ended value _ ended now (Some user) ends_ later has = absurd (still value ended now ends_.0 later user has)

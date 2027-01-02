@@ -1,0 +1,44 @@
+-- 表から 1 つ除いたときと、1 つ先へ進んだときに、どの session が残るか
+
+from Prim.Native.Nat use suc, zero
+from Rattle.sessions.specs use Has
+from Rattle.sessions.types use Session
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use drop, get_elem?, take
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl
+
+pub parted : (one other : List Session) (value : List ℕ) (user : ℕ) → Has (one ++ other) value user → Has one value user ⊎ Has other value user
+parted [] _ _ _ has = inr has
+parted (_ ∷ _) _ _ _ (inl here) = inl (inl here)
+parted (first ∷ rest) other value user (inr later) = go (parted rest other value user later)
+  where
+    go : Has rest value user ⊎ Has other value user → Has (first ∷ rest) value user ⊎ Has other value user
+    go (inl it) = inl (inr it)
+    go (inr it) = inr it
+
+-- 1 つ除いた表にあるものは、もとの表にもある
+pub removed : (at : ℕ) (all : List Session) (value : List ℕ) (user : ℕ) → Has (take at all ++ drop (suc at) all) value user → Has all value user
+removed zero [] _ _ has = has
+removed (suc _) [] _ _ has = has
+removed zero (_ ∷ _) _ _ has = inr has
+removed (suc _) (_ ∷ _) _ _ (inl here) = inl here
+removed (suc at) (_ ∷ rest) value user (inr later) = inr (removed at rest value user later)
+
+-- 除いても、それより前は変わらない
+pub front : (at : ℕ) (all other : List Session) (value : List ℕ) (user : ℕ) → at ≤ length all
+    → Has (take at (take at all ++ other)) value user → Has (take at all) value user
+front zero _ _ _ _ _ has = has
+front (suc _) [] _ _ _ few _ = absurd (omega only few)
+front (suc _) (_ ∷ _) _ _ _ _ (inl here) = inl here
+front (suc at) (_ ∷ rest) other value user few (inr later) = inr (front at rest other value user (omega only few) later)
+
+-- 終える値でない session を 1 つ越えても、前にその値はない
+pub passed : (at : ℕ) (all : List Session) (it : Session) (value : List ℕ) (user : ℕ) → get_elem? all at ≡ Some it → (it.value ≡ value → ⊥)
+    → Has (take (suc at) all) value user → Has (take at all) value user
+passed zero [] _ _ _ _ _ has = has
+passed (suc _) [] _ _ _ _ _ has = has
+passed zero (_ ∷ _) _ _ _ is other (inl (here, _)) = absurd (other (cc only (is, here)))
+passed zero (_ ∷ _) _ _ _ _ _ (inr later) = later
+passed (suc _) (_ ∷ _) _ _ _ _ _ (inl here) = inl here
+passed (suc at) (_ ∷ rest) it value user is other (inr later) = inr (passed at rest it value user is other later)
